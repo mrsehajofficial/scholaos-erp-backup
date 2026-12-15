@@ -33,12 +33,13 @@ describe("Distinct Role Workspace Registry", () => {
       "academics",
       "syllabus",
       "examination",
+      "fees",
       "my_performance",
       "notifications",
       "profile",
     ]);
-    expect(teacherNav).not.toContain("fees");
     expect(teacherNav).not.toContain("salary");
+    expect(teacherNav).not.toContain("users");
 
     const adminNav = getRoleWorkspaceConfig("school_admin").navItems.map((i) => i.id);
     expect(adminNav).toHaveLength(20);

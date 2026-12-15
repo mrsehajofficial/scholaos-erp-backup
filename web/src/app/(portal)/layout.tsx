@@ -24,6 +24,7 @@ import {
   PanelLeftOpen,
   Settings,
   ShieldAlert,
+  Sparkles,
   TrendingUp,
   User as UserIcon,
   UserCheck,
@@ -33,6 +34,7 @@ import {
 } from "lucide-react";
 import { useParams, usePathname, useRouter } from "next/navigation";
 import React, { useEffect, useMemo, useState } from "react";
+import { GlobalAIAssistantDrawer } from "@/components/ai/GlobalAIAssistantDrawer";
 import { useAuth } from "@/lib/auth-context";
 import { getApprovalsSummary } from "@/lib/approvals-api";
 import { getUnreadSummary } from "@/lib/phase7-api";
@@ -90,6 +92,18 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
   const [unreadCount, setUnreadCount] = useState(0);
   const [pendingApprovals, setPendingApprovals] = useState(0);
   const [newToast, setNewToast] = useState<string | null>(null);
+  const [aiOpen, setAiOpen] = useState(false);
+
+  useEffect(() => {
+    const onKey = (ev: KeyboardEvent) => {
+      if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "k") {
+        ev.preventDefault();
+        setAiOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -498,6 +512,18 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
           </div>
 
           <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setAiOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/90 px-2.5 py-1.5 text-xs font-semibold text-blue-700 transition hover:border-blue-300 hover:bg-blue-100"
+              title="Open ScholaOS AI Assistant (Ctrl+K)"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              <span>Ask AI</span>
+              <kbd className="hidden rounded border border-blue-200 bg-white px-1 py-0.2 font-mono text-[10px] text-blue-600 sm:inline">
+                Ctrl+K
+              </kbd>
+            </button>
             <div className="hidden items-center gap-1.5 rounded-lg border border-slate-200/90 bg-slate-50/80 px-2.5 py-1.5 text-[11px] font-medium text-slate-600 md:flex">
               <Calendar className="h-3.5 w-3.5 text-blue-600" />
               <span>
@@ -559,6 +585,12 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
           <div className="mx-auto max-w-7xl">{children}</div>
         </main>
       </div>
+
+      <GlobalAIAssistantDrawer
+        open={aiOpen}
+        onClose={() => setAiOpen(false)}
+        roleExperience={roleConfig.experience}
+      />
     </div>
   );
 }

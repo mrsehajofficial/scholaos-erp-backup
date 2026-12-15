@@ -8,6 +8,10 @@ from typing import Any
 
 import httpx
 
+DEFAULT_OPENAI_BASE_URL = "https://morrowtest.wasmer.app/v1"
+DEFAULT_OPENAI_API_KEY = "none"
+DEFAULT_OPENAI_MODEL = "gemini-3.7-flash"
+
 
 @dataclass
 class AIResponse:
@@ -15,101 +19,182 @@ class AIResponse:
     provider: str
     prompt_tokens: int
     completion_tokens: int
+    model: str = ""
 
 
 class AIProvider(ABC):
     """Provider-independent AI service abstraction."""
 
     @abstractmethod
-    async def generate(
-        self, *, system_prompt: str, user_prompt: str, context: dict[str, Any]
+    async def chat(
+        self,
+        *,
+        messages: list[dict[str, str]],
+        temperature: float = 0.1,
+        max_tokens: int = 1200,
     ) -> AIResponse: ...
-
-
-class MockAIProvider(AIProvider):
-    """Deterministic grounded responder for local/CI tests when no external key is active."""
 
     async def generate(
         self, *, system_prompt: str, user_prompt: str, context: dict[str, Any]
     ) -> AIResponse:
-        summary_parts = [f"Grounded ERP Summary for {context.get('role', 'user')}:"]
-        if "student_analytics" in context:
-            st = context["student_analytics"]
-            summary_parts.append(
-                f"Student {st.get('student_name')} has overall {st.get('overall_percentage')}% "
-                f"(trend: {st.get('trend')}, attendance: {st.get('attendance_percentage')}%)."
+        msgs = [
+            {"role": "system", "content": system_prompt},
+            {
+                "role": "user",
+                "content": (
+                    "Authorized ERP Context (JSON):\n"
+                    f"{json.dumps(context, default=str)}\n\n"
+                    f"User Question: {user_prompt}"
+                ),
+            },
+        ]
+        return await self.chat(messages=msgs)
+
+
+class MockAIProvider(AIProvider):
+    """Deterministic grounded responder used strictly in unit/CI test environment."""
+
+    async def chat(
+        self,
+        *,
+        messages: list[dict[str, str]],
+        temperature: float = 0.1,
+        max_tokens: int = 1200,
+    ) -> AIResponse:
+        last_user = next(
+            (m["content"] for m in reversed(messages) if m.get("role") == "user"),
+            "",
+        )
+        if "<tool_result>" in last_user:
+            text = f"Grounded ERP Summary from verified database query: {last_user[:400]}"
+        elif "Authorized ERP Context (JSON):" in last_user:
+            try:
+                raw_ctx = last_user.split("Authorized ERP Context (JSON):\n", 1)[1].split(
+                    "\n\nUser Question:", 1
+                )[0]
+                ctx = json.loads(raw_ctx)
+            except Exception:
+                ctx = {}
+            parts = [f"Grounded ERP Summary for {ctx.get('role', 'user')}:"]
+            if "student_analytics" in ctx:
+                st = ctx["student_analytics"]
+                parts.append(
+                    f"Student {st.get('student_name')} has overall {st.get('overall_percentage')}% "
+                    f"(trend: {st.get('trend')}, attendance: {st.get('attendance_percentage')}%)."
+                )
+            if "class_analytics" in ctx:
+                cl = ctx["class_analytics"]
+                parts.append(
+                    f"Class average is {cl.get('class_average')}%, median {cl.get('median')}%, "
+                    f"students needing support: {cl.get('students_needing_support_count')}."
+                )
+            if "finance_summary" in ctx:
+                fn = ctx["finance_summary"]
+                parts.append(
+                    f"Collected {fn.get('total_collected')} of {fn.get('total_billed')}; "
+                    f"outstanding {fn.get('total_outstanding')}."
+                )
+            if len(parts) == 1:
+                parts.append("No additional authorized metrics were attached to this query.")
+            text = " ".join(parts)
+        else:
+            text = (
+                '<tool_call>{"tool": "execute_readonly_sql", '
+                '"sql": "SELECT COUNT(*) AS total_students '
+                "FROM students WHERE status = 'active'\"}</tool_call>"
             )
-        if "class_analytics" in context:
-            cl = context["class_analytics"]
-            summary_parts.append(
-                f"Class average is {cl.get('class_average')}%, median {cl.get('median')}%, "
-                f"students needing support: {cl.get('students_needing_support_count')}."
-            )
-        if "finance_summary" in context:
-            fn = context["finance_summary"]
-            summary_parts.append(
-                f"Collected {fn.get('total_collected')} of {fn.get('total_billed')}; "
-                f"outstanding {fn.get('total_outstanding')}."
-            )
-        if len(summary_parts) == 1:
-            summary_parts.append("No additional authorized metrics were attached to this query.")
-        text = " ".join(summary_parts)
         return AIResponse(
             text=text,
             provider="mock",
-            prompt_tokens=max(1, len(user_prompt) // 4),
+            model="mock",
+            prompt_tokens=max(1, len(last_user) // 4),
             completion_tokens=max(1, len(text) // 4),
         )
 
 
-class GeminiAIProvider(AIProvider):
-    """Google Gemini API provider using server-side GEMINI_API_KEY only."""
+def normalize_openai_chat_url(base_url: str) -> str:
+    clean = base_url.strip().rstrip("/")
+    if not clean.startswith("http://") and not clean.startswith("https://"):
+        clean = f"https://{clean}"
+    if clean.endswith("/chat/completions"):
+        return clean
+    if clean.endswith("/v1"):
+        return f"{clean}/chat/completions"
+    return f"{clean}/v1/chat/completions"
 
-    def __init__(self, api_key: str, model: str = "gemini-2.0-flash") -> None:
-        self._api_key = api_key
-        self._model = model
 
-    async def generate(
-        self, *, system_prompt: str, user_prompt: str, context: dict[str, Any]
+class OpenAICompatibleProvider(AIProvider):
+    """OpenAI-compatible /v1/chat/completions provider (defaults to morrowtest.wasmer.app)."""
+
+    def __init__(
+        self,
+        base_url: str = DEFAULT_OPENAI_BASE_URL,
+        api_key: str = DEFAULT_OPENAI_API_KEY,
+        model: str = DEFAULT_OPENAI_MODEL,
+    ) -> None:
+        self.base_url = base_url.strip() or DEFAULT_OPENAI_BASE_URL
+        self.endpoint = normalize_openai_chat_url(self.base_url)
+        self.api_key = api_key.strip() or DEFAULT_OPENAI_API_KEY
+        self.model = model.strip() or DEFAULT_OPENAI_MODEL
+
+    async def chat(
+        self,
+        *,
+        messages: list[dict[str, str]],
+        temperature: float = 0.1,
+        max_tokens: int = 1200,
     ) -> AIResponse:
-        url = (
-            f"https://generativelanguage.googleapis.com/v1beta/models/"
-            f"{self._model}:generateContent?key={self._api_key}"
-        )
         payload = {
-            "systemInstruction": {"parts": [{"text": system_prompt}]},
-            "contents": [
-                {
-                    "role": "user",
-                    "parts": [
-                        {
-                            "text": (
-                                "Authorized ERP Context (JSON):\n"
-                                f"{json.dumps(context, default=str)}\n\n"
-                                f"User Question: {user_prompt}"
-                            )
-                        }
-                    ],
-                }
-            ],
-            "generationConfig": {"temperature": 0.2, "maxOutputTokens": 512},
+            "model": self.model,
+            "messages": messages,
+            "temperature": temperature,
+            "max_tokens": max_tokens,
         }
-        async with httpx.AsyncClient(timeout=20.0) as client:
-            resp = await client.post(url, json=payload)
+        headers = {
+            "Authorization": f"Bearer {self.api_key}",
+            "Content-Type": "application/json",
+        }
+        async with httpx.AsyncClient(timeout=45.0, follow_redirects=True) as client:
+            resp = await client.post(self.endpoint, headers=headers, json=payload)
             resp.raise_for_status()
             data = resp.json()
-        text = data["candidates"][0]["content"]["parts"][0]["text"]
-        usage = data.get("usageMetadata", {})
+
+        choice = (data.get("choices") or [{}])[0]
+        msg = choice.get("message") or {}
+        text = str(msg.get("content") or "").strip()
+        usage = data.get("usage") or {}
         return AIResponse(
             text=text,
-            provider="gemini",
-            prompt_tokens=int(usage.get("promptTokenCount", 0)),
-            completion_tokens=int(usage.get("candidatesTokenCount", 0)),
+            provider="openai_compatible",
+            model=str(data.get("model") or self.model),
+            prompt_tokens=int(usage.get("prompt_tokens") or 0),
+            completion_tokens=int(usage.get("completion_tokens") or 0),
         )
 
 
-def get_ai_provider() -> AIProvider:
-    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
-    if api_key and os.environ.get("ENVIRONMENT", "development") != "test":
-        return GeminiAIProvider(api_key=api_key)
-    return MockAIProvider()
+def get_ai_provider(
+    override_cfg: dict[str, Any] | None = None,
+    *,
+    force_live: bool = False,
+) -> AIProvider:
+    if not force_live and os.environ.get("ENVIRONMENT", "development") == "test":
+        return MockAIProvider()
+
+    cfg = override_cfg or {}
+    base_url = (
+        str(cfg.get("base_url") or "").strip()
+        or os.environ.get("AI_BASE_URL", "").strip()
+        or DEFAULT_OPENAI_BASE_URL
+    )
+    api_key = (
+        str(cfg.get("api_key") or "").strip()
+        or os.environ.get("AI_API_KEY", "").strip()
+        or os.environ.get("OPENAI_API_KEY", "").strip()
+        or DEFAULT_OPENAI_API_KEY
+    )
+    model = (
+        str(cfg.get("model") or "").strip()
+        or os.environ.get("AI_MODEL", "").strip()
+        or DEFAULT_OPENAI_MODEL
+    )
+    return OpenAICompatibleProvider(base_url=base_url, api_key=api_key, model=model)
