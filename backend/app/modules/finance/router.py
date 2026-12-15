@@ -1659,3 +1659,242 @@ async def get_incharge_class_fee_report(
         ],
         "rows": rows,
     }
+
+
+class ExcelSyncConfigUpdate(BaseModel):
+    enabled: bool = False
+    source_url: str = Field(default="", max_length=2000)
+    poll_interval_minutes: int = Field(default=5, ge=1, le=1440)
+
+
+class ExcelSyncRunRequest(BaseModel):
+    source_url: str | None = Field(default=None, max_length=2000)
+    dry_run: bool = False
+    force: bool = True
+
+
+class ExcelSyncUploadRequest(BaseModel):
+    filename: str = Field(default="fees.xlsx", max_length=200)
+    content_base64: str = Field(min_length=8)
+    dry_run: bool = False
+
+
+@router.get("/excel-sync/config")
+async def get_excel_sync_config(
+    auth: tuple[AuthPrincipal, EffectiveAccess] = Depends(require_permission("fees.view")),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Return Google Drive / OneDrive fee Excel auto-sync configuration and last sync summary."""
+    from app.modules.tenancy.models import SchoolSettings
+
+    principal, _ = auth
+    school_id = _require_school(principal)
+    s_row = (
+        await session.execute(select(SchoolSettings).where(SchoolSettings.school_id == school_id))
+    ).scalar_one_or_none()
+    cfg = dict(((s_row.notification_defaults if s_row else None) or {}).get("fee_excel_sync") or {})
+    return {
+        "enabled": bool(cfg.get("enabled", False)),
+        "source_url": str(cfg.get("source_url", "")),
+        "poll_interval_minutes": int(cfg.get("poll_interval_minutes", 5)),
+        "last_sha256": cfg.get("last_sha256"),
+        "last_checked_at": cfg.get("last_checked_at"),
+        "last_synced_at": cfg.get("last_synced_at"),
+        "last_status": cfg.get("last_status"),
+        "last_error": cfg.get("last_error"),
+        "last_summary": cfg.get("last_summary"),
+    }
+
+
+@router.put("/excel-sync/config")
+async def update_excel_sync_config(
+    payload: ExcelSyncConfigUpdate,
+    request: Request,
+    auth: tuple[AuthPrincipal, EffectiveAccess] = Depends(require_permission("fees.collect")),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Save Google Drive / OneDrive fee Excel auto-sync URL, schedule interval, and toggle."""
+    from sqlalchemy.orm.attributes import flag_modified
+
+    from app.modules.finance.excel_sync import _assert_safe_public_https_url
+    from app.modules.tenancy.models import SchoolSettings
+
+    principal, _ = auth
+    school_id = _require_school(principal)
+    clean_url = payload.source_url.strip()
+    if clean_url:
+        _assert_safe_public_https_url(clean_url)
+    if payload.enabled and not clean_url:
+        raise AppError(
+            status_code=422,
+            title="Missing Cloud Link",
+            detail="Provide a Google Drive or OneDrive shared file URL before enabling Auto-Sync.",
+        )
+
+    s_row = (
+        await session.execute(select(SchoolSettings).where(SchoolSettings.school_id == school_id))
+    ).scalar_one_or_none()
+    if s_row is None:
+        s_row = SchoolSettings(school_id=school_id, attendance_mode="both")
+        session.add(s_row)
+        await session.flush()
+
+    nd = dict(s_row.notification_defaults or {})
+    cfg = dict(nd.get("fee_excel_sync") or {})
+    if cfg.get("source_url") != clean_url:
+        cfg["last_sha256"] = None
+    cfg["enabled"] = payload.enabled
+    cfg["source_url"] = clean_url
+    cfg["poll_interval_minutes"] = payload.poll_interval_minutes
+    nd["fee_excel_sync"] = cfg
+    s_row.notification_defaults = nd
+    flag_modified(s_row, "notification_defaults")
+
+    await record_audit_event(
+        session,
+        actor=principal.user,
+        action="finance.excel_sync.config_updated",
+        resource_type="school_settings",
+        resource_id=s_row.id,
+        school_id=school_id,
+        after_state={
+            "enabled": payload.enabled,
+            "source_url": clean_url,
+            "poll_interval_minutes": payload.poll_interval_minutes,
+        },
+        request=request,
+    )
+    await session.commit()
+    return {
+        "enabled": cfg["enabled"],
+        "source_url": cfg["source_url"],
+        "poll_interval_minutes": cfg["poll_interval_minutes"],
+        "last_sha256": cfg.get("last_sha256"),
+        "last_checked_at": cfg.get("last_checked_at"),
+        "last_synced_at": cfg.get("last_synced_at"),
+        "last_status": cfg.get("last_status"),
+        "last_error": cfg.get("last_error"),
+        "last_summary": cfg.get("last_summary"),
+    }
+
+
+@router.post("/excel-sync/run")
+async def run_cloud_excel_sync_now(
+    payload: ExcelSyncRunRequest,
+    request: Request,
+    auth: tuple[AuthPrincipal, EffectiveAccess] = Depends(require_permission("fees.collect")),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Download Google Drive / OneDrive fee Excel now and preview (dry_run) or apply sync."""
+    import asyncio
+    import hashlib
+
+    from app.modules.finance.excel_sync import (
+        download_cloud_excel_bytes,
+        sync_excel_bytes_for_school,
+    )
+    from app.modules.tenancy.models import SchoolSettings
+
+    principal, _ = auth
+    school_id = _require_school(principal)
+    s_row = (
+        await session.execute(select(SchoolSettings).where(SchoolSettings.school_id == school_id))
+    ).scalar_one_or_none()
+    cfg = dict(((s_row.notification_defaults if s_row else None) or {}).get("fee_excel_sync") or {})
+    target_url = (payload.source_url or cfg.get("source_url") or "").strip()
+    if not target_url:
+        raise AppError(
+            status_code=422,
+            title="Missing Cloud Link",
+            detail="Enter a Google Drive or OneDrive shared file link first.",
+        )
+
+    raw = await asyncio.to_thread(download_cloud_excel_bytes, target_url)
+    sha = hashlib.sha256(raw).hexdigest()
+    if not payload.dry_run and not payload.force and sha == cfg.get("last_sha256"):
+        return {
+            "skipped_unchanged": True,
+            "sha256": sha,
+            "message": "Cloud Excel file has not changed since the last sync.",
+            **(cfg.get("last_summary") or {}),
+        }
+
+    result = await sync_excel_bytes_for_school(
+        session,
+        school_id=school_id,
+        raw_bytes=raw,
+        dry_run=payload.dry_run,
+        actor_user_id=principal.user.id,
+        source_label="cloud_manual",
+        commit=False,
+    )
+    if not payload.dry_run:
+        await record_audit_event(
+            session,
+            actor=principal.user,
+            action="finance.excel_sync.manual_run",
+            resource_type="school",
+            resource_id=school_id,
+            school_id=school_id,
+            after_state={
+                "sha256": result["sha256"],
+                "matched_students": result["matched_students"],
+                "updated_count": result["updated_count"],
+                "created_count": result["created_count"],
+            },
+            request=request,
+        )
+        await session.commit()
+    return result
+
+
+@router.post("/excel-sync/upload")
+async def upload_local_excel_sync(
+    payload: ExcelSyncUploadRequest,
+    request: Request,
+    auth: tuple[AuthPrincipal, EffectiveAccess] = Depends(require_permission("fees.collect")),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Preview or apply fee sync directly from an uploaded .xlsx or .csv file."""
+    import base64
+
+    from app.modules.finance.excel_sync import sync_excel_bytes_for_school
+
+    principal, _ = auth
+    school_id = _require_school(principal)
+    try:
+        raw = base64.b64decode(payload.content_base64, validate=True)
+    except Exception as exc:
+        raise AppError(
+            status_code=422,
+            title="Invalid File Payload",
+            detail="Could not decode uploaded Excel file.",
+        ) from exc
+
+    result = await sync_excel_bytes_for_school(
+        session,
+        school_id=school_id,
+        raw_bytes=raw,
+        dry_run=payload.dry_run,
+        actor_user_id=principal.user.id,
+        source_label=f"upload:{payload.filename}",
+        commit=False,
+    )
+    if not payload.dry_run:
+        await record_audit_event(
+            session,
+            actor=principal.user,
+            action="finance.excel_sync.file_upload",
+            resource_type="school",
+            resource_id=school_id,
+            school_id=school_id,
+            after_state={
+                "filename": payload.filename,
+                "sha256": result["sha256"],
+                "matched_students": result["matched_students"],
+                "updated_count": result["updated_count"],
+            },
+            request=request,
+        )
+        await session.commit()
+    return result

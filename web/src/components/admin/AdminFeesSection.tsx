@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { CloudExcelFeeSyncCard } from "@/components/admin/CloudExcelFeeSyncCard";
 import { FeeCollectionCounter } from "@/components/admin/FeeCollectionCounter";
 import { apiRequest } from "@/lib/api-client";
 import { notifyApprovalsChanged } from "@/lib/approvals-api";
@@ -27,7 +28,9 @@ import {
 import { listSchoolInvoices, listSchoolPayments } from "@/lib/redesign-api";
 
 export function AdminFeesSection() {
-  const [activeFeeTab, setActiveFeeTab] = useState<"invoices" | "class_fee_structure">("invoices");
+  const [activeFeeTab, setActiveFeeTab] = useState<
+    "invoices" | "class_fee_structure" | "cloud_excel_sync"
+  >("invoices");
 
   const [invoices, setInvoices] = useState<
     Array<{
@@ -354,6 +357,18 @@ export function AdminFeesSection() {
             {feeStructures.length}
           </span>
         </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveFeeTab("cloud_excel_sync")}
+          className={`inline-flex items-center gap-2 rounded-md border px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+            activeFeeTab === "cloud_excel_sync"
+              ? "border-blue-600 bg-blue-600 text-white"
+              : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+          }`}
+        >
+          <span>Cloud Excel Auto-Sync (Drive / OneDrive)</span>
+        </button>
       </div>
 
       {error ? <Alert title="Finance notice">{error}</Alert> : null}
@@ -524,6 +539,8 @@ export function AdminFeesSection() {
             </Card>
           </div>
         </>
+      ) : activeFeeTab === "cloud_excel_sync" ? (
+        <CloudExcelFeeSyncCard onSynced={() => void load()} />
       ) : (
         /* TAB 2: CLASS FEE STRUCTURE */
         <div className="space-y-4">

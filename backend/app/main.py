@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from contextlib import asynccontextmanager
+import asyncio
+from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
@@ -33,11 +34,21 @@ from app.modules.users.router import router as users_router
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    from app.modules.finance.excel_sync import excel_sync_poller_loop
+
     settings = get_settings()
     configure_logging(settings.log_level)
-    yield
-    await close_redis()
-    await dispose_engine()
+    stop_event = asyncio.Event()
+    poller_task = asyncio.create_task(excel_sync_poller_loop(stop_event))
+    try:
+        yield
+    finally:
+        stop_event.set()
+        poller_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await poller_task
+        await close_redis()
+        await dispose_engine()
 
 
 def create_app() -> FastAPI:
