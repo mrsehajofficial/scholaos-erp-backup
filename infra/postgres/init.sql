@@ -1,0 +1,14 @@
+-- Provision non-privileged application role (NOBYPASSRLS) for PostgreSQL RLS enforcement
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_app') THEN
+        CREATE ROLE erp_app WITH LOGIN PASSWORD 'erp_app_dev_pass' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+    END IF;
+END
+$$;
+
+GRANT USAGE ON SCHEMA public TO erp_app;
+ALTER DEFAULT PRIVILEGES FOR ROLE erp_owner IN SCHEMA public
+    GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO erp_app;
+ALTER DEFAULT PRIVILEGES FOR ROLE erp_owner IN SCHEMA public
+    GRANT USAGE, SELECT ON SEQUENCES TO erp_app;

@@ -1,0 +1,89 @@
+name: ScholaOS CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: erp_owner
+          POSTGRES_PASSWORD: erp_owner_dev_pass
+          POSTGRES_DB: erp_test
+        ports:
+          - "5432:5432"
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: redis:7
+        ports:
+          - "6379:6379"
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Provision erp_app role
+        env:
+          PGPASSWORD: erp_owner_dev_pass
+        run: |
+          sudo apt-get update && sudo apt-get install -y postgresql-client
+          psql -h 127.0.0.1 -U erp_owner -d erp_test -c "CREATE ROLE erp_app WITH LOGIN PASSWORD 'erp_app_dev_pass' NOSUPERUSER NOBYPASSRLS;"
+          psql -h 127.0.0.1 -U erp_owner -d erp_test -c "GRANT USAGE ON SCHEMA public TO erp_app; ALTER DEFAULT PRIVILEGES FOR ROLE erp_owner IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO erp_app;"
+      - name: Install backend dependencies
+        run: |
+          cd backend
+          pip install -e ".[dev]"
+      - name: Lint & test backend
+        env:
+          TEST_DATABASE_URL: postgresql+asyncpg://erp_app:erp_app_dev_pass@127.0.0.1:5432/erp_test
+          TEST_DATABASE_MIGRATION_URL: postgresql+asyncpg://erp_owner:erp_owner_dev_pass@127.0.0.1:5432/erp_test
+          TEST_REDIS_URL: redis://127.0.0.1:6379/1
+        run: |
+          cd backend
+          ruff check app tests
+          pytest -v
+
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install, typecheck, test, build web
+        run: |
+          cd web
+          npm ci || npm install
+          npm run typecheck
+          npm test
+          npm run build
+
+  mobile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.50.0"
+          channel: stable
+      - name: Analyze & test Flutter app
+        run: |
+          cd mobile
+          flutter pub get
+          flutter analyze
+          flutter test

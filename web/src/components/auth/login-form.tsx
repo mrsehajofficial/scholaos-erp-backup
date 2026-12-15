@@ -1,0 +1,161 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import React, { useState } from "react";
+import { Alert, Button, Input } from "@/components/ui/primitives";
+import { ApiError } from "@/lib/api-client";
+import { useAuth } from "@/lib/auth-context";
+import { getRoleWorkspaceConfig } from "@/lib/roles";
+
+export function LoginForm() {
+  const { login, verifyMfa } = useAuth();
+  const router = useRouter();
+
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [challengeToken, setChallengeToken] = useState<string | null>(null);
+  const [mfaCode, setMfaCode] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<{
+    email?: string;
+    password?: string;
+  }>({});
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  const validate = () => {
+    const errors: typeof fieldErrors = {};
+    if (!email.includes("@")) {
+      errors.email = "Enter a valid institutional email address.";
+    }
+    if (password.length < 6) {
+      errors.password = "Password must be at least 6 characters.";
+    }
+    setFieldErrors(errors);
+    return Object.keys(errors).length === 0;
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSubmitError(null);
+    if (challengeToken) {
+      if (mfaCode.trim().length < 4) {
+        setSubmitError("Enter the 6-digit authenticator code or backup code.");
+        return;
+      }
+      setSubmitting(true);
+      try {
+        const user = await verifyMfa(challengeToken, mfaCode);
+        const cfg = getRoleWorkspaceConfig(user.primary_role);
+        router.replace(`/workspace/${cfg.routeSlug}`);
+      } catch (err) {
+        setSubmitError(err instanceof ApiError ? err.message : "Invalid MFA code.");
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
+
+    if (!validate()) return;
+
+    setSubmitting(true);
+    try {
+      const outcome = await login({
+        email: email.trim(),
+        password,
+        schoolSlug: null,
+      });
+      if (outcome.mfaRequired && outcome.challengeToken) {
+        setChallengeToken(outcome.challengeToken);
+        return;
+      }
+      if (outcome.user) {
+        const cfg = getRoleWorkspaceConfig(outcome.user.primary_role);
+        router.replace(`/workspace/${cfg.routeSlug}`);
+      }
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setSubmitError(err.message);
+      } else {
+        setSubmitError("Unable to reach the ScholaOS authentication service.");
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  if (challengeToken) {
+    return (
+      <form onSubmit={handleSubmit} noValidate className="space-y-4">
+        {submitError ? (
+          <Alert title="Verification failed" tone="error">
+            {submitError}
+          </Alert>
+        ) : (
+          <Alert title="Two-Factor Authentication Required" tone="info">
+            Enter the 6-digit code from your authenticator app or a single-use backup code.
+          </Alert>
+        )}
+        <Input
+          label="Authenticator / Backup Code"
+          name="mfa_code"
+          placeholder="123456"
+          value={mfaCode}
+          onChange={(e) => setMfaCode(e.target.value)}
+          autoComplete="one-time-code"
+        />
+        <div className="flex gap-2">
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => {
+              setChallengeToken(null);
+              setMfaCode("");
+              setSubmitError(null);
+            }}
+          >
+            Back
+          </Button>
+          <Button type="submit" className="flex-1" disabled={submitting}>
+            {submitting ? "Verifying..." : "Verify & Sign In"}
+          </Button>
+        </div>
+      </form>
+    );
+  }
+
+  return (
+    <form onSubmit={handleSubmit} noValidate className="space-y-4">
+      {submitError ? (
+        <Alert title="Sign-in rejected" tone="error">
+          {submitError}
+        </Alert>
+      ) : null}
+
+      <Input
+        label="Email Address"
+        name="email"
+        type="email"
+        placeholder="name@school.edu"
+        value={email}
+        onChange={(e) => setEmail(e.target.value)}
+        error={fieldErrors.email}
+        autoComplete="email"
+      />
+
+      <Input
+        label="Password"
+        name="password"
+        type="password"
+        placeholder="Enter your password"
+        value={password}
+        onChange={(e) => setPassword(e.target.value)}
+        error={fieldErrors.password}
+        autoComplete="current-password"
+      />
+
+      <Button type="submit" className="w-full" disabled={submitting}>
+        {submitting ? "Verifying credentials..." : "Sign in to workspace"}
+      </Button>
+    </form>
+  );
+}
