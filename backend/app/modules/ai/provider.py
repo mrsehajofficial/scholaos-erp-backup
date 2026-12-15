@@ -10,7 +10,20 @@ import httpx
 
 DEFAULT_OPENAI_BASE_URL = "https://morrowtest.wasmer.app/v1"
 DEFAULT_OPENAI_API_KEY = "none"
-DEFAULT_OPENAI_MODEL = "gemini-3.7-flash"
+DEFAULT_OPENAI_MODEL = "gemini-3.5-flash"
+
+_TRANSIENT_UPSTREAM_ERROR_PREFIXES = (
+    "i seem to be encountering an error",
+    "sorry, something went wrong",
+    "something went wrong",
+    "an error occurred",
+)
+_FALLBACK_MODELS = (
+    "gemini-3.5-flash",
+    "gemini-3.7-flash",
+    "gemini-flash-lite",
+    "gemini-auto",
+)
 
 
 @dataclass
@@ -144,32 +157,56 @@ class OpenAICompatibleProvider(AIProvider):
         temperature: float = 0.1,
         max_tokens: int = 1200,
     ) -> AIResponse:
-        payload = {
-            "model": self.model,
-            "messages": messages,
-            "temperature": temperature,
-            "max_tokens": max_tokens,
-        }
         headers = {
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json",
         }
-        async with httpx.AsyncClient(timeout=45.0, follow_redirects=True) as client:
-            resp = await client.post(self.endpoint, headers=headers, json=payload)
-            resp.raise_for_status()
-            data = resp.json()
+        candidates: list[str] = [self.model]
+        if "morrowtest.wasmer.app" in self.endpoint:
+            for fm in _FALLBACK_MODELS:
+                if fm not in candidates:
+                    candidates.append(fm)
 
-        choice = (data.get("choices") or [{}])[0]
-        msg = choice.get("message") or {}
-        text = str(msg.get("content") or "").strip()
-        usage = data.get("usage") or {}
-        return AIResponse(
-            text=text,
-            provider="openai_compatible",
-            model=str(data.get("model") or self.model),
-            prompt_tokens=int(usage.get("prompt_tokens") or 0),
-            completion_tokens=int(usage.get("completion_tokens") or 0),
-        )
+        last_err: Exception | None = None
+        last_resp: AIResponse | None = None
+
+        async with httpx.AsyncClient(timeout=75.0, follow_redirects=True) as client:
+            for candidate_model in candidates[:3]:
+                payload = {
+                    "model": candidate_model,
+                    "messages": messages,
+                    "temperature": temperature,
+                    "max_tokens": max_tokens,
+                }
+                try:
+                    resp = await client.post(self.endpoint, headers=headers, json=payload)
+                    resp.raise_for_status()
+                    data = resp.json()
+                except Exception as exc:  # noqa: BLE001
+                    last_err = exc
+                    continue
+
+                choice = (data.get("choices") or [{}])[0]
+                msg = choice.get("message") or {}
+                text = str(msg.get("content") or "").strip()
+                usage = data.get("usage") or {}
+                candidate_resp = AIResponse(
+                    text=text,
+                    provider="openai_compatible",
+                    model=str(data.get("model") or candidate_model),
+                    prompt_tokens=int(usage.get("prompt_tokens") or 0),
+                    completion_tokens=int(usage.get("completion_tokens") or 0),
+                )
+                last_resp = candidate_resp
+                low = text.lower()
+                if text and not any(low.startswith(p) for p in _TRANSIENT_UPSTREAM_ERROR_PREFIXES):
+                    return candidate_resp
+
+        if last_resp is not None and last_resp.text:
+            return last_resp
+        if last_err is not None:
+            raise last_err
+        raise RuntimeError("AI provider returned an empty completion.")
 
 
 def get_ai_provider(

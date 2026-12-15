@@ -705,19 +705,22 @@ async def fetch_personal_student_erp_bundle(
 
 _TOOL_CALL_RE = re.compile(r"<tool_call>\s*(\{.*?\})\s*</tool_call>", re.DOTALL)
 _ELICITATION_BLOCK_RE = re.compile(
-    r"<ElicitationsGroup\b[^>]*>(.*?)</ElicitationsGroup>", re.DOTALL
+    r"<(?:ElicitationsGroup|FollowUpsGroup)\b[^>]*>(.*?)</(?:ElicitationsGroup|FollowUpsGroup)>",
+    re.DOTALL,
 )
-_ELICITATION_ITEM_RE = re.compile(r'<Elicitation\s+label="([^"]+)"\s+query="([^"]+)"\s*/?>')
+_FOLLOWUP_TAG_RE = re.compile(
+    r'<(?:Elicitation|FollowUp)\b[^>]*?\blabel="([^"]+)"[^>]*?\bquery="([^"]+)"[^>]*/?>'
+)
 
 
 def _strip_and_extract_follow_ups(raw_text: str) -> tuple[str, list[dict[str, str]]]:
     follow_ups: list[dict[str, str]] = []
-    for blk in _ELICITATION_BLOCK_RE.finditer(raw_text):
-        for item in _ELICITATION_ITEM_RE.finditer(blk.group(1)):
-            follow_ups.append(
-                {"label": item.group(1).strip(), "query": item.group(2).strip()}
-            )
+    for item in _FOLLOWUP_TAG_RE.finditer(raw_text):
+        entry = {"label": item.group(1).strip(), "query": item.group(2).strip()}
+        if entry not in follow_ups:
+            follow_ups.append(entry)
     cleaned = _ELICITATION_BLOCK_RE.sub("", raw_text)
+    cleaned = _FOLLOWUP_TAG_RE.sub("", cleaned)
     cleaned = _TOOL_CALL_RE.sub("", cleaned).strip()
     return cleaned, follow_ups[:3]
 

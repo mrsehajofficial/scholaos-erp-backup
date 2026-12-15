@@ -90,8 +90,8 @@ def test_tool_call_and_elicitation_parsers() -> None:
         "Total active students: **737**.\n"
         '<ElicitationsGroup message="Explore more">'
         '<Elicitation label="Class Breakdown" query="Show class-wise student count"/>'
-        '<Elicitation label="Pending Fees" query="Show pending fees by class"/>'
-        "</ElicitationsGroup>"
+        "</ElicitationsGroup>\n"
+        '<FollowUp label="Pending Fees" query="Show pending fees by class"/>'
     )
     cleaned, chips = _strip_and_extract_follow_ups(reply_with_xml)
     assert cleaned == "Total active students: **737**."
