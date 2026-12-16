@@ -5,6 +5,7 @@ import { AcademicStructurePanel } from "@/components/academics/academic-structur
 import { StudentBehaviourSection } from "@/components/academics/StudentBehaviourSection";
 import { SyllabusTrackingSection } from "@/components/academics/SyllabusTrackingSection";
 import { StudentDirectory } from "@/components/academics/student-directory";
+import { SchoolRegistersHub } from "@/components/register/SchoolRegistersHub";
 import { AdminApprovalsSection } from "@/components/admin/AdminApprovalsSection";
 import { AdminDashboard } from "@/components/admin/AdminDashboard";
 import { AIAssistantWorkspace } from "@/components/ai/AIAssistantWorkspace";
@@ -47,6 +48,9 @@ export function AdminPortal({
   const tab = activeTab || "dashboard";
 
   switch (tab) {
+    case "registers":
+    case "record_register":
+      return <SchoolRegistersHub />;
     case "ai_assistant":
       return <AIAssistantWorkspace roleExperience="admin" />;
     case "security_forensics":

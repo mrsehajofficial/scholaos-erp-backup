@@ -1,8 +1,11 @@
+import { SCHOOL_LOGO_DATA_URI } from "@/lib/school-logo";
+
 const esc = (s: string) =>
   s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c] ?? c);
 
 export interface PrintableReceiptData {
   schoolName?: string;
+  logoUrl?: string;
   receiptNumber: string;
   invoiceNumber?: string;
   sessionName?: string;
@@ -24,13 +27,21 @@ export interface PrintableReceiptData {
 
 function renderCopy(d: PrintableReceiptData, copyLabel: string): string {
   const classSection = [d.className, d.sectionName].filter(Boolean).join(" - ") || "—";
+  const schoolTitle = d.schoolName || "Cosmonaut International School";
+  const logoSrc = d.logoUrl || SCHOOL_LOGO_DATA_URI;
+
   return `<div class="copy">
   <div class="h">
     <div class="h-top">
-      <h1>${esc(d.schoolName || "Cosmonaut International School")}</h1>
+      <div class="brand">
+        <img class="logo" src="${esc(logoSrc)}" alt="${esc(schoolTitle)} Logo" />
+        <div class="brand-text">
+          <h1>${esc(schoolTitle)}</h1>
+          <p>Fee Payment Receipt</p>
+        </div>
+      </div>
       <span class="badge">${esc(copyLabel)}</span>
     </div>
-    <p>Fee Payment Receipt</p>
   </div>
   <table>
     <tr><td class="k">Receipt No.</td><td>${esc(d.receiptNumber)}</td></tr>
@@ -52,10 +63,8 @@ function renderCopy(d: PrintableReceiptData, copyLabel: string): string {
 </div>`;
 }
 
-export function openLandscapeReceiptWindow(d: PrintableReceiptData): void {
-  const w = window.open("", "_blank", "width=1120,height=680");
-  if (!w) return;
-  w.document.write(`<!doctype html><html><head><title>${esc(d.receiptNumber)}</title>
+export function buildLandscapeReceiptHtml(d: PrintableReceiptData): string {
+  return `<!doctype html><html><head><title>${esc(d.receiptNumber)}</title>
 <style>
 @page{size:landscape;margin:10mm}
 *{box-sizing:border-box}
@@ -65,10 +74,13 @@ body{font-family:Arial,Helvetica,sans-serif;color:#0f172a;margin:16px}
 .copy:first-child{border-right:2px dashed #64748b}
 .copy:last-child{border-left:none}
 .h{border-bottom:2px solid #0f172a;padding-bottom:8px;margin-bottom:10px}
-.h-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.h h1{margin:0;font-size:16px;line-height:1.2}
-.h p{margin:3px 0 0;font-size:11px;color:#475569}
-.badge{font-size:10px;font-weight:700;letter-spacing:.05em;padding:2px 7px;border:1px solid #0f172a;border-radius:3px;white-space:nowrap}
+.h-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.brand{display:flex;align-items:center;gap:10px;min-width:0}
+.logo{height:44px;width:auto;max-width:84px;object-fit:contain;flex-shrink:0}
+.brand-text{min-width:0}
+.h h1{margin:0;font-size:15.5px;line-height:1.2}
+.h p{margin:2px 0 0;font-size:11px;color:#475569}
+.badge{font-size:10px;font-weight:700;letter-spacing:.05em;padding:2px 7px;border:1px solid #0f172a;border-radius:3px;white-space:nowrap;flex-shrink:0}
 table{width:100%;border-collapse:collapse;font-size:11.5px}
 td{padding:5px 7px;border:1px solid #cbd5e1;vertical-align:top}
 td.k{width:36%;background:#f8fafc;font-weight:600}
@@ -80,7 +92,19 @@ td.k{width:36%;background:#f8fafc;font-weight:600}
 ${renderCopy(d, "STUDENT COPY")}
 ${renderCopy(d, "SCHOOL COPY")}
 </div>
-<script>window.onload=function(){window.print();}</script>
-</body></html>`);
+<script>
+window.onload=function(){
+  var imgs=Array.prototype.slice.call(document.images||[]);
+  Promise.all(imgs.map(function(img){return img.decode?img.decode().catch(function(){}):Promise.resolve();}))
+    .then(function(){window.print();});
+};
+</script>
+</body></html>`;
+}
+
+export function openLandscapeReceiptWindow(d: PrintableReceiptData): void {
+  const w = window.open("", "_blank", "width=1120,height=680");
+  if (!w) return;
+  w.document.write(buildLandscapeReceiptHtml(d));
   w.document.close();
 }

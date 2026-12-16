@@ -58,6 +58,8 @@ async def clean_state() -> AsyncGenerator[None, None]:
                 "grading_bands, grading_systems, assessment_types, "
                 "timetable_slots, learning_materials, homework, "
                 "assignments, attendance_records, staff_attendance_records, "
+                "class_register_progress_notes, class_register_sheets, "
+                "student_behaviour_records, "
                 "approval_requests, syllabus_mark_requests, "
                 "syllabus_topic_section_progress, class_curriculum_subjects, "
                 "syllabus_semester_schedules, syllabus_topics, "

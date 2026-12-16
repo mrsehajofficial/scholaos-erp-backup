@@ -1,0 +1,159 @@
+from __future__ import annotations
+
+import uuid
+from datetime import date, datetime
+from typing import Any
+
+from sqlalchemy import (
+    CheckConstraint,
+    Date,
+    DateTime,
+    ForeignKey,
+    ForeignKeyConstraint,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+)
+from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.core.database import Base
+
+REGISTER_SHEET_PAGE_TYPES: tuple[str, ...] = (
+    "student_profile",
+    "bookset",
+    "notebook_checking",
+    "bag_checking",
+    "reading_assessment",
+    "exam_results",
+    "ldp_performance",
+    "lesson_summary",
+    "happy_calling",
+    "foundation_assessment",
+    "work_discipline",
+    "monthly_attendance",
+    "ptm_record",
+)
+
+
+class ClassRegisterSheet(Base):
+    """Tabular page/sheet inside a Class Section's online Record Register."""
+
+    __tablename__ = "class_register_sheets"
+    __table_args__ = (
+        UniqueConstraint(
+            "school_id",
+            "academic_session_id",
+            "section_id",
+            "page_type",
+            "sheet_key",
+            name="uq_crs_section_page_sheet",
+        ),
+        CheckConstraint(
+            "page_type IN ("
+            "'student_profile', 'bookset', 'notebook_checking', 'bag_checking', "
+            "'reading_assessment', 'exam_results', 'ldp_performance', 'lesson_summary', "
+            "'happy_calling', 'foundation_assessment', 'work_discipline', "
+            "'monthly_attendance', 'ptm_record'"
+            ")",
+            name="ck_crs_page_type_valid",
+        ),
+        ForeignKeyConstraint(
+            ["school_id", "academic_session_id"],
+            ["academic_sessions.school_id", "academic_sessions.id"],
+            name="fk_crs_school_session",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["school_id", "section_id"],
+            ["sections.school_id", "sections.id"],
+            name="fk_crs_school_section",
+            ondelete="CASCADE",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    school_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("schools.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    academic_session_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    section_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False, index=True)
+    page_type: Mapped[str] = mapped_column(String(40), nullable=False, index=True)
+    sheet_key: Mapped[str] = mapped_column(String(64), nullable=False)
+    title: Mapped[str] = mapped_column(String(160), nullable=False, default="")
+    sheet_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    month_label: Mapped[str] = mapped_column(String(48), nullable=False, default="")
+    columns_json: Mapped[list[Any]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default="[]"
+    )
+    entries_json: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default="{}"
+    )
+    meta_json: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default="{}"
+    )
+    updated_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+
+class ClassRegisterProgressNote(Base):
+    """Per-student dated observation entry for Page 15 (Individual Progress Report)."""
+
+    __tablename__ = "class_register_progress_notes"
+    __table_args__ = (
+        CheckConstraint(
+            "tone IN ('good', 'improving', 'attention')",
+            name="ck_crpn_tone_valid",
+        ),
+        ForeignKeyConstraint(
+            ["school_id", "academic_session_id"],
+            ["academic_sessions.school_id", "academic_sessions.id"],
+            name="fk_crpn_school_session",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["school_id", "section_id"],
+            ["sections.school_id", "sections.id"],
+            name="fk_crpn_school_section",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["school_id", "student_id"],
+            ["students.school_id", "students.id"],
+            name="fk_crpn_school_student",
+            ondelete="CASCADE",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    school_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("schools.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    academic_session_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    section_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False, index=True)
+    student_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False, index=True)
+    entry_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    tone: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="improving", server_default="improving"
+    )
+    highlights_json: Mapped[list[str]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default="[]"
+    )
+    remarks: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    recorded_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )

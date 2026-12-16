@@ -27,6 +27,7 @@ from app.modules.migrations.router import router as migrations_router
 from app.modules.notifications.router import router as notifications_router
 from app.modules.operations.router import router as operations_router
 from app.modules.rbac.router import router as rbac_router
+from app.modules.register.router import router as register_router
 from app.modules.reports.router import router as reports_router
 from app.modules.tenancy.router import platform_router, school_router
 from app.modules.users.router import router as users_router
@@ -164,6 +165,7 @@ def create_app() -> FastAPI:
     app.include_router(operations_router, prefix=settings.api_v1_prefix)
     app.include_router(notifications_router, prefix=settings.api_v1_prefix)
     app.include_router(approvals_router, prefix=settings.api_v1_prefix)
+    app.include_router(register_router, prefix=settings.api_v1_prefix)
     app.include_router(ai_router, prefix=settings.api_v1_prefix)
     return app
 

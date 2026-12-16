@@ -5,6 +5,7 @@ import React, { useEffect, useState } from "react";
 import { StudentBehaviourSection } from "@/components/academics/StudentBehaviourSection";
 import { SyllabusTrackingSection } from "@/components/academics/SyllabusTrackingSection";
 import { AIAssistantWorkspace } from "@/components/ai/AIAssistantWorkspace";
+import { SchoolRegistersHub } from "@/components/register/SchoolRegistersHub";
 import { getRoleWorkspaceConfig } from "@/lib/roles";
 import { AttendanceCalendar } from "@/components/attendance/AttendanceCalendar";
 import { BarChartCard, LineChartCard } from "@/components/charts/Charts";
@@ -317,6 +318,10 @@ export function TeacherPortal({
     );
   }
 
+  if (tab === "registers" || tab === "record_register") {
+    return <SchoolRegistersHub />;
+  }
+
   if (tab === "behaviour") {
     return <StudentBehaviourSection roleMode="teacher" />;
   }
@@ -513,9 +518,16 @@ export function TeacherPortal({
         title={`Teacher Dashboard — ${user?.full_name ?? "Faculty"}`}
         subtitle="Overview of your assigned classes, subjects, syllabus completion, attendance, and student analytics"
         actions={
-          <Button size="sm" onClick={() => onNavigate("syllabus")}>
-            Mark Syllabus Completion
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            {(inchargeFees?.sections?.length ?? 0) > 0 ? (
+              <Button size="sm" variant="secondary" onClick={() => onNavigate("registers")}>
+                Open Registers
+              </Button>
+            ) : null}
+            <Button size="sm" onClick={() => onNavigate("syllabus")}>
+              Mark Syllabus Completion
+            </Button>
+          </div>
         }
       />
 

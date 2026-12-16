@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   ArrowUpRight,
   Award,
+  BookMarked,
   CheckSquare,
   CreditCard,
   Download,
@@ -19,6 +20,7 @@ import { useRouter } from "next/navigation";
 import React, { useCallback, useEffect, useState } from "react";
 import { BehaviourTrajectoryChart } from "@/components/academics/BehaviourTrajectoryChart";
 import { BarChartCard, LineChartCard } from "@/components/charts/Charts";
+import { StudentProfileRegistersCard } from "@/components/register/StudentProfileRegistersCard";
 import {
   Alert,
   Badge,
@@ -61,6 +63,7 @@ const BEHAVIOUR_CATEGORIES = [
 
 type SectionViewTab =
   | "overview"
+  | "registers"
   | "personal"
   | "performance"
   | "attendance"
@@ -334,6 +337,7 @@ export function Student360ProfilePage({ studentId }: { studentId: string }) {
     value: m.percentage,
   }));
 
+  const showRegisters = activeSection === "overview" || activeSection === "registers";
   const showPersonal = activeSection === "overview" || activeSection === "personal";
   const showBehaviour = activeSection === "overview" || activeSection === "behaviour";
   const showPerformance = activeSection === "overview" || activeSection === "performance";
@@ -794,6 +798,7 @@ export function Student360ProfilePage({ studentId }: { studentId: string }) {
         {(
           [
             { id: "overview", label: "Overview", icon: UserIcon },
+            { id: "registers", label: "Registers", icon: BookMarked },
             { id: "personal", label: "Personal & Family", icon: Users },
             { id: "behaviour", label: "Behaviour & Conduct", icon: HeartHandshake },
             { id: "performance", label: "Academic Performance", icon: Award },
@@ -822,6 +827,11 @@ export function Student360ProfilePage({ studentId }: { studentId: string }) {
           );
         })}
       </div>
+
+      {/* DOMAIN 0: CLASS SECTION RECORD REGISTERS FOR THIS STUDENT */}
+      {showRegisters ? (
+        <StudentProfileRegistersCard studentId={st.id} routeSlug={roleCfg.routeSlug} />
+      ) : null}
 
       {/* DOMAIN 1: PERSONAL, DEMOGRAPHIC, FAMILY & ENROLLMENT RECORD */}
       {showPersonal ? (

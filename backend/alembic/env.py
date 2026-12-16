@@ -21,6 +21,7 @@ from app.modules.migrations import models as migrations_models  # noqa: F401
 from app.modules.notifications import models as notifications_models  # noqa: F401
 from app.modules.operations import models as operations_models  # noqa: F401
 from app.modules.rbac import models as rbac_models  # noqa: F401
+from app.modules.register import models as register_models  # noqa: F401
 from app.modules.tenancy import models as tenancy_models  # noqa: F401
 
 config = context.config
