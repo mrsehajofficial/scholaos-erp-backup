@@ -27,6 +27,7 @@ REGISTER_SHEET_PAGE_TYPES: tuple[str, ...] = (
     "bag_checking",
     "reading_assessment",
     "exam_results",
+    "exam_results_term2",
     "ldp_performance",
     "lesson_summary",
     "happy_calling",
@@ -53,8 +54,8 @@ class ClassRegisterSheet(Base):
         CheckConstraint(
             "page_type IN ("
             "'student_profile', 'bookset', 'notebook_checking', 'bag_checking', "
-            "'reading_assessment', 'exam_results', 'ldp_performance', 'lesson_summary', "
-            "'happy_calling', 'foundation_assessment', 'work_discipline', "
+            "'reading_assessment', 'exam_results', 'exam_results_term2', 'ldp_performance', "
+            "'lesson_summary', 'happy_calling', 'foundation_assessment', 'work_discipline', "
             "'monthly_attendance', 'ptm_record'"
             ")",
             name="ck_crs_page_type_valid",

@@ -169,18 +169,14 @@ function CheckButton({
 }
 
 /* ============================================================================
- * PAGE 1: STUDENT PROFILE (Mobile Expandable Cards + Desktop Full Table)
+ * PAGE 1: STUDENT PROFILE (100% Read-Only — Synced from ERP Admission Records)
  * ============================================================================ */
 export function StudentProfileSheetEditor({
   roster,
   entries,
-  canEdit,
-  onChangeEntries,
 }: {
   roster: RegisterRosterStudent[];
   entries: Record<string, Partial<RegisterStudentProfileFields>>;
-  canEdit: boolean;
-  onChangeEntries: (next: Record<string, Partial<RegisterStudentProfileFields>>) => void;
 }) {
   const [expandedId, setExpandedId] = useState<string>(() => roster[0]?.student_id ?? "");
 
@@ -189,42 +185,27 @@ export function StudentProfileSheetEditor({
     field: keyof RegisterStudentProfileFields,
   ): string => {
     const ov = entries[st.student_id];
-    if (ov && ov[field] !== undefined) {
-      return String(ov[field] ?? "");
+    if (ov && ov[field] !== undefined && String(ov[field]).trim() !== "") {
+      return String(ov[field]);
     }
     return st.profile[field] ?? "";
   };
 
-  const setVal = (
-    st: RegisterRosterStudent,
-    field: keyof RegisterStudentProfileFields,
-    val: string,
-  ) => {
-    if (!canEdit) return;
-    const prevRow = entries[st.student_id] ?? { ...st.profile };
-    onChangeEntries({
-      ...entries,
-      [st.student_id]: {
-        ...prevRow,
-        [field]: val,
-      },
-    });
-  };
-
-  const profileFields: Array<[keyof RegisterStudentProfileFields, string, string]> = [
-    ["father_name", "Father's Name", "Father name"],
-    ["father_phone", "Father Phone", "Phone number"],
-    ["mother_name", "Mother's Name", "Mother name"],
-    ["mother_phone", "Mother Phone", "Mother phone"],
-    ["address", "Address / Village", "Village / Address"],
-    ["house", "House", "House name"],
-    ["category", "Category", "Gen / BC / SC"],
-    ["sibling_record", "Sibling Record", "Brother / Sister"],
+  const profileFields: Array<[keyof RegisterStudentProfileFields, string]> = [
+    ["dob", "Date of Birth (DOB)"],
+    ["father_name", "Father's Name"],
+    ["father_phone", "Father Contact"],
+    ["mother_name", "Mother's Name"],
+    ["mother_phone", "Mother Contact"],
+    ["address", "Address / Village"],
+    ["house", "House"],
+    ["category", "Category"],
+    ["sibling_record", "Sibling Record"],
   ];
 
   return (
     <>
-      {/* MOBILE VIEW: Zero-Horizontal-Scroll Accordion Cards */}
+      {/* MOBILE VIEW: Clean Read-Only Student Profile Cards */}
       <div className="space-y-2.5 md:hidden">
         {roster.map((st) => {
           const isOpen = expandedId === st.student_id;
@@ -245,13 +226,14 @@ export function StudentProfileSheetEditor({
                     {st.sr_no}. {st.full_name}
                   </p>
                   <p className="truncate text-xs text-slate-500">
-                    {father ? `Father: ${father}` : `Roll: ${st.roll_number ?? st.sr_no}`}
+                    Roll: {st.roll_number ?? st.sr_no}
+                    {father ? ` • Father: ${father}` : ""}
                     {phone ? ` • ${phone}` : ""}
                   </p>
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
                   <span className="text-[11px] font-semibold text-blue-600">
-                    {isOpen ? "Close" : "Edit / View"}
+                    {isOpen ? "Hide" : "Details"}
                   </span>
                   {isOpen ? (
                     <ChevronUp className="h-4 w-4 text-slate-500" />
@@ -262,32 +244,34 @@ export function StudentProfileSheetEditor({
               </button>
 
               {isOpen ? (
-                <div className="grid gap-2.5 border-t border-slate-100 bg-slate-50/60 p-3.5 sm:grid-cols-2">
-                  <div className="space-y-1">
-                    <label className="block text-[11px] font-bold text-slate-600">
-                      Date of Birth (DOB)
-                    </label>
-                    <input
-                      type="date"
-                      disabled={!canEdit}
-                      value={getVal(st, "dob")}
-                      onChange={(e) => setVal(st, "dob", e.target.value)}
-                      className="h-10 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-base text-slate-900 focus:border-blue-600 focus:outline-none disabled:bg-slate-100"
-                    />
-                  </div>
-                  {profileFields.map(([field, lbl, ph]) => (
-                    <div key={field} className="space-y-1">
-                      <label className="block text-[11px] font-bold text-slate-600">{lbl}</label>
-                      <input
-                        type={field.includes("phone") ? "tel" : "text"}
-                        disabled={!canEdit}
-                        placeholder={ph}
-                        value={getVal(st, field)}
-                        onChange={(e) => setVal(st, field, e.target.value)}
-                        className="h-10 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-base text-slate-900 focus:border-blue-600 focus:outline-none disabled:bg-slate-100"
-                      />
-                    </div>
-                  ))}
+                <div className="grid grid-cols-2 gap-2 border-t border-slate-100 bg-slate-50/70 p-3 text-xs">
+                  {profileFields.map(([field, lbl]) => {
+                    const val = getVal(st, field);
+                    const isPhone = field.includes("phone") && Boolean(val);
+                    return (
+                      <div
+                        key={field}
+                        className={`rounded-lg border border-slate-200/80 bg-white p-2.5 ${
+                          field === "address" || field === "sibling_record" ? "col-span-2" : ""
+                        }`}
+                      >
+                        <p className="text-[10px] font-bold uppercase tracking-wide text-slate-400">
+                          {lbl}
+                        </p>
+                        {isPhone ? (
+                          <a
+                            href={`tel:${val}`}
+                            className="mt-0.5 inline-flex items-center gap-1 font-bold text-emerald-700 hover:underline"
+                          >
+                            <Phone className="h-3 w-3" />
+                            {val}
+                          </a>
+                        ) : (
+                          <p className="mt-0.5 font-semibold text-slate-900">{val || "—"}</p>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               ) : null}
             </div>
@@ -295,59 +279,46 @@ export function StudentProfileSheetEditor({
         })}
       </div>
 
-      {/* DESKTOP VIEW: Full Multi-Column Register Table */}
+      {/* DESKTOP VIEW: Clean Read-Only Register Table */}
       <div className="hidden md:block overflow-x-auto rounded-xl border border-slate-200 bg-white">
-        <table className="min-w-[1120px] w-full border-collapse text-left text-xs">
+        <table className="min-w-[1060px] w-full border-collapse text-left text-xs">
           <thead>
             <tr className="border-b border-slate-200 bg-slate-100/90 text-[11px] font-bold uppercase tracking-wide text-slate-700">
               <th className="sticky left-0 z-10 bg-slate-100 px-3 py-2.5 w-12">Sr.</th>
-              <th className="sticky left-12 z-10 bg-slate-100 px-3 py-2.5 min-w-[160px] border-r border-slate-200">
+              <th className="sticky left-12 z-10 bg-slate-100 px-3 py-2.5 min-w-[165px] border-r border-slate-200">
                 Student Name
               </th>
-              <th className="px-2.5 py-2.5 min-w-[125px]">DOB</th>
-              <th className="px-2.5 py-2.5 min-w-[140px]">Father&apos;s Name</th>
-              <th className="px-2.5 py-2.5 min-w-[125px]">Father Contact</th>
-              <th className="px-2.5 py-2.5 min-w-[140px]">Mother&apos;s Name</th>
-              <th className="px-2.5 py-2.5 min-w-[125px]">Mother Contact</th>
-              <th className="px-2.5 py-2.5 min-w-[160px]">Address / Village</th>
-              <th className="px-2.5 py-2.5 min-w-[95px]">House</th>
-              <th className="px-2.5 py-2.5 min-w-[95px]">Category</th>
-              <th className="px-2.5 py-2.5 min-w-[150px]">Sibling Record</th>
+              <th className="px-3 py-2.5 min-w-[105px]">DOB</th>
+              <th className="px-3 py-2.5 min-w-[135px]">Father&apos;s Name</th>
+              <th className="px-3 py-2.5 min-w-[125px]">Father Contact</th>
+              <th className="px-3 py-2.5 min-w-[135px]">Mother&apos;s Name</th>
+              <th className="px-3 py-2.5 min-w-[125px]">Mother Contact</th>
+              <th className="px-3 py-2.5 min-w-[155px]">Address / Village</th>
+              <th className="px-3 py-2.5 min-w-[85px]">House</th>
+              <th className="px-3 py-2.5 min-w-[85px]">Category</th>
+              <th className="px-3 py-2.5 min-w-[150px]">Sibling Record</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
             {roster.map((st) => (
               <tr key={st.student_id} className="hover:bg-slate-50/70">
-                <td className="sticky left-0 z-10 bg-white px-3 py-2 font-bold text-slate-500">
+                <td className="sticky left-0 z-10 bg-white px-3 py-2.5 font-bold text-slate-500">
                   {st.sr_no}.
                 </td>
-                <td className="sticky left-12 z-10 bg-white px-3 py-2 font-semibold text-slate-900 border-r border-slate-200">
+                <td className="sticky left-12 z-10 bg-white px-3 py-2.5 font-semibold text-slate-900 border-r border-slate-200">
                   <div>{st.full_name}</div>
                   <div className="text-[10px] font-normal text-slate-400">
-                    Roll: {st.roll_number ?? st.sr_no}
+                    Roll: {st.roll_number ?? st.sr_no} • {st.admission_no}
                   </div>
                 </td>
-                <td className="px-2 py-1.5">
-                  <input
-                    type="date"
-                    disabled={!canEdit}
-                    value={getVal(st, "dob")}
-                    onChange={(e) => setVal(st, "dob", e.target.value)}
-                    className="h-8 w-full rounded border border-slate-200 px-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none disabled:bg-slate-50"
-                  />
-                </td>
-                {profileFields.map(([field, , ph]) => (
-                  <td key={field} className="px-2 py-1.5">
-                    <input
-                      type="text"
-                      disabled={!canEdit}
-                      placeholder={ph}
-                      value={getVal(st, field)}
-                      onChange={(e) => setVal(st, field, e.target.value)}
-                      className="h-8 w-full rounded border border-slate-200 px-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none disabled:bg-slate-50"
-                    />
-                  </td>
-                ))}
+                {profileFields.map(([field]) => {
+                  const val = getVal(st, field);
+                  return (
+                    <td key={field} className="px-3 py-2.5 text-slate-800 font-medium">
+                      {val || <span className="text-slate-400">—</span>}
+                    </td>
+                  );
+                })}
               </tr>
             ))}
           </tbody>

@@ -41,7 +41,7 @@ from app.modules.register.schemas import (
     RegisterSheetUpsertPayload,
 )
 
-TOTAL_REGISTER_PAGES = 14  # 13 sheet pages + 1 individual progress report page
+TOTAL_REGISTER_PAGES = 15  # 14 sheet pages + 1 individual progress report page
 
 ACADEMIC_MONTHS: tuple[tuple[int, str], ...] = (
     (4, "April"),
@@ -804,6 +804,15 @@ async def upsert_register_sheet(
             title="Invalid Register Page",
             detail=f"Unknown register page '{page_type}'.",
         )
+    if page_type == "student_profile":
+        raise AppError(
+            status_code=status.HTTP_403_FORBIDDEN,
+            title="Read-Only Student Profile",
+            detail=(
+                "Student Profile is read-only for teachers and automatically "
+                "synced from school admission records."
+            ),
+        )
     school_id = require_school_id(principal)
     await assert_can_edit_register(session, principal, section_id)
     acad_session = await resolve_active_session(session, school_id)
@@ -917,6 +926,12 @@ async def delete_register_sheet(
     page_type: str,
     sheet_key: str,
 ) -> dict[str, Any]:
+    if page_type == "student_profile":
+        raise AppError(
+            status_code=status.HTTP_403_FORBIDDEN,
+            title="Read-Only Student Profile",
+            detail="Student Profile is read-only for teachers.",
+        )
     school_id = require_school_id(principal)
     await assert_can_edit_register(session, principal, section_id)
     acad_session = await resolve_active_session(session, school_id)
@@ -1350,7 +1365,7 @@ async def get_student_register_records(
         if sh.page_type == "ldp_performance":
             sc, rnk = _compute_student_rank_in_ldp(entries_dict, sid_str)
             computed_meta = {"student_score": sc, "student_rank": rnk}
-        elif sh.page_type == "exam_results":
+        elif sh.page_type in ("exam_results", "exam_results_term2"):
             sc, mx, rnk = _compute_student_rank_in_exam(
                 sh.columns_json if isinstance(sh.columns_json, list) else [],
                 entries_dict,
@@ -1619,40 +1634,41 @@ def _build_student_register_summaries(
                 "entries_count": len(m_list),
             }
 
-    # 6: Exam Results
-    ex_list = [
-        s
-        for s in sheets_by_page.get("exam_results", [])
-        if s["computed"].get("student_score") is not None
-    ]
-    if ex_list:
-        latest = ex_list[-1]
-        sc = latest["computed"]["student_score"]
-        mx = latest["computed"]["max_marks"]
-        rnk = latest["computed"]["student_rank"]
-        rnk_str = f" • Rank #{rnk}" if rnk else ""
-        pct_str = f" ({(sc / mx * 100):.1f}%)" if mx > 0 else ""
-        out["exam_results"] = {
-            "has_data": True,
-            "badge": f"{len(ex_list)} exam(s)",
-            "summary": f"{latest['title']}: {sc:g}/{mx:g}{pct_str}{rnk_str}",
-            "entries_count": len(ex_list),
-        }
-    elif student_exam_snaps:
-        snap = student_exam_snaps[-1]
-        out["exam_results"] = {
-            "has_data": True,
-            "badge": f"{len(student_exam_snaps)} ERP exam(s)",
-            "summary": f"ERP Exam Synced: {snap['title']}",
-            "entries_count": len(student_exam_snaps),
-        }
-    else:
-        out["exam_results"] = {
-            "has_data": False,
-            "badge": "No Exam Yet",
-            "summary": "No exam results saved yet.",
-            "entries_count": 0,
-        }
+    # 6 & 7: Exam Results (Term 1 & Term 2)
+    for exam_pt in ("exam_results", "exam_results_term2"):
+        ex_list = [
+            s
+            for s in sheets_by_page.get(exam_pt, [])
+            if s["computed"].get("student_score") is not None
+        ]
+        if ex_list:
+            latest = ex_list[-1]
+            sc = latest["computed"]["student_score"]
+            mx = latest["computed"]["max_marks"]
+            rnk = latest["computed"]["student_rank"]
+            rnk_str = f" • Rank #{rnk}" if rnk else ""
+            pct_str = f" ({(sc / mx * 100):.1f}%)" if mx > 0 else ""
+            out[exam_pt] = {
+                "has_data": True,
+                "badge": f"{len(ex_list)} exam(s)",
+                "summary": f"{latest['title']}: {sc:g}/{mx:g}{pct_str}{rnk_str}",
+                "entries_count": len(ex_list),
+            }
+        elif exam_pt == "exam_results" and student_exam_snaps:
+            snap = student_exam_snaps[-1]
+            out[exam_pt] = {
+                "has_data": True,
+                "badge": f"{len(student_exam_snaps)} ERP exam(s)",
+                "summary": f"ERP Exam Synced: {snap['title']}",
+                "entries_count": len(student_exam_snaps),
+            }
+        else:
+            out[exam_pt] = {
+                "has_data": False,
+                "badge": "No Exam Yet",
+                "summary": "No exam results saved yet.",
+                "entries_count": 0,
+            }
 
     # 7: LDP Performance
     ldp_list = [

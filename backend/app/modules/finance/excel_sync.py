@@ -1,10 +1,11 @@
-"""Cloud (Google Drive / OneDrive) & local .xlsx auto-sync engine for school fee records."""
+"""Cloud (Google Drive / OneDrive) & local .xlsx/.csv auto-sync engine for school fee records."""
 
 from __future__ import annotations
 
 import asyncio
 import base64
 import csv
+import difflib
 import hashlib
 import io
 import ipaddress
@@ -16,11 +17,11 @@ import urllib.request
 import uuid
 import xml.etree.ElementTree as ET
 import zipfile
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import flag_modified
 
@@ -49,16 +50,71 @@ _REL_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 
 _MONTH_OR_INST_TOKENS = frozenset(
     {
-        "april", "apr", "may", "june", "jun", "july", "jul", "august", "aug",
-        "september", "sep", "sept", "october", "oct", "november", "nov",
-        "december", "dec", "january", "jan", "february", "feb", "march", "mar",
-        "inst 1", "inst 2", "inst 3", "inst 4",
-        "1st inst", "2nd inst", "3rd inst", "4th inst",
-        "installment 1", "installment 2", "installment 3", "installment 4",
-        "1st installment", "2nd installment", "3rd installment", "4th installment",
-        "term 1", "term 2", "term 3", "term 4", "q1", "q2", "q3", "q4",
+        "april",
+        "apr",
+        "may",
+        "june",
+        "jun",
+        "july",
+        "jul",
+        "august",
+        "aug",
+        "september",
+        "sep",
+        "sept",
+        "october",
+        "oct",
+        "november",
+        "nov",
+        "december",
+        "dec",
+        "january",
+        "jan",
+        "february",
+        "feb",
+        "march",
+        "mar",
+        "inst 1",
+        "inst 2",
+        "inst 3",
+        "inst 4",
+        "1st inst",
+        "2nd inst",
+        "3rd inst",
+        "4th inst",
+        "installment 1",
+        "installment 2",
+        "installment 3",
+        "installment 4",
+        "1st installment",
+        "2nd installment",
+        "3rd installment",
+        "4th installment",
+        "term 1",
+        "term 2",
+        "term 3",
+        "term 4",
+        "q1",
+        "q2",
+        "q3",
+        "q4",
     }
 )
+
+_HONORIFIC_RE = re.compile(
+    r"^(?:mr\.?|mrs\.?|ms\.?|sh\.?|shri\.?|smt\.?|late\.?|dr\.?)\s+",
+    re.IGNORECASE,
+)
+_PAREN_TAG_RE = re.compile(r"\([^)]*\)")
+_TRAILING_COMMON_SURNAME_RE = re.compile(
+    r"\b(?:kumar|kumari|singh|ram|lal|devi|chander|parkash|prakash)\b",
+    re.IGNORECASE,
+)
+_DISCOUNT_NOTE_RE = re.compile(r"(\d+(?:\.\d+)?)\s*discount", re.IGNORECASE)
+_DATE_TOKEN_RE = re.compile(
+    r"(?<!\d)(\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,3}[-/]\d{1,2}[-/]\d{2,5})[a-zA-Z]?(?!\d)"
+)
+_PAREN_AMOUNT_RE = re.compile(r"\(\s*(\d{2,7}(?:\.\d+)?)\s*(?:[a-zA-Z]*)\s*\)?")
 
 
 def _q2(val: Decimal) -> Decimal:
@@ -69,9 +125,23 @@ def _parse_money(raw: Any) -> Decimal | None:
     if raw is None:
         return None
     s = str(raw).strip()
-    if not s or s.lower() in {"-", "—", "na", "n/a", "nil", "none", "null"}:
+    if not s or s.lower() in {
+        "-",
+        "—",
+        "na",
+        "n/a",
+        "nil",
+        "nill",
+        "none",
+        "null",
+        "nan",
+        "#value!",
+        "#ref!",
+        "`",
+        "``",
+    }:
         return None
-    cleaned = re.sub(r"[₹$,\s]", "", s)
+    cleaned = re.sub(r"[₹$,\s`]", "", s)
     cleaned = re.sub(r"(?i)^(rs\.?|inr)", "", cleaned).strip()
     if not cleaned:
         return None
@@ -88,6 +158,287 @@ def _norm_header(h: Any) -> str:
     s = str(h or "").strip().lower()
     s = re.sub(r"[^a-z0-9]+", " ", s).strip()
     return s
+
+
+def _clean_student_name(raw: str) -> str:
+    s = (raw or "").replace(" undefined", "").strip()
+    s = _PAREN_TAG_RE.sub(" ", s)
+    s = re.sub(r"[^a-zA-Z0-9\s]", " ", s)
+    return re.sub(r"\s+", " ", s).strip().lower()
+
+
+def _clean_father_name(raw: str) -> str:
+    s = (raw or "").replace(" undefined", "").strip()
+    s = _HONORIFIC_RE.sub("", s)
+    s = _PAREN_TAG_RE.sub(" ", s)
+    s = re.sub(r"[^a-zA-Z0-9\s]", " ", s)
+    return re.sub(r"\s+", " ", s).strip().lower()
+
+
+def _base_given_name(cleaned: str) -> str:
+    s = _TRAILING_COMMON_SURNAME_RE.sub(" ", cleaned)
+    s = re.sub(r"\s+", "", s).strip().lower()
+    return s or re.sub(r"\s+", "", cleaned)
+
+
+def _phonetic_token(word: str) -> str:
+    """Normalize common Hindi/Punjabi romanization variants (Aahan/Ahan, Manvit/Manveet)."""
+    s = (word or "").strip().lower()
+    if not s:
+        return ""
+    for src, dst in (
+        ("rudar", "rudra"),
+        ("ruder", "rudra"),
+        ("anvi", "avni"),
+        ("chh", "ch"),
+        ("sh", "s"),
+        ("bh", "b"),
+        ("ph", "f"),
+        ("dh", "d"),
+        ("th", "t"),
+        ("kh", "k"),
+        ("gh", "g"),
+        ("aa", "a"),
+        ("ee", "i"),
+        ("oo", "u"),
+        ("ou", "o"),
+        ("au", "o"),
+        ("ai", "e"),
+        ("ei", "e"),
+        ("v", "b"),
+        ("w", "b"),
+    ):
+        s = s.replace(src, dst)
+    # Collapse repeated adjacent letters ('ahan', 'mannat' -> 'manat')
+    s = re.sub(r"(.)\1+", r"\1", s)
+    return s
+
+
+def _consonant_key(word: str) -> str:
+    p = _phonetic_token(word)
+    if not p:
+        return ""
+    return p[0] + re.sub(r"[aeiouy]", "", p[1:])
+
+
+def _extract_phones(raw: str) -> set[str]:
+    if not raw:
+        return set()
+    # Collapse spaces/hyphens inside phone numbers, split on separators if 2 numbers exist
+    out: set[str] = set()
+    # First split on ' / ', ',', ' - ' when flanking 10-digit groups
+    cleaned = re.sub(r"(\d)[-\s](\d{5})\b", r"\1\2", raw)
+    for m in re.finditer(r"\d{10,12}", re.sub(r"[ \t\-]", "", cleaned)):
+        digits = m.group(0)
+        if len(digits) == 10:
+            out.add(digits)
+        elif len(digits) in (11, 12) and digits.startswith(("0", "91")):
+            out.add(digits[-10:])
+        elif len(digits) == 20:
+            out.add(digits[:10])
+            out.add(digits[10:])
+    if not out:
+        all_d = re.sub(r"\D", "", raw)
+        if len(all_d) == 10:
+            out.add(all_d)
+        elif len(all_d) == 20:
+            out.add(all_d[:10])
+            out.add(all_d[10:])
+    return out
+
+
+def parse_class_and_section(raw_cls: str, raw_sec: str = "") -> tuple[str, str]:
+    """Normalize school class + section cells such as 'Nursery (U)', 'Lkg(N)', '1st (N)', '10th'."""
+    sec_norm = raw_sec.strip()
+    cls_work = (raw_cls or "").strip()
+
+    # Check parenthesized section code inside Class column: e.g. 'Nursery (U)', 'Lkg(N)', '1st (N)'
+    paren_matches = re.findall(r"\(\s*([a-zA-Z0-9\s\-]+?)\s*\)", cls_work)
+    if not sec_norm and paren_matches:
+        first_p = paren_matches[0].strip().upper()
+        if first_p in {"N", "NEPTUNE"}:
+            sec_norm = "Neptune"
+        elif first_p in {"U", "URANUS"}:
+            sec_norm = "Uranus"
+        elif first_p in {"A", "B", "C"}:
+            sec_norm = first_p
+
+    if sec_norm:
+        su = sec_norm.strip().upper()
+        if su in {"N", "NEPTUNE"}:
+            sec_norm = "Neptune"
+        elif su in {"U", "URANUS"}:
+            sec_norm = "Uranus"
+
+    base_cls = _PAREN_TAG_RE.sub(" ", cls_work)
+    base_cls = re.sub(r"\s+", " ", base_cls).strip().lower()
+
+    cls_map = {
+        "nursery": "Nursery",
+        "nur": "Nursery",
+        "lkg": "LKG",
+        "l.k.g": "LKG",
+        "ukg": "UKG",
+        "u.k.g": "UKG",
+        "1": "1st",
+        "1st": "1st",
+        "first": "1st",
+        "grade 1": "1st",
+        "2": "2nd",
+        "2nd": "2nd",
+        "second": "2nd",
+        "3": "3rd",
+        "3rd": "3rd",
+        "third": "3rd",
+        "4": "4th",
+        "4th": "4th",
+        "5": "5th",
+        "5th": "5th",
+        "6": "6th",
+        "6th": "6th",
+        "7": "7th",
+        "7th": "7th",
+        "8": "8th",
+        "8th": "8th",
+        "9": "9th",
+        "9th": "9th",
+        "10": "10th",
+        "10th": "10th",
+    }
+    canonical_cls = cls_map.get(base_cls, raw_cls.strip())
+    if canonical_cls == "10th" and not sec_norm:
+        sec_norm = "A"
+    return canonical_cls, sec_norm
+
+
+def _parse_single_date_token(tok: str) -> date | None:
+    s = re.sub(r"[a-zA-Z]+$", "", tok.strip())
+    parts = re.split(r"[-/]", s)
+    if len(parts) != 3:
+        return None
+    try:
+        p0, p1, p2 = parts[0].strip(), parts[1].strip(), parts[2].strip()
+        if len(p0) == 4:
+            yr, mo, dy = int(p0), int(p1), int(p2)
+        else:
+            # Handle clerk year typos: '26'->2026, '026'/'206'/'202'/'20206'->2026
+            if len(p2) == 2:
+                yr = 2000 + int(p2)
+            elif p2 in {"026", "206", "202", "20206"}:
+                yr = 2026
+            elif len(p2) == 5 and p2.startswith("2020"):
+                yr = int("202" + p2[-1])
+            else:
+                yr = int(p2)
+            # Handle clerk 3-digit day typos like '004'->4, '085'->8, '063'->6
+            if len(p0) == 3:
+                d_int = int(p0)
+                if d_int > 31:
+                    d_int = int(p0[:2]) if int(p0[:2]) <= 31 else int(p0[0])
+            else:
+                d_int = int(p0)
+            m_int = int(p1)
+            # Support US M/DD/YYYY like '5/22/2026' when second token > 12
+            if m_int > 12 and 1 <= d_int <= 12:
+                dy, mo = m_int, d_int
+            else:
+                dy, mo = d_int, m_int
+        if yr < 2015 or yr > 2035:
+            # Clerk occasionally typed 2016 instead of 2026 (e.g. '2016-10-04')
+            if yr == 2016:
+                yr = 2026
+            else:
+                return None
+        mo = max(1, min(12, mo))
+        max_day = 28 if mo == 2 else (30 if mo in {4, 6, 9, 11} else 31)
+        dy = max(1, min(max_day, dy))
+        return date(yr, mo, dy)
+    except ValueError:
+        return None
+
+
+def parse_payment_installments(
+    raw_date_cell: str, total_paid: Decimal | None
+) -> list[dict[str, Any]]:
+    """Parse single or compound installment dates/amounts from school Excel Date cell."""
+    s = (raw_date_cell or "").strip()
+    if not s:
+        return []
+
+    # Excel numeric serial date when stored as raw integer/float in .xlsx (e.g. 46218 -> 2026-07-15)
+    if re.fullmatch(r"\d{5}(?:\.0+)?", s):
+        serial = int(float(s))
+        if 40000 <= serial <= 55000:
+            dt = date(1899, 12, 30) + timedelta(days=serial)
+            return [{"date": dt.isoformat(), "amount": total_paid}]
+
+    # Split into installment segments on '+' or ',' OR when a new date immediately follows ')'
+    normalized = re.sub(r"\)\s*(?=\d{1,4}[-/]\d{1,2}[-/]\d{2,5})", ") + ", s)
+    segments = [seg.strip() for seg in re.split(r"[+,]", normalized) if seg.strip()]
+
+    installments: list[dict[str, Any]] = []
+    for seg in segments:
+        dt_match = _DATE_TOKEN_RE.search(seg)
+        parsed_dt = _parse_single_date_token(dt_match.group(1)) if dt_match else None
+
+        # Strip matched date token before looking for amount so year '2026' isn't read as ₹2,026
+        rem = (seg[: dt_match.start()] + " " + seg[dt_match.end() :]) if dt_match else seg
+        amt: Decimal | None = None
+        pm = _PAREN_AMOUNT_RE.search(rem)
+        if pm:
+            amt = _parse_money(pm.group(1))
+        else:
+            bare_num = re.search(r"\b(\d{3,7}(?:\.\d+)?)\b", rem)
+            if bare_num:
+                amt = _parse_money(bare_num.group(1))
+
+        if parsed_dt is not None or amt is not None:
+            installments.append(
+                {
+                    "date": parsed_dt.isoformat() if parsed_dt else None,
+                    "amount": amt,
+                }
+            )
+
+    if len(installments) == 1 and installments[0]["amount"] is None and total_paid is not None:
+        installments[0]["amount"] = total_paid
+    return installments
+
+
+def normalize_payment_mode(raw_mode: str) -> tuple[str, str]:
+    """Map school Excel Mode cell ('Online', 'Cash + Online', 'DRIVER SALARY') to DB method."""
+    clean = re.sub(r"\s+", " ", (raw_mode or "").replace("`", "")).strip()
+    low = clean.lower()
+    if not low or low in {"nill", "nil", "-"}:
+        return "cash", "EXCEL-AUTO-SYNC"
+    if any(k in low for k in ("salary", "van rent", "bank", "neft", "rtgs")):
+        return "bank_transfer", f"EXCEL-SYNC ({clean[:48]})"
+    if "cheque" in low or "check" in low:
+        return "cheque", f"EXCEL-SYNC ({clean[:48]})"
+    if ("online" in low or "onlione" in low or "upi" in low) and "cash" not in low:
+        return "upi", f"EXCEL-SYNC ({clean[:48]})"
+    return "cash", f"EXCEL-SYNC ({clean[:48]})"
+
+
+def _extract_discount_from_notes(
+    erp_note: str, mode_raw: str, tot_val: Decimal | None, paid_val: Decimal | None
+) -> Decimal:
+    combined = f"{erp_note or ''} {mode_raw or ''}".strip()
+    if not combined:
+        return Decimal("0.00")
+    m = _DISCOUNT_NOTE_RE.search(combined)
+    if m:
+        d = _parse_money(m.group(1))
+        if d is not None and d > Decimal("0.00"):
+            return d
+    if (
+        "one time all clear" in combined.lower()
+        and tot_val is not None
+        and paid_val is not None
+        and tot_val > paid_val > Decimal("0.00")
+    ):
+        return _q2(tot_val - paid_val)
+    return Decimal("0.00")
 
 
 def _assert_safe_public_https_url(url: str) -> None:
@@ -137,26 +488,22 @@ def resolve_cloud_excel_download_url(share_url: str) -> str:
     if not url:
         raise AppError(status_code=422, title="Missing URL", detail="Provide a shared file link.")
 
-    # Google Sheets: https://docs.google.com/spreadsheets/d/<ID>/edit...
     m_gsheet = re.search(r"docs\.google\.com/spreadsheets/d/([a-zA-Z0-9_-]+)", url)
     if m_gsheet:
         fid = m_gsheet.group(1)
         return f"https://docs.google.com/spreadsheets/d/{fid}/export?format=xlsx"
 
-    # Google Drive file: https://drive.google.com/file/d/<ID>/view...
     m_gdrive = re.search(r"drive\.google\.com/file/d/([a-zA-Z0-9_-]+)", url)
     if m_gdrive:
         fid = m_gdrive.group(1)
-        return f"https://drive.google.com/uc?export=download&id={fid}"
+        return f"https://drive.google.com/uc?export=download&confirm=t&id={fid}"
 
-    # Google Drive ?id=<ID>
     parsed = urllib.parse.urlparse(url)
     if parsed.hostname and "drive.google.com" in parsed.hostname.lower():
         qs = urllib.parse.parse_qs(parsed.query)
         if "id" in qs and qs["id"]:
-            return f"https://drive.google.com/uc?export=download&id={qs['id'][0]}"
+            return f"https://drive.google.com/uc?export=download&confirm=t&id={qs['id'][0]}"
 
-    # OneDrive / SharePoint links
     if parsed.hostname and any(
         d in parsed.hostname.lower() for d in ("1drv.ms", "onedrive.live.com", "sharepoint.com")
     ):
@@ -279,6 +626,9 @@ def _extract_sheets_from_xlsx(raw: bytes) -> list[tuple[str, list[list[str]]]]:
                         val = shared_strings[s_idx] if 0 <= s_idx < len(shared_strings) else ""
                     elif ctype == "inlineStr":
                         val = "".join(t.text or "" for t in c.findall(".//m:t", _NS))
+                    elif ctype == "e":
+                        # Formula evaluation error (#VALUE!, #REF!, NaN) -> treat as blank
+                        val = ""
                     elif v_el is not None and v_el.text is not None:
                         val = v_el.text
                     row_dict[col_idx] = val.strip()
@@ -288,6 +638,125 @@ def _extract_sheets_from_xlsx(raw: bytes) -> list[tuple[str, list[list[str]]]]:
             if rows_out:
                 out.append((sh_name, rows_out))
         return out
+
+
+def _classify_column(norm: str) -> str | None:
+    if not norm:
+        return None
+    if norm in {"sr no", "s no", "sno", "sr", "serial no", "sl no"}:
+        return "sr_no"
+    if norm in {
+        "admission no",
+        "adm no",
+        "admission id",
+        "admission",
+        "adm id",
+        "adm",
+        "reg no",
+        "registration no",
+        "scholar no",
+        "enroll no",
+    }:
+        return "admission_no"
+    if norm in {"student name", "name", "full name", "student", "pupil name", "candidate name"}:
+        return "student_name"
+    if norm in {"father name", "father", "father s name", "fathers name", "guardian", "parent"}:
+        return "father_name"
+    if norm in {"contact", "contact no", "phone", "phone no", "mobile", "mobile no"}:
+        return "phone"
+    if norm in {"village", "address", "city", "town", "location"}:
+        return "village"
+    if norm in {"class", "grade", "std", "standard", "class name", "class section"}:
+        return "class_name"
+    if norm in {"section", "sec", "division"}:
+        return "section_name"
+    if norm in {"previous balance", "prev balance", "old balance", "arrears", "previous dues"}:
+        return "prev_balance"
+    if norm in {
+        "opening balance",
+        "opening fee",
+        "opening fees",
+        "total fee",
+        "total fees",
+        "annual fee",
+        "gross fee",
+        "gross amount",
+        "total amount",
+        "fee amount",
+        "net fee",
+        "net amount",
+        "payable fee",
+    }:
+        return "total_fee"
+    if norm in {"date", "dates", "payment date", "paid date", "receipt date", "installment date"}:
+        return "payment_dates"
+    if norm in {"concession", "discount", "rebate", "waiver", "scholarship", "less"}:
+        return "concession"
+    if norm in {"transport", "transport fee", "bus fee", "van fee", "bus charges", "route charges"}:
+        return "transport_fee"
+    if norm in {"misc", "misc fee", "miscellaneous", "miscellaneous fee", "extra fee", "other fee"}:
+        return "misc_fee"
+    if norm in {
+        "paid fess",
+        "paid fees",
+        "paid fee",
+        "paid",
+        "paid amount",
+        "total paid",
+        "fee paid",
+        "fees paid",
+        "received",
+        "received amount",
+        "amount paid",
+        "deposited",
+        "deposit",
+        "collected",
+    }:
+        return "paid_amount"
+    if norm in {
+        "pending fees",
+        "pending fee",
+        "pending fess",
+        "balance",
+        "pending",
+        "balance fee",
+        "due",
+        "dues",
+        "due amount",
+        "outstanding",
+        "remaining",
+        "remaining balance",
+    }:
+        return "balance"
+    if norm in {"mode", "payment mode", "payment method", "pay mode"}:
+        return "payment_mode"
+    if norm in {"erp", "remarks", "remark", "note", "notes", "erp note", "erp status"}:
+        return "erp_note"
+    month_prefixes = (
+        "apr",
+        "may",
+        "jun",
+        "jul",
+        "aug",
+        "sep",
+        "oct",
+        "nov",
+        "dec",
+        "jan",
+        "feb",
+        "mar",
+    )
+    if norm in _MONTH_OR_INST_TOKENS or any(norm.startswith(f"{m} ") for m in month_prefixes):
+        return "installment_col"
+    return None
+
+
+def _is_header_row(row: list[str]) -> bool:
+    roles = {_classify_column(_norm_header(c)) for c in row if c}
+    roles.discard(None)
+    has_person = "student_name" in roles or "admission_no" in roles
+    has_money = bool(roles & {"total_fee", "paid_amount", "balance", "installment_col"})
+    return has_person and has_money and len(roles) >= 3
 
 
 def _extract_sheets_any(raw: bytes) -> list[tuple[str, list[list[str]]]]:
@@ -302,53 +771,23 @@ def _extract_sheets_any(raw: bytes) -> list[tuple[str, list[list[str]]]]:
             detail="Expected a valid .xlsx Excel workbook or UTF-8 .csv file.",
         ) from exc
     reader = csv.reader(io.StringIO(text))
-    rows = [[c.strip() for c in r] for r in reader if any(c.strip() for c in r)]
-    return [("CSV", rows)] if rows else []
+    all_rows = [[c.strip() for c in r] for r in reader if any(c.strip() for c in r)]
+    if not all_rows:
+        return []
 
-
-def _classify_column(norm: str) -> str | None:
-    if not norm:
-        return None
-    if norm in {
-        "admission no", "adm no", "admission id", "admission", "adm id",
-        "adm", "reg no", "registration no", "scholar no", "enroll no",
-    }:
-        return "admission_no"
-    if norm in {"student name", "name", "full name", "student", "pupil name", "candidate name"}:
-        return "student_name"
-    if norm in {"father name", "father", "father s name", "fathers name", "guardian", "parent"}:
-        return "father_name"
-    if norm in {"class", "grade", "std", "standard", "class name"}:
-        return "class_name"
-    if norm in {"section", "sec", "division"}:
-        return "section_name"
-    if norm in {
-        "total fee", "total fees", "annual fee", "gross fee", "gross amount",
-        "total amount", "fee amount", "net fee", "net amount", "payable fee",
-    }:
-        return "total_fee"
-    if norm in {"concession", "discount", "rebate", "waiver", "scholarship", "less"}:
-        return "concession"
-    if norm in {"transport", "transport fee", "bus fee", "van fee", "bus charges", "route charges"}:
-        return "transport_fee"
-    if norm in {"misc", "misc fee", "miscellaneous", "miscellaneous fee", "extra fee", "other fee"}:
-        return "misc_fee"
-    if norm in {
-        "paid", "paid amount", "total paid", "fee paid", "fees paid",
-        "received", "received amount", "amount paid", "deposited", "deposit", "collected",
-    }:
-        return "paid_amount"
-    if norm in {
-        "balance", "pending", "pending fee", "pending fees", "balance fee",
-        "due", "dues", "due amount", "outstanding", "remaining", "remaining balance",
-    }:
-        return "balance"
-    month_prefixes = (
-        "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec", "jan", "feb", "mar",
-    )
-    if norm in _MONTH_OR_INST_TOKENS or any(norm.startswith(f"{m} ") for m in month_prefixes):
-        return "installment_col"
-    return None
+    # Support multi-sheet CSV exports where 'Sr NO.,Name,Father Name,...' repeats mid-file
+    tables: list[tuple[str, list[list[str]]]] = []
+    cur_rows: list[list[str]] = []
+    for r in all_rows:
+        if cur_rows and _is_header_row(r):
+            tables.append((f"CSV_Sheet_{len(tables) + 1}", cur_rows))
+            cur_rows = [r]
+        else:
+            cur_rows.append(r)
+    if cur_rows:
+        label = "CSV" if not tables else f"CSV_Sheet_{len(tables) + 1}"
+        tables.append((label, cur_rows))
+    return tables
 
 
 def _row_cell(row: list[str], role_map: dict[str, int], role_name: str) -> str:
@@ -357,7 +796,7 @@ def _row_cell(row: list[str], role_map: dict[str, int], role_name: str) -> str:
 
 
 def parse_fee_workbook(raw: bytes) -> dict[str, Any]:
-    """Parse all sheets in an Excel/CSV fee workbook into normalized, sorted student fee records."""
+    """Parse all sheets in an Excel/CSV fee workbook into normalized student fee records."""
     sheets = _extract_sheets_any(raw)
     if not sheets:
         raise AppError(
@@ -367,7 +806,7 @@ def parse_fee_workbook(raw: bytes) -> dict[str, Any]:
     parsed_rows: list[dict[str, Any]] = []
     detected_sheets: list[dict[str, Any]] = []
 
-    for sheet_name, rows in sheets:
+    for sheet_idx, (sheet_name, rows) in enumerate(sheets):
         best_hdr_idx = -1
         best_score = 0
         best_map: dict[int, str] = {}
@@ -404,30 +843,59 @@ def parse_fee_workbook(raw: bytes) -> dict[str, Any]:
 
         role_to_col = {role: c_i for c_i, role in best_map.items()}
         raw_headers = [c for c in rows[best_hdr_idx] if c]
-        sheet_row_count = 0
+        sheet_rows_tmp: list[dict[str, Any]] = []
+        distinct_classes: set[str] = set()
 
         for r in rows[best_hdr_idx + 1 :]:
+            if _is_header_row(r):
+                continue
             adm_no = _row_cell(r, role_to_col, "admission_no")
             st_name = _row_cell(r, role_to_col, "student_name")
             if not adm_no and not st_name:
                 continue
-            if st_name.lower() in {"total", "grand total", "sub total", "subtotal"}:
+            if st_name.lower() in {"total", "grand total", "sub total", "subtotal", "name"}:
                 continue
-            if adm_no.lower() in {"total", "grand total"}:
+            if adm_no.lower() in {"total", "grand total", "admission no"}:
                 continue
 
             father = _row_cell(r, role_to_col, "father_name")
-            cls_name = _row_cell(r, role_to_col, "class_name") or (
-                sheet_name if sheet_name.lower() not in {"sheet1", "csv", "fees", "ledger"} else ""
+            phone_raw = _row_cell(r, role_to_col, "phone")
+            village = _row_cell(r, role_to_col, "village")
+            raw_cls = _row_cell(r, role_to_col, "class_name") or (
+                sheet_name
+                if sheet_name.lower() not in {"sheet1", "csv", "fees", "ledger", "master"}
+                and not sheet_name.startswith("CSV_Sheet_")
+                else ""
             )
-            sec_name = _row_cell(r, role_to_col, "section_name")
+            raw_sec = _row_cell(r, role_to_col, "section_name")
+            cls_name, sec_name = parse_class_and_section(raw_cls, raw_sec)
 
-            tot_val = _parse_money(_row_cell(r, role_to_col, "total_fee"))
+            raw_tot_str = _row_cell(r, role_to_col, "total_fee")
+            prev_val = _parse_money(_row_cell(r, role_to_col, "prev_balance")) or Decimal("0.00")
+            tot_val = _parse_money(raw_tot_str)
             conc_val = _parse_money(_row_cell(r, role_to_col, "concession")) or Decimal("0.00")
             trans_val = _parse_money(_row_cell(r, role_to_col, "transport_fee")) or Decimal("0.00")
             misc_val = _parse_money(_row_cell(r, role_to_col, "misc_fee")) or Decimal("0.00")
             paid_val = _parse_money(_row_cell(r, role_to_col, "paid_amount"))
             bal_val = _parse_money(_row_cell(r, role_to_col, "balance"))
+
+            date_raw = _row_cell(r, role_to_col, "payment_dates")
+            mode_raw = _row_cell(r, role_to_col, "payment_mode")
+            erp_note = _row_cell(r, role_to_col, "erp_note")
+
+            # Skip withdrawn students marked 'Left' in ERP remarks (e.g. '01-09-2026 Left')
+            if re.search(r"\bleft\b", erp_note, re.IGNORECASE):
+                continue
+
+            # Skip unbilled placeholder rows where Opening Balance & Paid are blank
+            # (Excel's =Opening-Paid formula leaves '0' in Pending Fees on blank rows)
+            if (
+                tot_val is None
+                and (paid_val is None or paid_val == Decimal("0.00"))
+                and (bal_val is None or bal_val == Decimal("0.00"))
+                and not best_inst_cols
+            ):
+                continue
 
             inst_sum = Decimal("0.00")
             has_inst = False
@@ -441,79 +909,148 @@ def parse_fee_workbook(raw: bytes) -> dict[str, Any]:
             if paid_val is None and has_inst:
                 paid_val = _q2(inst_sum)
 
-            # Reconcile total / paid / balance cleanly across different school Excel styles
-            if tot_val is not None and paid_val is not None:
-                net_fee = max(Decimal("0.00"), _q2(tot_val))
-                paid_fee = max(Decimal("0.00"), _q2(paid_val))
-                # If concession wasn't already subtracted in tot_val and balance column proves it:
-                if (
-                    conc_val > 0
-                    and bal_val is not None
-                    and abs((tot_val - conc_val - paid_fee) - bal_val) < Decimal("1.00")
-                ):
-                    gross_fee = _q2(tot_val)
-                    net_fee = max(Decimal("0.00"), _q2(tot_val - conc_val))
+            # Parse Date column installment breakdown ('17-09-2026 (10000) + 18/11/2026(10000)')
+            installments = parse_payment_installments(date_raw, paid_val)
+            date_inst_amounts = [
+                i["amount"] for i in installments if isinstance(i.get("amount"), Decimal)
+            ]
+            date_inst_sum = sum(date_inst_amounts, Decimal("0.00"))
+
+            # Guard against 10x extra-zero typo in Paid Fess (e.g. 270000 when installments=27000)
+            if (
+                paid_val is not None
+                and tot_val is not None
+                and tot_val > Decimal("0.00")
+                and paid_val >= tot_val * Decimal("5")
+                and date_inst_sum > Decimal("0.00")
+                and date_inst_sum <= tot_val * Decimal("1.5")
+            ):
+                paid_val = _q2(date_inst_sum)
+                if bal_val is not None and bal_val < Decimal("0.00"):
+                    bal_val = _q2(tot_val - paid_val)
+
+            # Extract discount notes from ERP / Mode columns ('800 DISCOUNT', '1300 Discount')
+            if conc_val == Decimal("0.00"):
+                note_disc = _extract_discount_from_notes(erp_note, mode_raw, tot_val, paid_val)
+                if note_disc > Decimal("0.00"):
+                    conc_val = note_disc
+
+            # Reconcile Previous Balance if separate from Opening Balance
+            if (
+                prev_val > Decimal("0.00")
+                and tot_val is not None
+                and bal_val is not None
+                and abs((prev_val + tot_val - (paid_val or Decimal("0.00"))) - bal_val)
+                < Decimal("1.00")
+            ):
+                tot_val = _q2(tot_val + prev_val)
+
+            # Reconcile total / paid / discount / extra(misc) / balance
+            if tot_val is not None:
+                gross_base = max(Decimal("0.00"), _q2(tot_val))
+                paid_fee = max(Decimal("0.00"), _q2(paid_val or Decimal("0.00")))
+                if conc_val > Decimal("0.00") and conc_val <= gross_base:
+                    # Check if Opening Balance is pre-discount gross
+                    if (
+                        bal_val is not None
+                        and bal_val >= Decimal("0.00")
+                        and abs((gross_base - paid_fee) - bal_val) < Decimal("1.00")
+                    ):
+                        # Excel Pending = Opening - Paid; ERP note marks pending as Discount
+                        gross_fee = gross_base
+                        net_fee = max(Decimal("0.00"), _q2(gross_base - conc_val))
+                    elif bal_val is not None and abs(
+                        (gross_base - conc_val - paid_fee) - bal_val
+                    ) < Decimal("1.00"):
+                        gross_fee = gross_base
+                        net_fee = max(Decimal("0.00"), _q2(gross_base - conc_val))
+                    else:
+                        gross_fee = _q2(gross_base + conc_val)
+                        net_fee = gross_base
                 else:
-                    gross_fee = _q2(net_fee + conc_val)
-                bal_fee = (
-                    max(Decimal("0.00"), _q2(bal_val))
-                    if bal_val is not None
-                    else max(Decimal("0.00"), _q2(net_fee - paid_fee))
-                )
-            elif tot_val is not None and bal_val is not None:
-                net_fee = max(Decimal("0.00"), _q2(tot_val))
-                gross_fee = _q2(net_fee + conc_val)
-                bal_fee = max(Decimal("0.00"), _q2(bal_val))
-                paid_fee = max(Decimal("0.00"), _q2(net_fee - bal_fee))
+                    conc_val = Decimal("0.00")
+                    gross_fee = gross_base
+                    net_fee = gross_base
             elif paid_val is not None and bal_val is not None:
                 paid_fee = max(Decimal("0.00"), _q2(paid_val))
-                bal_fee = max(Decimal("0.00"), _q2(bal_val))
-                net_fee = _q2(paid_fee + bal_fee)
+                pos_bal = max(Decimal("0.00"), _q2(bal_val))
+                net_fee = _q2(paid_fee + pos_bal)
                 gross_fee = _q2(net_fee + conc_val)
-            elif tot_val is not None:
-                net_fee = max(Decimal("0.00"), _q2(tot_val))
-                gross_fee = _q2(net_fee + conc_val)
+            elif bal_val is not None and bal_val > Decimal("0.00"):
                 paid_fee = Decimal("0.00")
-                bal_fee = net_fee
+                net_fee = _q2(bal_val)
+                gross_fee = _q2(net_fee + conc_val)
             elif paid_val is not None:
                 paid_fee = max(Decimal("0.00"), _q2(paid_val))
-                bal_fee = Decimal("0.00")
                 net_fee = paid_fee
                 gross_fee = _q2(net_fee + conc_val)
             else:
                 continue
 
-            if trans_val > 0 and tot_val is None:
+            if trans_val > Decimal("0.00") and tot_val is None:
                 net_fee = _q2(net_fee + trans_val)
                 gross_fee = _q2(gross_fee + trans_val)
 
-            parsed_rows.append(
+            # Negative pending / overpayment ('-200' with '200 extra' / '2400 foundation ke')
+            if paid_fee > net_fee:
+                extra_misc = _q2(paid_fee - net_fee)
+                misc_val = _q2(misc_val + extra_misc)
+                gross_fee = _q2(gross_fee + extra_misc)
+                net_fee = _q2(net_fee + extra_misc)
+
+            bal_fee = max(Decimal("0.00"), _q2(net_fee - paid_fee))
+            pmt_method, pmt_ref = normalize_payment_mode(mode_raw)
+            dated_list = sorted(
+                i["date"] for i in installments if isinstance(i.get("date"), str) and i["date"]
+            )
+            latest_pmt_date = dated_list[-1] if dated_list else ""
+
+            if cls_name:
+                distinct_classes.add(cls_name)
+
+            sheet_rows_tmp.append(
                 {
                     "sheet": sheet_name,
+                    "sheet_index": sheet_idx,
+                    "is_master_sheet": False,
                     "admission_no": adm_no,
                     "student_name": st_name,
                     "father_name": father,
+                    "phone": phone_raw,
+                    "village": village,
                     "class_name": cls_name,
                     "section_name": sec_name,
+                    "raw_class": raw_cls,
                     "gross_amount": gross_fee,
                     "concession_amount": conc_val,
                     "misc_amount": misc_val,
                     "net_amount": net_fee,
                     "paid_amount": paid_fee,
                     "balance": bal_fee,
+                    "payment_method": pmt_method,
+                    "payment_mode_label": mode_raw.strip(),
+                    "payment_ref": pmt_ref,
+                    "erp_note": erp_note.strip(),
+                    "installments": installments,
+                    "latest_payment_date": latest_pmt_date,
                 }
             )
-            sheet_row_count += 1
+
+        is_master = len(distinct_classes) >= 4
+        for item in sheet_rows_tmp:
+            item["is_master_sheet"] = is_master
+            parsed_rows.append(item)
 
         detected_sheets.append(
             {
                 "sheet": sheet_name,
+                "is_master_sheet": is_master,
                 "headers": raw_headers,
                 "mapped_roles": sorted(
                     list(best_map.values())
                     + ([f"installments({len(best_inst_cols)})"] if best_inst_cols else [])
                 ),
-                "rows_parsed": sheet_row_count,
+                "rows_parsed": len(sheet_rows_tmp),
             }
         )
 
@@ -522,24 +1059,149 @@ def parse_fee_workbook(raw: bytes) -> dict[str, Any]:
             status_code=422,
             title="No Fee Columns Recognized",
             detail=(
-                "Could not find recognizable student + fee columns (e.g. Admission No / "
-                "Student Name + Total Fee / Paid / Balance / Monthly columns) in the workbook."
+                "Could not find recognizable student + fee columns (e.g. Name / Father Name / "
+                "Opening Balance / Paid Fess / Pending Fees) in the workbook."
             ),
         )
 
-    # Sort deterministically: Class -> Section -> Student Name -> Admission No
-    parsed_rows.sort(
-        key=lambda x: (
-            str(x["class_name"]).lower(),
-            str(x["section_name"]).lower(),
-            str(x["student_name"]).lower(),
-            str(x["admission_no"]).lower(),
-        )
-    )
     return {
         "detected_sheets": detected_sheets,
         "rows": parsed_rows,
     }
+
+
+def _build_name_tokens(
+    raw_student_name: str, raw_father_name: str, raw_phone: str, raw_village: str
+) -> dict[str, Any]:
+    r_name = _clean_student_name(raw_student_name)
+    r_first = r_name.split()[0] if r_name else ""
+    r_father = _clean_father_name(raw_father_name)
+    rf_base = _base_given_name(r_father) if r_father else ""
+    vil = re.sub(r"[^a-z0-9\s]", " ", (raw_village or "").lower()).strip()
+    return {
+        "name": r_name,
+        "name_base": _base_given_name(r_name) if r_name else "",
+        "first": r_first,
+        "first_ph": _phonetic_token(r_first),
+        "first_ck": _consonant_key(r_first),
+        "father": r_father,
+        "father_base": rf_base,
+        "father_ph": _phonetic_token(rf_base),
+        "father_ck": _consonant_key(rf_base),
+        "phones": _extract_phones(raw_phone),
+        "vil_first": vil.split()[0] if vil else "",
+    }
+
+
+def _score_precomputed_pair(
+    rt: dict[str, Any],
+    row_cls_low: str,
+    row_sec_low: str,
+    raw_cls_low: str,
+    st_t: dict[str, Any],
+    st_cls_low: str,
+    st_sec_low: str,
+    st_addr_low: str,
+) -> int:
+    row_name: str = rt["name"]
+    st_clean_name: str = st_t["name"]
+    if not row_name or not st_clean_name:
+        return 0
+
+    # Fast early prune: cross-class candidates need phone match or raw_cls hint to reach >= 82
+    phones_overlap = bool(rt["phones"] and st_t["phones"] and (rt["phones"] & st_t["phones"]))
+    if (
+        row_cls_low
+        and st_cls_low
+        and row_cls_low != st_cls_low
+        and st_cls_low not in raw_cls_low
+        and not phones_overlap
+    ):
+        return 0
+
+    r_first: str = rt["first"]
+    s_first: str = st_t["first"]
+    r_ph: str = rt["first_ph"]
+    s_ph: str = st_t["first_ph"]
+    r_ck: str = rt["first_ck"]
+    s_ck: str = st_t["first_ck"]
+
+    if row_name == st_clean_name:
+        name_score = 55
+    elif rt["name_base"] == st_t["name_base"]:
+        name_score = 50
+    elif r_first and r_first == s_first:
+        name_score = 46
+    elif r_ph and r_ph == s_ph:
+        name_score = 45
+    elif len(r_ck) >= 3 and r_ck == s_ck:
+        name_score = 42
+    elif (
+        len(r_first) >= 4
+        and len(s_first) >= 4
+        and (s_first.startswith(r_first) or r_first.startswith(s_first))
+    ):
+        name_score = 40
+    else:
+        first_ratio = difflib.SequenceMatcher(None, r_ph, s_ph).ratio() if r_ph and s_ph else 0.0
+        if first_ratio >= 0.74:
+            name_score = 38
+        elif difflib.SequenceMatcher(None, row_name, st_clean_name).ratio() >= 0.80:
+            name_score = 40
+        else:
+            return 0
+
+    score = name_score
+
+    if row_cls_low and st_cls_low:
+        if row_cls_low == st_cls_low:
+            score += 25
+            if row_sec_low and st_sec_low:
+                score += 14 if row_sec_low == st_sec_low else -6
+        elif st_cls_low in raw_cls_low:
+            score += 12
+        else:
+            score -= 32
+
+    if rt["phones"] and st_t["phones"]:
+        score += 48 if phones_overlap else -4
+
+    row_father: str = rt["father"]
+    st_clean_father: str = st_t["father"]
+    if row_father and st_clean_father and st_clean_father not in {"n a", "na"}:
+        if row_father == st_clean_father:
+            score += 38
+        elif rt["father_base"] == st_t["father_base"] or (
+            rt["father_ph"] and rt["father_ph"] == st_t["father_ph"]
+        ):
+            score += 34
+        elif len(rt["father_ck"]) >= 3 and rt["father_ck"] == st_t["father_ck"]:
+            score += 30
+        else:
+            f_ratio = difflib.SequenceMatcher(None, rt["father_ph"], st_t["father_ph"]).ratio()
+            if f_ratio >= 0.75:
+                score += 24
+            elif f_ratio < 0.45:
+                score -= 18
+
+    v_first: str = rt["vil_first"]
+    if v_first and st_addr_low:
+        st_v0 = st_addr_low.split()[0]
+        if v_first in st_addr_low or difflib.SequenceMatcher(None, v_first, st_v0).ratio() >= 0.80:
+            score += 10
+
+    return score
+
+
+def _row_freshness_key(r: dict[str, Any]) -> tuple[Any, ...]:
+    """Choose the most up-to-date row when a student appears on both Master and Class sheets."""
+    return (
+        r["paid_amount"],
+        r.get("latest_payment_date") or "",
+        1 if (r["concession_amount"] > 0 or r["misc_amount"] > 0) else 0,
+        1 if r.get("is_master_sheet") else 0,
+        -int(r.get("sheet_index", 0)),
+    )
 
 
 async def _resolve_default_head_and_session(
@@ -590,7 +1252,7 @@ async def sync_excel_bytes_for_school(
     """Parse, sort, match students, and preview or apply fee updates for a school."""
     sha256 = hashlib.sha256(raw_bytes).hexdigest()
     parsed = parse_fee_workbook(raw_bytes)
-    rows: list[dict[str, Any]] = parsed["rows"]
+    all_rows: list[dict[str, Any]] = parsed["rows"]
 
     students = (
         (await session.execute(select(Student).where(Student.school_id == school_id)))
@@ -599,29 +1261,125 @@ async def sync_excel_bytes_for_school(
     )
     enr_rows = (
         await session.execute(
-            select(Enrollment.student_id, SchoolClass.name, Section.name)
+            select(Enrollment.student_id, SchoolClass.name, Section.name, SchoolClass.numeric_order)
             .join(Section, Section.id == Enrollment.section_id)
             .join(SchoolClass, SchoolClass.id == Section.class_id)
             .where(Enrollment.school_id == school_id, Enrollment.status == "active")
         )
     ).all()
-    stu_cls_sec: dict[uuid.UUID, tuple[str, str]] = {
-        sid: (cname, sname) for sid, cname, sname in enr_rows
+    stu_cls_sec: dict[uuid.UUID, tuple[str, str, int]] = {
+        sid: (cname, sname, int(cord or 0)) for sid, cname, sname, cord in enr_rows
     }
 
     by_adm: dict[str, Student] = {}
-    by_name_father: dict[tuple[str, str], list[Student]] = {}
-    by_name_only: dict[str, list[Student]] = {}
+    stu_meta: list[tuple[Student, str, str, dict[str, Any], str]] = []
     for st in students:
         adm_key = (st.admission_no or "").strip().upper()
         if adm_key:
             by_adm[adm_key] = st
-        clean_nm = (st.full_name or "").replace(" undefined", "").strip().lower()
-        clean_fa = (st.father_name or "").strip().lower()
-        if clean_nm:
-            by_name_only.setdefault(clean_nm, []).append(st)
-            if clean_fa:
-                by_name_father.setdefault((clean_nm, clean_fa), []).append(st)
+        c_nm, s_nm, _ = stu_cls_sec.get(st.id, ("", "", 0))
+        addr_l = re.sub(r"[^a-z0-9\s]", " ", f"{st.address or ''} {st.city or ''}".lower()).strip()
+        st_toks = _build_name_tokens(st.full_name or "", st.father_name or "", st.phone or "", "")
+        stu_meta.append((st, c_nm.lower(), s_nm.lower(), st_toks, addr_l))
+
+    # Group rows by sheet so within any single sheet each student can only be claimed once (1-to-1)
+    rows_by_sheet: dict[int, list[dict[str, Any]]] = {}
+    for r in all_rows:
+        rows_by_sheet.setdefault(int(r.get("sheet_index", 0)), []).append(r)
+
+    best_row_for_student: dict[uuid.UUID, tuple[Student, dict[str, Any]]] = {}
+    unmatched_by_sheet: list[tuple[int, dict[str, Any]]] = []
+
+    for sh_idx, sh_rows in rows_by_sheet.items():
+        claimed_in_sheet: set[uuid.UUID] = set()
+        row_Matched: dict[int, Student] = {}
+
+        # Pass 1: Exact admission_no matches
+        for r_i, r in enumerate(sh_rows):
+            adm_k = str(r["admission_no"] or "").strip().upper()
+            if adm_k and adm_k in by_adm:
+                st_m = by_adm[adm_k]
+                row_Matched[r_i] = st_m
+                claimed_in_sheet.add(st_m.id)
+
+        # Pass 2: Score (unmatched_row, candidate_student) pairs >= 82 and assign greedily
+        scored_pairs: list[tuple[int, int, Student]] = []
+        for r_i, r in enumerate(sh_rows):
+            if r_i in row_Matched:
+                continue
+            rt = _build_name_tokens(
+                r["student_name"],
+                r.get("father_name") or "",
+                r.get("phone") or "",
+                r.get("village") or "",
+            )
+            r_cls_l = (r["class_name"] or "").lower()
+            r_sec_l = (r["section_name"] or "").lower()
+            raw_cls_l = f"{r.get('raw_class', '')} {r.get('student_name', '')}".lower()
+            for st, c_l, s_l, st_t, addr_l in stu_meta:
+                sc = _score_precomputed_pair(
+                    rt, r_cls_l, r_sec_l, raw_cls_l, st_t, c_l, s_l, addr_l
+                )
+                if sc >= 82:
+                    scored_pairs.append((sc, r_i, st))
+
+        scored_pairs.sort(key=lambda x: x[0], reverse=True)
+        for _sc, r_i, st in scored_pairs:
+            if r_i in row_Matched or st.id in claimed_in_sheet:
+                continue
+            row_Matched[r_i] = st
+            claimed_in_sheet.add(st.id)
+
+        for r_i, r in enumerate(sh_rows):
+            st_m = row_Matched.get(r_i)
+            if st_m is None:
+                unmatched_by_sheet.append((sh_idx, r))
+            else:
+                prev_entry = best_row_for_student.get(st_m.id)
+                if prev_entry is None or _row_freshness_key(r) > _row_freshness_key(prev_entry[1]):
+                    best_row_for_student[st_m.id] = (st_m, r)
+
+    # Filter unmatched_rows: if a master sheet exists, only report unmatched rows from master sheet
+    # (or deduplicate identical unmatched student names across tabs)
+    has_master = any(sh.get("is_master_sheet") for sh in parsed["detected_sheets"])
+    unmatched_rows: list[dict[str, Any]] = []
+    seen_unmatched_keys: set[tuple[str, str, str]] = set()
+    for _sh_idx, r in unmatched_by_sheet:
+        if has_master and not r.get("is_master_sheet"):
+            continue
+        uk = (
+            _clean_student_name(r["student_name"]),
+            _clean_father_name(r["father_name"]),
+            r["class_name"].lower(),
+        )
+        if uk in seen_unmatched_keys:
+            continue
+        seen_unmatched_keys.add(uk)
+        unmatched_rows.append(
+            {
+                "sheet": r["sheet"],
+                "admission_no": r["admission_no"],
+                "student_name": r["student_name"],
+                "father_name": r["father_name"],
+                "class_name": f"{r['class_name']} ({r['section_name']})"
+                if r["section_name"]
+                else r["class_name"],
+                "net_amount": str(r["net_amount"]),
+                "paid_amount": str(r["paid_amount"]),
+                "balance": str(r["balance"]),
+            }
+        )
+
+    # Sort matched students deterministically: Class order -> Section -> Student Name -> Adm#
+    matched_items = sorted(
+        best_row_for_student.values(),
+        key=lambda pair: (
+            stu_cls_sec.get(pair[0].id, ("", "", 999))[2],
+            stu_cls_sec.get(pair[0].id, ("", "", 999))[1].lower(),
+            (pair[0].full_name or "").lower(),
+            (pair[0].admission_no or "").lower(),
+        ),
+    )
 
     existing_invs = (
         (
@@ -637,48 +1395,6 @@ async def sync_excel_bytes_for_school(
     invs_by_student: dict[uuid.UUID, list[Invoice]] = {}
     for inv in existing_invs:
         invs_by_student.setdefault(inv.student_id, []).append(inv)
-
-    matched_items: list[tuple[Student, dict[str, Any]]] = []
-    unmatched_rows: list[dict[str, Any]] = []
-    seen_students: set[uuid.UUID] = set()
-
-    for r in rows:
-        st_match: Student | None = None
-        adm_k = str(r["admission_no"] or "").strip().upper()
-        if adm_k and adm_k in by_adm:
-            st_match = by_adm[adm_k]
-        else:
-            nm_k = str(r["student_name"] or "").replace(" undefined", "").strip().lower()
-            fa_k = str(r["father_name"] or "").strip().lower()
-            if nm_k and fa_k:
-                cands = by_name_father.get((nm_k, fa_k), [])
-                if len(cands) == 1:
-                    st_match = cands[0]
-            if st_match is None and nm_k:
-                cands = by_name_only.get(nm_k, [])
-                if len(cands) == 1:
-                    st_match = cands[0]
-
-        if st_match is None:
-            unmatched_rows.append(
-                {
-                    "sheet": r["sheet"],
-                    "admission_no": r["admission_no"],
-                    "student_name": r["student_name"],
-                    "father_name": r["father_name"],
-                    "class_name": r["class_name"],
-                    "net_amount": str(r["net_amount"]),
-                    "paid_amount": str(r["paid_amount"]),
-                    "balance": str(r["balance"]),
-                }
-            )
-            continue
-
-        # If duplicate row for same student exists across sheets, keep latest/last row
-        if st_match.id in seen_students:
-            matched_items = [(s, d) for (s, d) in matched_items if s.id != st_match.id]
-        seen_students.add(st_match.id)
-        matched_items.append((st_match, r))
 
     updated_count = 0
     created_count = 0
@@ -724,8 +1440,8 @@ async def sync_excel_bytes_for_school(
             "paid" if is_fully_settled else ("partial" if target_paid > 0 else "pending")
         )
 
-        cls_lbl, sec_lbl = stu_cls_sec.get(
-            st_obj.id, (r["class_name"] or "—", r["section_name"] or "—")
+        cls_lbl, sec_lbl, _ = stu_cls_sec.get(
+            st_obj.id, (r["class_name"] or "—", r["section_name"] or "—", 0)
         )
 
         if primary_inv is None:
@@ -743,15 +1459,19 @@ async def sync_excel_bytes_for_school(
             action_tag = "update"
             updated_count += 1
 
-        if len(preview_rows) < 40:
+        if len(preview_rows) < 50:
             preview_rows.append(
                 {
                     "admission_no": st_obj.admission_no,
                     "student_name": (st_obj.full_name or "").replace(" undefined", "").strip(),
                     "class_section": f"{cls_lbl} - {sec_lbl}",
+                    "gross_amount": str(target_gross),
+                    "concession_amount": str(conc_amt),
+                    "misc_amount": str(misc_amt),
                     "net_amount": str(net_amt),
                     "paid_amount": str(paid_amt),
                     "balance": str(bal_amt),
+                    "payment_mode": r.get("payment_mode_label") or r.get("payment_method") or "—",
                     "action": action_tag,
                 }
             )
@@ -779,27 +1499,6 @@ async def sync_excel_bytes_for_school(
             )
             session.add(primary_inv)
             await session.flush()
-            base_line = max(Decimal("0.00"), _q2(target_gross - misc_amt))
-            if base_line > 0 or misc_amt == 0:
-                session.add(
-                    InvoiceLine(
-                        school_id=school_id,
-                        invoice_id=primary_inv.id,
-                        fee_head_id=fee_head.id,
-                        description="Annual Fee (Excel Sync)",
-                        amount=base_line,
-                    )
-                )
-            if misc_amt > 0:
-                session.add(
-                    InvoiceLine(
-                        school_id=school_id,
-                        invoice_id=primary_inv.id,
-                        fee_head_id=fee_head.id,
-                        description="Miscellaneous / Round-off Amount",
-                        amount=misc_amt,
-                    )
-                )
             paid_delta = target_paid
         else:
             paid_delta = _q2(target_paid - _q2(primary_inv.paid_amount))
@@ -808,6 +1507,39 @@ async def sync_excel_bytes_for_school(
             primary_inv.net_amount = target_net
             primary_inv.paid_amount = target_paid
             primary_inv.status = target_status
+            await session.execute(
+                delete(InvoiceLine).where(
+                    InvoiceLine.school_id == school_id,
+                    InvoiceLine.invoice_id == primary_inv.id,
+                )
+            )
+
+        base_line = max(Decimal("0.00"), _q2(target_gross - misc_amt))
+        if base_line > 0 or misc_amt == 0:
+            session.add(
+                InvoiceLine(
+                    school_id=school_id,
+                    invoice_id=primary_inv.id,
+                    fee_head_id=fee_head.id,
+                    description="Annual Fee (Excel Sync)",
+                    amount=base_line,
+                )
+            )
+        if misc_amt > 0:
+            misc_desc = (
+                f"Miscellaneous / Extra Amount ({r['erp_note']})"
+                if r.get("erp_note")
+                else "Miscellaneous / Round-off Amount"
+            )
+            session.add(
+                InvoiceLine(
+                    school_id=school_id,
+                    invoice_id=primary_inv.id,
+                    fee_head_id=fee_head.id,
+                    description=misc_desc[:140],
+                    amount=misc_amt,
+                )
+            )
 
         if paid_delta > Decimal("0.00"):
             rcp_no = f"XLSX-{sha256[:6].upper()}-{uuid.uuid4().hex[:6].upper()}"
@@ -821,6 +1553,13 @@ async def sync_excel_bytes_for_school(
                 )
             ).scalar_one_or_none()
             if existing_pmt is None:
+                pmt_kwargs: dict[str, Any] = {}
+                if r.get("latest_payment_date"):
+                    try:
+                        p_dt = date.fromisoformat(str(r["latest_payment_date"]))
+                        pmt_kwargs["paid_at"] = datetime.combine(p_dt, time(10, 0), tzinfo=UTC)
+                    except ValueError:
+                        pass
                 pmt = Payment(
                     school_id=school_id,
                     invoice_id=primary_inv.id,
@@ -828,10 +1567,11 @@ async def sync_excel_bytes_for_school(
                     receipt_number=rcp_no,
                     idempotency_key=idem[:80],
                     amount=paid_delta,
-                    payment_method="cash",
-                    reference_no="EXCEL-AUTO-SYNC",
+                    payment_method=r.get("payment_method") or "cash",
+                    reference_no=r.get("payment_ref") or "EXCEL-AUTO-SYNC",
                     collected_by=actor_user_id,
                     status="completed",
+                    **pmt_kwargs,
                 )
                 session.add(pmt)
                 await session.flush()
@@ -864,6 +1604,7 @@ async def sync_excel_bytes_for_school(
                     ]
                 )
 
+    unique_rows_count = len(matched_items) + len(unmatched_rows)
     now_iso = datetime.now(UTC).isoformat()
     summary = {
         "sha256": sha256,
@@ -871,7 +1612,8 @@ async def sync_excel_bytes_for_school(
         "dry_run": dry_run,
         "synced_at": now_iso,
         "detected_sheets": parsed["detected_sheets"],
-        "total_excel_rows": len(rows),
+        "total_excel_rows": unique_rows_count,
+        "raw_sheet_rows_scanned": len(all_rows),
         "matched_students": len(matched_items),
         "created_count": created_count,
         "updated_count": updated_count,

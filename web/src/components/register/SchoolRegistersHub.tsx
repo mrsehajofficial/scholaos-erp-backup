@@ -23,7 +23,7 @@ const SCHOOL_REGISTER_BOOKS: Array<{
     id: "record_register",
     title: "Record Register",
     mobileTitle: "Record Register",
-    subtitle: "Class Section Incharge Register (14 Index Sections)",
+    subtitle: "Class Section Incharge Register (15 Index Sections)",
     ready: true,
     icon: BookMarked,
   },
@@ -156,7 +156,7 @@ export function SchoolRegistersHub() {
             <h2 className="text-base font-extrabold text-slate-900">{selectedBookMeta.title}</h2>
             <p className="mx-auto max-w-md text-xs text-slate-600">
               {selectedBookMeta.subtitle} will be configured in the next phase. Currently,{" "}
-              <strong>Record Register</strong> (with all 14 Index sections) is active and ready to
+              <strong>Record Register</strong> (with all 15 Index sections) is active and ready to
               use.
             </p>
           </div>

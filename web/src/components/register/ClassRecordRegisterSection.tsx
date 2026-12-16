@@ -51,12 +51,21 @@ import {
   saveRegisterSheet,
 } from "@/lib/register-api";
 
-const EXAM_PRESETS = [
+const EXAM_TERM1_PRESETS = [
   { key: "unit-test-1", title: "Term-1 (Unit Test-1)", layout: "unit_test" },
+  { key: "unit-test-2", title: "Term-1 (Unit Test-2)", layout: "unit_test" },
   { key: "sa-1", title: "Term-1 (SA-1)", layout: "sa_term" },
-  { key: "unit-test-2", title: "Term-2 (Unit Test-2)", layout: "unit_test" },
+] as const;
+
+const EXAM_TERM2_PRESETS = [
+  { key: "term2-unit-test-1", title: "Term-2 (Unit Test-1)", layout: "unit_test" },
+  { key: "term2-unit-test-2", title: "Term-2 (Unit Test-2)", layout: "unit_test" },
   { key: "sa-2", title: "Term-2 (SA-2)", layout: "sa_term" },
 ] as const;
+
+function getExamPresetsForPage(pageId: RegisterPageId) {
+  return pageId === "exam_results_term2" ? EXAM_TERM2_PRESETS : EXAM_TERM1_PRESETS;
+}
 
 const READING_PRESETS = [
   { key: "reading-sa-1", title: "Reading Assessment (SA-1)" },
@@ -113,6 +122,7 @@ function buildDefaultColumns(
       return cols;
     }
     case "exam_results":
+    case "exam_results_term2":
       return baseSubjects.map((s, i) => ({
         id: `subj_${i + 1}`,
         label: s,
@@ -167,7 +177,8 @@ function createDraftSheet(
     monthLabel = mn;
     title = overrideTitle ?? mn;
   } else if (pageMeta.sheetMode === "exam") {
-    const preset = EXAM_PRESETS.find((p) => p.key === overrideKey) ?? EXAM_PRESETS[0];
+    const presets = getExamPresetsForPage(pageMeta.id);
+    const preset = presets.find((p) => p.key === overrideKey) ?? presets[0];
     sheetKey = overrideKey ?? preset.key;
     title = overrideTitle ?? preset.title;
     metaJson.exam_layout = overrideLayout ?? preset.layout;
@@ -458,6 +469,7 @@ export function ClassRecordRegisterSection({
   }
 
   const canEdit = Boolean(workspace?.section.can_edit);
+  const canEditActivePage = canEdit && activePageMeta.id !== "student_profile";
   const currentIdx = REGISTER_INDEX_PAGES.findIndex((p) => p.id === activePageId);
   const prevPage = currentIdx > 0 ? REGISTER_INDEX_PAGES[currentIdx - 1] : null;
   const nextPage =
@@ -508,7 +520,7 @@ export function ClassRecordRegisterSection({
                 className="hidden lg:inline-flex"
               >
                 <ListOrdered className="h-3.5 w-3.5" />
-                {showIndexSidebar ? "Hide Index" : "Show Index (1–14)"}
+                {showIndexSidebar ? "Hide Index" : `Show Index (1–${REGISTER_INDEX_PAGES.length})`}
               </Button>
             ) : null}
 
@@ -656,7 +668,7 @@ export function ClassRecordRegisterSection({
                 <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
                   <div>
                     <h3 className="text-sm font-extrabold text-slate-900">
-                      Record Register Index (1–14)
+                      Record Register Index (1–{REGISTER_INDEX_PAGES.length})
                     </h3>
                     <p className="text-xs text-slate-500">Tap any page to open</p>
                   </div>
@@ -783,7 +795,9 @@ export function ClassRecordRegisterSection({
                       <h2 className="text-base font-extrabold text-slate-900">
                         {activePageMeta.title}
                       </h2>
-                      {isDirty ? (
+                      {activePageMeta.id === "student_profile" ? (
+                        <Badge tone="blue">Read-Only (Synced from ERP)</Badge>
+                      ) : isDirty ? (
                         <Badge tone="amber">Unsaved Changes</Badge>
                       ) : draftSheet?.updated_at ? (
                         <Badge tone="green">
@@ -797,7 +811,9 @@ export function ClassRecordRegisterSection({
                   </div>
 
                   {/* Save Button */}
-                  {activePageMeta.id !== "individual_progress" && canEdit && draftSheet ? (
+                  {activePageMeta.id !== "individual_progress" &&
+                  canEditActivePage &&
+                  draftSheet ? (
                     <div className="flex items-center gap-2 print:hidden">
                       {draftSheet.id && savedSheetsForActivePage.length > 1 ? (
                         <Button
@@ -915,7 +931,7 @@ export function ClassRecordRegisterSection({
                       {activePageMeta.sheetMode === "exam" ? (
                         <div className="flex w-full items-center gap-1.5 overflow-x-auto pb-0.5 sm:w-auto">
                           <span className="text-xs font-bold text-slate-700 shrink-0">Exam:</span>
-                          {EXAM_PRESETS.map((pr) => {
+                          {getExamPresetsForPage(activePageMeta.id).map((pr) => {
                             const isSaved = savedSheetsForActivePage.some(
                               (s) => s.sheet_key === pr.key,
                             );
@@ -1048,11 +1064,6 @@ export function ClassRecordRegisterSection({
                           Partial<RegisterStudentProfileFields>
                         >
                       }
-                      canEdit={canEdit}
-                      onChangeEntries={(next) => {
-                        setDraftSheet({ ...draftSheet, entries_json: next });
-                        setIsDirty(true);
-                      }}
                     />
                   ) : null}
 
@@ -1115,7 +1126,8 @@ export function ClassRecordRegisterSection({
                     />
                   ) : null}
 
-                  {activePageMeta.id === "exam_results" ? (
+                  {(activePageMeta.id === "exam_results" ||
+                    activePageMeta.id === "exam_results_term2") ? (
                     <ExamResultsSheetEditor
                       roster={filteredRoster}
                       columns={draftSheet.columns_json as MarksColumnDef[]}
@@ -1210,7 +1222,9 @@ export function ClassRecordRegisterSection({
 
               {/* Bottom Save Bar (+ Flip-Page Bar) */}
               {(!isStandalone ||
-                (activePageMeta.id !== "individual_progress" && canEdit && draftSheet)) ? (
+                (activePageMeta.id !== "individual_progress" &&
+                  canEditActivePage &&
+                  draftSheet)) ? (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-3 print:hidden">
                   <div>
                     {!isStandalone && prevPage ? (
@@ -1231,7 +1245,9 @@ export function ClassRecordRegisterSection({
                   </div>
 
                   <div className="flex items-center gap-2">
-                    {activePageMeta.id !== "individual_progress" && canEdit && draftSheet ? (
+                    {activePageMeta.id !== "individual_progress" &&
+                    canEditActivePage &&
+                    draftSheet ? (
                       <Button
                         type="button"
                         onClick={() => void handleSaveCurrentSheet()}
@@ -1261,7 +1277,10 @@ export function ClassRecordRegisterSection({
           </div>
 
           {/* FLOATING STICKY BOTTOM SAVE BAR ON MOBILE WHEN UNSAVED CHANGES EXIST */}
-          {isDirty && canEdit && activePageMeta.id !== "individual_progress" && draftSheet ? (
+          {isDirty &&
+          canEditActivePage &&
+          activePageMeta.id !== "individual_progress" &&
+          draftSheet ? (
             <div className="fixed inset-x-0 bottom-0 z-30 border-t border-emerald-300 bg-white/95 p-3 shadow-[0_-4px_16px_rgba(15,23,42,0.12)] backdrop-blur md:hidden print:hidden">
               <div className="mx-auto flex max-w-lg items-center justify-between gap-3">
                 <div className="min-w-0">

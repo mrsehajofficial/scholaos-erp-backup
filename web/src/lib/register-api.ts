@@ -7,6 +7,7 @@ export type RegisterSheetPageType =
   | "bag_checking"
   | "reading_assessment"
   | "exam_results"
+  | "exam_results_term2"
   | "ldp_performance"
   | "lesson_summary"
   | "happy_calling"
@@ -35,7 +36,7 @@ export const REGISTER_INDEX_PAGES: RegisterPageMeta[] = [
     title: "Student Profile",
     shortTitle: "Student Profile",
     simpleHint:
-      "Student details and parent phone numbers auto-fill from ERP. You can fill or correct any missing box (like Mother Phone, House, or Sibling) and click Save.",
+      "Read-only student directory automatically synced from school admission records (Name, DOB, Parents, Phone Numbers, Address, Category, and Siblings).",
     sheetMode: "single",
   },
   {
@@ -77,15 +78,24 @@ export const REGISTER_INDEX_PAGES: RegisterPageMeta[] = [
   {
     id: "exam_results",
     indexNo: 6,
-    title: "Result Record (Unit Test & Term / SA)",
-    shortTitle: "Exam Result",
+    title: "Result - Term 1",
+    shortTitle: "Result - Term 1",
     simpleHint:
-      "Enter Unit Test or Term (SA 80+20=100) marks, or load marks directly from ERP Exams in 1 click. Total, %, and 1st / 2nd / 3rd Rank calculate automatically.",
+      "Enter Term-1 Unit Test or SA-1 (80+20=100) marks, or load marks directly from ERP Exams in 1 click. Total, %, and 1st / 2nd / 3rd Rank calculate automatically.",
+    sheetMode: "exam",
+  },
+  {
+    id: "exam_results_term2",
+    indexNo: 7,
+    title: "Result - Term 2",
+    shortTitle: "Result - Term 2",
+    simpleHint:
+      "Enter Term-2 Unit Test or SA-2 (80+20=100) marks, or load marks directly from ERP Exams in 1 click. Total, %, and 1st / 2nd / 3rd Rank calculate automatically.",
     sheetMode: "exam",
   },
   {
     id: "ldp_performance",
-    indexNo: 7,
+    indexNo: 8,
     title: "LDP Performance",
     shortTitle: "LDP Skills",
     simpleHint:
@@ -94,7 +104,7 @@ export const REGISTER_INDEX_PAGES: RegisterPageMeta[] = [
   },
   {
     id: "lesson_summary",
-    indexNo: 8,
+    indexNo: 9,
     title: "Summary Of The Lesson",
     shortTitle: "Lesson Summary",
     simpleHint:
@@ -103,7 +113,7 @@ export const REGISTER_INDEX_PAGES: RegisterPageMeta[] = [
   },
   {
     id: "happy_calling",
-    indexNo: 9,
+    indexNo: 10,
     title: "Happy Calling Record",
     shortTitle: "Happy Calling",
     simpleHint:
@@ -112,7 +122,7 @@ export const REGISTER_INDEX_PAGES: RegisterPageMeta[] = [
   },
   {
     id: "foundation_assessment",
-    indexNo: 10,
+    indexNo: 11,
     title: "Cosmonaut Foundation / Oral Test",
     shortTitle: "Oral / Foundation",
     simpleHint:
@@ -121,7 +131,7 @@ export const REGISTER_INDEX_PAGES: RegisterPageMeta[] = [
   },
   {
     id: "work_discipline",
-    indexNo: 11,
+    indexNo: 12,
     title: "Student Work & Discipline Record",
     shortTitle: "Work & Discipline",
     simpleHint:
@@ -130,7 +140,7 @@ export const REGISTER_INDEX_PAGES: RegisterPageMeta[] = [
   },
   {
     id: "individual_progress",
-    indexNo: 12,
+    indexNo: 13,
     title: "Individual Progress Report",
     shortTitle: "Student Diary",
     simpleHint:
@@ -139,7 +149,7 @@ export const REGISTER_INDEX_PAGES: RegisterPageMeta[] = [
   },
   {
     id: "monthly_attendance",
-    indexNo: 13,
+    indexNo: 14,
     title: "Attendance Record (Working Days)",
     shortTitle: "Monthly Attendance",
     simpleHint:
@@ -148,7 +158,7 @@ export const REGISTER_INDEX_PAGES: RegisterPageMeta[] = [
   },
   {
     id: "ptm_record",
-    indexNo: 14,
+    indexNo: 15,
     title: "Parent Teacher Meeting (PTM) Record",
     shortTitle: "PTM Record",
     simpleHint:

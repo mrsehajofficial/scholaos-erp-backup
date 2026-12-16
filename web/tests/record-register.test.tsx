@@ -124,6 +124,7 @@ describe("ClassRecordRegisterSection teacher-friendly workflow", () => {
         bag_checking: [],
         reading_assessment: [],
         exam_results: [],
+        exam_results_term2: [],
         ldp_performance: [],
         lesson_summary: [],
         happy_calling: [],
@@ -165,6 +166,12 @@ describe("ClassRecordRegisterSection teacher-friendly workflow", () => {
           last_updated_at: null,
         },
         exam_results: {
+          has_saved_sheets: false,
+          is_auto_populated: false,
+          sheets_count: 0,
+          last_updated_at: null,
+        },
+        exam_results_term2: {
           has_saved_sheets: false,
           is_auto_populated: false,
           sheets_count: 0,
@@ -231,14 +238,20 @@ describe("ClassRecordRegisterSection teacher-friendly workflow", () => {
       expect(screen.getByText(/Tap to Change Register Index/i)).toBeTruthy();
     });
 
-    // Auto-filled student profile value is visible in both Mobile Card & Desktop Table
+    // Read-only ERP student profile details are visible as plain text (no Save Page button on Student Profile)
     await waitFor(() => {
-      expect(screen.getAllByDisplayValue("Surjeet").length).toBeGreaterThan(0);
+      expect(screen.getAllByText("Surjeet").length).toBeGreaterThan(0);
     });
-    expect(screen.getAllByDisplayValue("Prince (Class 3-A)").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Prince (Class 3-A)").length).toBeGreaterThan(0);
+    expect(screen.getByText(/Read-Only \(Synced from ERP\)/i)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Save Page/i })).toBeNull();
 
-    // Switch to Page 14: PTM Record and tap "Father" — parent name auto-fills!
-    fireEvent.click(screen.getAllByRole("button", { name: /14\.?\s*PTM Record/i })[0]);
+    // Both Result - Term 1 and Result - Term 2 exist in the Register Index
+    expect(screen.getAllByText(/Result - Term 1/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Result - Term 2/i).length).toBeGreaterThan(0);
+
+    // Switch to Page 15: PTM Record and tap "Father" — parent name auto-fills!
+    fireEvent.click(screen.getAllByRole("button", { name: /15\.?\s*PTM Record/i })[0]);
     await waitFor(() => {
       expect(screen.getAllByRole("button", { name: "Father" }).length).toBeGreaterThan(0);
     });
@@ -300,6 +313,7 @@ describe("ClassRecordRegisterSection teacher-friendly workflow", () => {
         bag_checking: [],
         reading_assessment: [],
         exam_results: [],
+        exam_results_term2: [],
         ldp_performance: [],
         lesson_summary: [],
         happy_calling: [],
@@ -316,6 +330,7 @@ describe("ClassRecordRegisterSection teacher-friendly workflow", () => {
         bag_checking: { has_data: true, badge: "1 sheet(s)", summary: "2026-04-29: 12 ✓ OK", entries_count: 1 },
         reading_assessment: { has_data: false, badge: "No Entry", summary: "No record", entries_count: 0 },
         exam_results: { has_data: false, badge: "No Entry", summary: "No record", entries_count: 0 },
+        exam_results_term2: { has_data: true, badge: "1 exam(s)", summary: "Term-2 (SA-2): 93/100 (93.0%)", entries_count: 1 },
         ldp_performance: { has_data: false, badge: "No Entry", summary: "No record", entries_count: 0 },
         lesson_summary: { has_data: false, badge: "No Entry", summary: "No record", entries_count: 0 },
         happy_calling: { has_data: false, badge: "No Entry", summary: "No record", entries_count: 0 },

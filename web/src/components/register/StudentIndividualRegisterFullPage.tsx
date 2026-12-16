@@ -577,11 +577,12 @@ export function StudentIndividualRegisterFullPage({
         : null}
 
       {/* =====================================================================
-       * REGISTER 6: EXAM RESULTS (Saved Register Sheets + Synced ERP Exams)
+       * REGISTERS 6 & 7: EXAM RESULTS (Term 1 & Term 2)
        * ===================================================================== */}
-      {registerMeta.id === "exam_results" ? (
+      {(registerMeta.id === "exam_results" ||
+        registerMeta.id === "exam_results_term2") ? (
         <div className="space-y-4">
-          {data.sheets_by_page.exam_results.map((sh) => {
+          {data.sheets_by_page[registerMeta.id].map((sh) => {
             const layout =
               (sh.meta_json?.exam_layout as "unit_test" | "sa_term") || "unit_test";
             const cols =
@@ -736,11 +737,11 @@ export function StudentIndividualRegisterFullPage({
             </Card>
           ))}
 
-          {data.sheets_by_page.exam_results.length === 0 &&
-          data.erp_exam_snapshots.length === 0 ? (
+          {data.sheets_by_page[registerMeta.id].length === 0 &&
+          (registerMeta.id !== "exam_results" || data.erp_exam_snapshots.length === 0) ? (
             <Card className="py-8 text-center">
               <p className="text-xs text-slate-500">
-                No exam results have been recorded for {student.full_name} yet.
+                No {registerMeta.title} marks have been recorded for {student.full_name} yet.
               </p>
             </Card>
           ) : null}

@@ -6,6 +6,7 @@ import { apiRequest } from "@/lib/api-client";
 
 interface DetectedSheetInfo {
   sheet: string;
+  is_master_sheet?: boolean;
   headers: string[];
   mapped_roles: string[];
   rows_parsed: number;
@@ -15,9 +16,13 @@ interface PreviewRow {
   admission_no: string;
   student_name: string;
   class_section: string;
+  gross_amount?: string;
+  concession_amount?: string;
+  misc_amount?: string;
   net_amount: string;
   paid_amount: string;
   balance: string;
+  payment_mode?: string;
   action: "create" | "update" | "unchanged";
 }
 
@@ -241,6 +246,15 @@ export function CloudExcelFeeSyncCard({ onSynced }: { onSynced?: () => void }) {
             </li>
             <li>Paste the link below, preview once to verify columns, and turn on Auto-Sync.</li>
           </ol>
+          <p className="mt-2 border-t border-slate-200 pt-2 text-[11px] text-slate-600">
+            <strong>Configured School Sheet Columns:</strong>{" "}
+            <code>
+              Sr NO. | Name | Father Name | Contact | Village | Class (U/N) | Siblings | Previous
+              Balance | Opening Balance | Date | Paid Fess | Pending Fees | Mode | ERP
+            </code>{" "}
+            (auto-parses multi-date installments, <code>DISCOUNT</code> notes,{" "}
+            <code>extra / ADVANCE</code> misc amounts, and Master + Class tabs).
+          </p>
         </div>
 
         <div className="grid gap-3 sm:grid-cols-4">
@@ -365,8 +379,11 @@ export function CloudExcelFeeSyncCard({ onSynced }: { onSynced?: () => void }) {
                     key={sh.sheet}
                     className="flex flex-wrap items-center justify-between gap-2 rounded border border-slate-200 bg-slate-50 px-3 py-2"
                   >
-                    <span className="font-semibold text-slate-900">
-                      Sheet: {sh.sheet} ({sh.rows_parsed} rows)
+                    <span className="flex items-center gap-2 font-semibold text-slate-900">
+                      <span>
+                        Sheet: {sh.sheet} ({sh.rows_parsed} rows)
+                      </span>
+                      {sh.is_master_sheet ? <Badge tone="blue">Master Ledger</Badge> : null}
                     </span>
                     <span className="text-slate-600">
                       Mapped: {sh.mapped_roles.join(", ")}
@@ -389,9 +406,11 @@ export function CloudExcelFeeSyncCard({ onSynced }: { onSynced?: () => void }) {
                     <th className="px-3 py-2 font-semibold">Adm #</th>
                     <th className="px-3 py-2 font-semibold">Student</th>
                     <th className="px-3 py-2 font-semibold">Class / Section</th>
-                    <th className="px-3 py-2 text-right font-semibold">Total Fee</th>
+                    <th className="px-3 py-2 text-right font-semibold">Net Fee</th>
                     <th className="px-3 py-2 text-right font-semibold">Paid</th>
+                    <th className="px-3 py-2 text-right font-semibold">Disc / Misc</th>
                     <th className="px-3 py-2 text-right font-semibold">Balance</th>
+                    <th className="px-3 py-2 font-semibold">Mode</th>
                     <th className="px-3 py-2 font-semibold">Sync Action</th>
                   </tr>
                 </thead>
@@ -405,9 +424,17 @@ export function CloudExcelFeeSyncCard({ onSynced }: { onSynced?: () => void }) {
                       <td className="px-3 py-2 text-right tabular-nums text-emerald-700">
                         {inr(r.paid_amount)}
                       </td>
+                      <td className="px-3 py-2 text-right tabular-nums text-slate-500">
+                        {Number(r.concession_amount || 0) > 0
+                          ? `-${inr(r.concession_amount)}`
+                          : Number(r.misc_amount || 0) > 0
+                            ? `+${inr(r.misc_amount)}`
+                            : "—"}
+                      </td>
                       <td className="px-3 py-2 text-right font-semibold tabular-nums">
                         {inr(r.balance)}
                       </td>
+                      <td className="px-3 py-2 text-slate-600">{r.payment_mode || "—"}</td>
                       <td className="px-3 py-2">
                         <Badge
                           tone={

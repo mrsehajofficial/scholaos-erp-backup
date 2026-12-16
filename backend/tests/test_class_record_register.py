@@ -284,7 +284,8 @@ async def test_class_record_register_end_to_end_autofill_and_rbac(
     assert ws["erp_monthly_attendance"]["working_days"]["April"] == 2
     assert ws["erp_monthly_attendance"]["student_present_days"][div_id]["April"] == 1
 
-    # 3. Section Incharge saves Student Profile override (House + Mother Name) & Bag Checking + PTM
+    # 3. Student Profile is strictly Read-Only for teachers (403 Forbidden on write),
+    #    while Bag Checking, PTM, and Result Term-2 remain editable by Section Incharge
     prof_save = await client.put(
         f"/api/v1/register/sections/{sec_id}/sheets/student_profile/default",
         headers=incharge_hdr,
@@ -301,7 +302,7 @@ async def test_class_record_register_end_to_end_autofill_and_rbac(
             "meta_json": {},
         },
     )
-    assert prof_save.status_code == 200
+    assert prof_save.status_code == 403
 
     bag_save = await client.put(
         f"/api/v1/register/sections/{sec_id}/sheets/bag_checking/2026-04-29",
@@ -339,6 +340,20 @@ async def test_class_record_register_end_to_end_autofill_and_rbac(
     )
     assert ptm_save.status_code == 200
 
+    term2_save = await client.put(
+        f"/api/v1/register/sections/{sec_id}/sheets/exam_results_term2/sa-2",
+        headers=incharge_hdr,
+        json={
+            "title": "Term-2 (SA-2)",
+            "columns_json": [{"id": "eng", "label": "English", "max_marks": 100}],
+            "entries_json": {
+                div_id: {"sa_marks": {"eng": {"written": "74", "oral": "19"}}}
+            },
+            "meta_json": {"exam_layout": "sa_term"},
+        },
+    )
+    assert term2_save.status_code == 200
+
     # 4. Individual Progress Report Note creation
     note_res = await client.post(
         f"/api/v1/register/sections/{sec_id}/progress-notes",
@@ -369,8 +384,7 @@ async def test_class_record_register_end_to_end_autofill_and_rbac(
     assert prin_ws.status_code == 200
     p_data = prin_ws.json()
     assert p_data["section"]["can_edit"] is False
-    assert p_data["roster"][0]["profile"]["mother_name"] == "Priyanka"
-    assert p_data["roster"][0]["profile"]["house"] == "Neptune"
+    assert p_data["roster"][0]["profile"]["father_name"] == "Surjeet"
     assert p_data["progress_notes_summary"][div_id]["count"] == 1
 
     prin_notes = await client.get(
@@ -402,9 +416,11 @@ async def test_class_record_register_end_to_end_autofill_and_rbac(
     st_reg = st_reg_res.json()
     assert st_reg["enrolled"] is True
     assert st_reg["student"]["full_name"] == "Divyansh"
-    assert st_reg["student"]["profile"]["house"] == "Neptune"
+    assert st_reg["student"]["profile"]["father_name"] == "Surjeet"
     assert st_reg["register_summaries"]["bag_checking"]["has_data"] is True
     assert "2 ✓ OK" in st_reg["register_summaries"]["bag_checking"]["summary"]
+    assert st_reg["register_summaries"]["exam_results_term2"]["has_data"] is True
+    assert "93/100" in st_reg["register_summaries"]["exam_results_term2"]["summary"]
     assert st_reg["register_summaries"]["ptm_record"]["has_data"] is True
     assert "सब बहुत अच्छा" in st_reg["register_summaries"]["ptm_record"]["summary"]
     assert st_reg["register_summaries"]["individual_progress"]["entries_count"] == 1

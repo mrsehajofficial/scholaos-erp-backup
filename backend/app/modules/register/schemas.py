@@ -13,6 +13,7 @@ RegisterSheetPageType = Literal[
     "bag_checking",
     "reading_assessment",
     "exam_results",
+    "exam_results_term2",
     "ldp_performance",
     "lesson_summary",
     "happy_calling",
