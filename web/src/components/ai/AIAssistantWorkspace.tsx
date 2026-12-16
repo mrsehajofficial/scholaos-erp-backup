@@ -5,7 +5,6 @@ import {
   Check,
   Copy,
   Database,
-  Loader2,
   MessageSquare,
   MessageSquarePlus,
   Search,
@@ -21,6 +20,7 @@ import {
   type AIConfigResp,
   type AIConvSummary,
   type AIMsgItem,
+  AIThinkingCard,
   type AskResp,
   MarkdownReply,
 } from "@/components/ai/GlobalAIAssistantDrawer";
@@ -56,6 +56,8 @@ export function AIAssistantWorkspace({
   const [savingCfg, setSavingCfg] = useState(false);
 
   const scrollEndRef = useRef<HTMLDivElement | null>(null);
+  const askingRef = useRef(false);
+  const skipNextFetchConvRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (initialConvId) {
@@ -170,11 +172,13 @@ export function AIAssistantWorkspace({
         if (cfg.model) setCfgModel(cfg.model);
         setCfgKey(cfg.has_custom_key ? "********" : "none");
       }
-      setActiveConvId((prev) => {
-        if (prev && convs.some((c) => c.id === prev)) return prev;
-        if (initialConvId && convs.some((c) => c.id === initialConvId)) return initialConvId;
-        return convs[0]?.id ?? "";
-      });
+      if (!askingRef.current) {
+        setActiveConvId((prev) => {
+          if (prev && convs.some((c) => c.id === prev)) return prev;
+          if (initialConvId && convs.some((c) => c.id === initialConvId)) return initialConvId;
+          return convs[0]?.id ?? "";
+        });
+      }
     } catch {
       // handled per action
     }
@@ -186,12 +190,28 @@ export function AIAssistantWorkspace({
 
   useEffect(() => {
     if (!activeConvId) {
-      setMessages([]);
+      if (!askingRef.current) setMessages([]);
       return;
     }
+    if (skipNextFetchConvRef.current === activeConvId) {
+      skipNextFetchConvRef.current = null;
+      return;
+    }
+    let cancelled = false;
     apiRequest<AIMsgItem[]>(`/ai/conversations/${activeConvId}/messages`)
-      .then(setMessages)
-      .catch(() => setMessages([]));
+      .then((items) => {
+        if (!cancelled && !askingRef.current) {
+          setMessages(items);
+        }
+      })
+      .catch(() => {
+        if (!cancelled && !askingRef.current) {
+          setMessages([]);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [activeConvId]);
 
   useEffect(() => {
@@ -210,20 +230,23 @@ export function AIAssistantWorkspace({
   );
 
   async function startNewThread() {
+    if (askingRef.current) return;
     setError(null);
     try {
       const created = await apiRequest<AIConvSummary>("/ai/conversations", {
         method: "POST",
       });
+      skipNextFetchConvRef.current = created.id;
       setConversations((prev) => [created, ...prev]);
-      setActiveConvId(created.id);
       setMessages([]);
+      setActiveConvId(created.id);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not create conversation.");
     }
   }
 
   async function deleteThread(id: string) {
+    if (askingRef.current) return;
     try {
       await apiRequest<void>(`/ai/conversations/${id}`, { method: "DELETE" });
       const next = conversations.filter((c) => c.id !== id);
@@ -239,7 +262,8 @@ export function AIAssistantWorkspace({
 
   async function sendQuestion(customPrompt?: string) {
     const q = (customPrompt ?? prompt).trim();
-    if (!q || asking) return;
+    if (!q || asking || askingRef.current) return;
+    askingRef.current = true;
     setAsking(true);
     setError(null);
     if (!customPrompt) setPrompt("");
@@ -258,8 +282,9 @@ export function AIAssistantWorkspace({
           method: "POST",
         });
         cid = created.id;
+        skipNextFetchConvRef.current = cid;
         setActiveConvId(cid);
-        setConversations((prev) => [created, ...prev]);
+        setConversations((prev) => [{ ...created, title: q.slice(0, 70) }, ...prev]);
       }
 
       const res = await apiRequest<AskResp>(`/ai/conversations/${cid}/ask`, {
@@ -289,6 +314,7 @@ export function AIAssistantWorkspace({
     } catch (err) {
       setError(err instanceof Error ? err.message : "AI query failed.");
     } finally {
+      askingRef.current = false;
       setAsking(false);
     }
   }
@@ -563,7 +589,7 @@ export function AIAssistantWorkspace({
             </div>
           ) : null}
 
-          {messages.length === 0 ? (
+          {messages.length === 0 && !asking ? (
             <div className="mx-auto max-w-4xl space-y-5 py-4">
               <div className="rounded-xl border border-blue-100 bg-gradient-to-r from-blue-50/80 via-slate-50 to-white p-5">
                 <div className="flex items-start gap-3">
@@ -690,15 +716,7 @@ export function AIAssistantWorkspace({
                 </div>
               ))}
 
-              {asking ? (
-                <div className="flex items-center gap-2.5 rounded-xl border border-blue-100 bg-blue-50/50 px-4 py-3 text-xs text-slate-700">
-                  <Loader2 className="h-4 w-4 animate-spin text-blue-600" />
-                  <span>
-                    Running live ERP queries via{" "}
-                    <span className="font-mono font-semibold">{activeModelName}</span>...
-                  </span>
-                </div>
-              ) : null}
+              {asking ? <AIThinkingCard modelName={activeModelName} /> : null}
             </div>
           )}
 

@@ -230,6 +230,42 @@ export function MarkdownReply({ content }: { content: string }) {
   return <div className="space-y-1.5">{blocks}</div>;
 }
 
+export function AIThinkingCard({ modelName }: { modelName: string }) {
+  const [elapsed, setElapsed] = useState(0);
+
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      setElapsed((s) => s + 1);
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const stepLabel =
+    elapsed < 3
+      ? "Understanding question & verifying role scope..."
+      : elapsed < 9
+        ? "Executing live read-only PostgreSQL ERP queries..."
+        : "Synthesizing verified records & formatting response...";
+
+  return (
+    <div className="w-full max-w-[92%] rounded-xl border border-blue-200 bg-gradient-to-r from-blue-50/90 via-slate-50 to-white px-4 py-3 shadow-2xs">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 text-xs font-semibold text-blue-800">
+          <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-blue-600" />
+          <span>{stepLabel}</span>
+        </div>
+        <span className="shrink-0 rounded border border-blue-200 bg-white px-1.5 py-0.5 font-mono text-[10px] font-medium text-blue-700">
+          {modelName} • {elapsed}s
+        </span>
+      </div>
+      <div className="mt-2.5 space-y-1.5">
+        <div className="h-2 w-3/4 animate-pulse rounded bg-blue-200/60" />
+        <div className="h-2 w-1/2 animate-pulse rounded bg-slate-200/80" />
+      </div>
+    </div>
+  );
+}
+
 export function GlobalAIAssistantDrawer({
   open,
   onClose,
@@ -256,6 +292,8 @@ export function GlobalAIAssistantDrawer({
   const [savingCfg, setSavingCfg] = useState(false);
 
   const scrollEndRef = useRef<HTMLDivElement | null>(null);
+  const askingRef = useRef(false);
+  const skipNextFetchConvRef = useRef<string | null>(null);
 
   const starterPrompts = useMemo(() => {
     if (roleExperience === "admin") {
@@ -292,7 +330,7 @@ export function GlobalAIAssistantDrawer({
         if (cfg.model) setCfgModel(cfg.model);
         setCfgKey(cfg.has_custom_key ? "********" : "none");
       }
-      if (convs.length > 0 && !activeConvId) {
+      if (convs.length > 0 && !activeConvId && !askingRef.current) {
         setActiveConvId(convs[0].id);
       }
     } catch {
@@ -308,12 +346,28 @@ export function GlobalAIAssistantDrawer({
 
   useEffect(() => {
     if (!open || !activeConvId) {
-      if (!activeConvId) setMessages([]);
+      if (!activeConvId && !askingRef.current) setMessages([]);
       return;
     }
+    if (skipNextFetchConvRef.current === activeConvId) {
+      skipNextFetchConvRef.current = null;
+      return;
+    }
+    let cancelled = false;
     apiRequest<AIMsgItem[]>(`/ai/conversations/${activeConvId}/messages`)
-      .then(setMessages)
-      .catch(() => setMessages([]));
+      .then((items) => {
+        if (!cancelled && !askingRef.current) {
+          setMessages(items);
+        }
+      })
+      .catch(() => {
+        if (!cancelled && !askingRef.current) {
+          setMessages([]);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [open, activeConvId]);
 
   useEffect(() => {
@@ -321,20 +375,23 @@ export function GlobalAIAssistantDrawer({
   }, [messages, asking]);
 
   async function startNewThread() {
+    if (askingRef.current) return;
     setError(null);
     try {
       const created = await apiRequest<AIConvSummary>("/ai/conversations", {
         method: "POST",
       });
+      skipNextFetchConvRef.current = created.id;
       setConversations((prev) => [created, ...prev]);
-      setActiveConvId(created.id);
       setMessages([]);
+      setActiveConvId(created.id);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not start new AI thread.");
     }
   }
 
   async function deleteThread(id: string) {
+    if (askingRef.current) return;
     try {
       await apiRequest<void>(`/ai/conversations/${id}`, { method: "DELETE" });
       const next = conversations.filter((c) => c.id !== id);
@@ -350,7 +407,8 @@ export function GlobalAIAssistantDrawer({
 
   async function sendQuestion(customPrompt?: string) {
     const q = (customPrompt ?? prompt).trim();
-    if (!q || asking) return;
+    if (!q || asking || askingRef.current) return;
+    askingRef.current = true;
     setAsking(true);
     setError(null);
     if (!customPrompt) setPrompt("");
@@ -369,8 +427,9 @@ export function GlobalAIAssistantDrawer({
           method: "POST",
         });
         cid = created.id;
+        skipNextFetchConvRef.current = cid;
         setActiveConvId(cid);
-        setConversations((prev) => [created, ...prev]);
+        setConversations((prev) => [{ ...created, title: q.slice(0, 70) }, ...prev]);
       }
 
       const res = await apiRequest<AskResp>(`/ai/conversations/${cid}/ask`, {
@@ -400,6 +459,7 @@ export function GlobalAIAssistantDrawer({
     } catch (err) {
       setError(err instanceof Error ? err.message : "AI query failed.");
     } finally {
+      askingRef.current = false;
       setAsking(false);
     }
   }
@@ -604,7 +664,7 @@ export function GlobalAIAssistantDrawer({
             </div>
           ) : null}
 
-          {messages.length === 0 ? (
+          {messages.length === 0 && !asking ? (
             <div className="space-y-3 pt-2">
               <div className="rounded-lg border border-slate-200 bg-slate-50 p-3.5">
                 <p className="text-xs font-semibold text-slate-900">
@@ -689,12 +749,7 @@ export function GlobalAIAssistantDrawer({
             ))
           )}
 
-          {asking ? (
-            <div className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs text-slate-600">
-              <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-600" />
-              <span>Querying ERP database &amp; synthesizing answer...</span>
-            </div>
-          ) : null}
+          {asking ? <AIThinkingCard modelName={aiCfg?.model ?? "gemini-flash-lite"} /> : null}
 
           <div ref={scrollEndRef} />
         </div>
