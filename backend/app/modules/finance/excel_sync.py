@@ -21,7 +21,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import flag_modified
 
@@ -34,6 +34,8 @@ from app.modules.academics.models import (
     Section,
     Student,
 )
+from app.modules.audit.models import AuditLog
+from app.modules.auth.models import User
 from app.modules.finance.models import (
     FeeHead,
     FinancialLedgerEntry,
@@ -41,6 +43,7 @@ from app.modules.finance.models import (
     InvoiceLine,
     Payment,
 )
+from app.modules.notifications.models import Notification
 from app.modules.tenancy.models import SchoolSettings
 
 logger = logging.getLogger(__name__)
@@ -1240,6 +1243,181 @@ async def _resolve_default_head_and_session(
     return acad_sess, head
 
 
+def format_unmatched_critical_alert(
+    *,
+    unmatched_rows: list[dict[str, Any]],
+    matched_count: int,
+    source_label: str,
+    dry_run: bool,
+    sha256: str,
+) -> tuple[str, str]:
+    """Build critical alert title and detailed forensic body for unmatched Excel fee rows."""
+    count = len(unmatched_rows)
+    title = f"CRITICAL ALERT: {count} Unmatched Fee Record(s) in Excel Sync"
+    mode_lbl = "Dry-Run Preview / Drop Check" if dry_run else "Live Fee Sync"
+
+    unmatched_net = sum(
+        (Decimal(str(u.get("net_amount") or "0")) for u in unmatched_rows), Decimal("0.00")
+    )
+    unmatched_paid = sum(
+        (Decimal(str(u.get("paid_amount") or "0")) for u in unmatched_rows), Decimal("0.00")
+    )
+    unmatched_bal = sum(
+        (Decimal(str(u.get("balance") or "0")) for u in unmatched_rows), Decimal("0.00")
+    )
+
+    lines = [
+        f"CRITICAL DATA MISMATCH: {count} fee entry/entries from '{source_label}' ({mode_lbl}) "
+        "could not be matched to any existing ERP student record after checking Admission No, "
+        "Student Name, Father Name, Contact Number, Class/Section, and Village.",
+        "",
+        f"• Matched ERP Students: {matched_count}",
+        f"• Unmatched Fee Entries: {count}",
+        f"• Unmatched Totals — Net Fee: ₹{unmatched_net:,.2f} | "
+        f"Paid: ₹{unmatched_paid:,.2f} | Pending: ₹{unmatched_bal:,.2f}",
+        "",
+        "Unmatched Entries Requiring Immediate Verification:",
+    ]
+    for idx, u in enumerate(unmatched_rows[:15], start=1):
+        nm = u.get("student_name") or "Missing Name"
+        fa = u.get("father_name") or "—"
+        cls = u.get("class_name") or "—"
+        adm = u.get("admission_no") or "—"
+        sh = u.get("sheet") or "Sheet"
+        lines.append(
+            f"{idx}. [{sh}] {nm} (Father: {fa} | Class: {cls} | Adm#: {adm}) — "
+            f"Net ₹{u.get('net_amount', '0')}, Paid ₹{u.get('paid_amount', '0')}, "
+            f"Bal ₹{u.get('balance', '0')}"
+        )
+    if count > 15:
+        lines.append(f"...and {count - 15} additional unmatched row(s).")
+
+    lines.extend(
+        [
+            "",
+            "Required Action: Open Fees → Cloud Excel Auto-Sync to inspect unmatched rows, "
+            "or register/correct the missing student profile under Students before re-syncing.",
+            f"[Ref SHA: {sha256[:10]}]",
+        ]
+    )
+    return title[:180], "\n".join(lines)
+
+
+async def dispatch_unmatched_fee_critical_alert(
+    school_id: uuid.UUID,
+    *,
+    sha256: str,
+    source_label: str,
+    dry_run: bool,
+    unmatched_rows: list[dict[str, Any]],
+    matched_count: int,
+    actor_user_id: uuid.UUID | None = None,
+) -> int:
+    """Send critical alert to active School Admins & Super Admins + log critical audit."""
+    if not unmatched_rows:
+        return 0
+
+    title, body = format_unmatched_critical_alert(
+        unmatched_rows=unmatched_rows,
+        matched_count=matched_count,
+        source_label=source_label,
+        dry_run=dry_run,
+        sha256=sha256,
+    )
+    sha_marker = f"[Ref SHA: {sha256[:10]}]"
+    sf = get_session_factory()
+    async with sf() as alert_sess:
+        # Platform-admin RLS context so both school_admin AND hidden super_admin recipients resolve
+        await set_tenant_context(alert_sess, school_id=None, is_platform_admin=True)
+        recip_rows = (
+            (
+                await alert_sess.execute(
+                    select(User.id).where(
+                        User.is_active.is_(True),
+                        or_(
+                            (User.school_id == school_id) & (User.primary_role == "school_admin"),
+                            User.is_platform_admin.is_(True),
+                            User.primary_role == "super_admin",
+                        ),
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        recipient_ids = list(dict.fromkeys(recip_rows))
+        if not recipient_ids:
+            return 0
+
+        existing_unread = (
+            (
+                await alert_sess.execute(
+                    select(Notification).where(
+                        Notification.school_id == school_id,
+                        Notification.recipient_user_id.in_(recipient_ids),
+                        Notification.category == "critical_alert",
+                        Notification.is_read.is_(False),
+                        Notification.body.contains(sha_marker),
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        by_recip = {n.recipient_user_id: n for n in existing_unread}
+        now_dt = datetime.now(UTC)
+        new_inserts = 0
+        for uid in recipient_ids:
+            existing_n = by_recip.get(uid)
+            if existing_n is not None:
+                existing_n.title = title
+                existing_n.body = body
+                existing_n.created_at = now_dt
+            else:
+                alert_sess.add(
+                    Notification(
+                        school_id=school_id,
+                        recipient_user_id=uid,
+                        channel="in_app",
+                        category="critical_alert",
+                        title=title,
+                        body=body,
+                        is_read=False,
+                    )
+                )
+                new_inserts += 1
+
+        if new_inserts > 0 or not dry_run:
+            actor_obj: User | None = None
+            if actor_user_id is not None:
+                actor_obj = (
+                    await alert_sess.execute(select(User).where(User.id == actor_user_id))
+                ).scalar_one_or_none()
+            alert_sess.add(
+                AuditLog(
+                    school_id=school_id,
+                    actor_user_id=actor_obj.id if actor_obj else None,
+                    actor_email=actor_obj.email if actor_obj else "system@auto-sync",
+                    actor_role=actor_obj.primary_role if actor_obj else "system",
+                    action="finance.excel_sync.critical_unmatched_records",
+                    resource_type="fee_excel_sync",
+                    resource_id=sha256[:16],
+                    after_state={
+                        "severity": "CRITICAL",
+                        "source": source_label,
+                        "dry_run": dry_run,
+                        "unmatched_count": len(unmatched_rows),
+                        "matched_students": matched_count,
+                        "sample_unmatched": unmatched_rows[:5],
+                    },
+                    metadata_json={"notified_admins": len(recipient_ids)},
+                )
+            )
+
+        await alert_sess.commit()
+        return len(recipient_ids)
+
+
 async def sync_excel_bytes_for_school(
     session: AsyncSession,
     *,
@@ -1250,6 +1428,7 @@ async def sync_excel_bytes_for_school(
     source_label: str = "cloud_link",
     commit: bool = True,
     include_autofilled_rows: bool = False,
+    alert_on_unmatched: bool = True,
 ) -> dict[str, Any]:
     """Parse, sort, match students, and preview or apply fee updates for a school."""
     sha256 = hashlib.sha256(raw_bytes).hexdigest()
@@ -1746,6 +1925,21 @@ async def sync_excel_bytes_for_school(
                     ]
                 )
 
+    critical_alert_recipients = 0
+    if alert_on_unmatched and len(unmatched_rows) > 0:
+        try:
+            critical_alert_recipients = await dispatch_unmatched_fee_critical_alert(
+                school_id,
+                sha256=sha256,
+                source_label=source_label,
+                dry_run=dry_run,
+                unmatched_rows=unmatched_rows,
+                matched_count=len(matched_items),
+                actor_user_id=actor_user_id,
+            )
+        except Exception as exc:
+            logger.warning("Failed to dispatch unmatched fee critical alert: %s", exc)
+
     unique_rows_count = len(matched_items) + len(unmatched_rows)
     now_iso = datetime.now(UTC).isoformat()
     summary: dict[str, Any] = {
@@ -1765,6 +1959,8 @@ async def sync_excel_bytes_for_school(
         "unchanged_count": unchanged_count,
         "unmatched_count": len(unmatched_rows),
         "unmatched_rows": unmatched_rows[:25],
+        "critical_alert_triggered": bool(len(unmatched_rows) > 0 and critical_alert_recipients > 0),
+        "critical_alert_recipients": critical_alert_recipients,
         "preview_rows": preview_rows,
         "totals": {
             "net_amount": str(_q2(total_net_sum)),

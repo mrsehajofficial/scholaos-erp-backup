@@ -161,9 +161,26 @@ async def unread_count(
             )
         )
     ).scalar_one()
+    critical_count = (
+        await session.execute(
+            select(func.count())
+            .select_from(Notification)
+            .where(
+                Notification.school_id == school_id,
+                Notification.recipient_user_id == principal.user.id,
+                Notification.is_read.is_(False),
+                Notification.category == "critical_alert",
+            )
+        )
+    ).scalar_one()
     latest = (
         await session.execute(
-            select(Notification.id, Notification.title, Notification.created_at)
+            select(
+                Notification.id,
+                Notification.title,
+                Notification.created_at,
+                Notification.category,
+            )
             .where(
                 Notification.school_id == school_id,
                 Notification.recipient_user_id == principal.user.id,
@@ -175,9 +192,11 @@ async def unread_count(
     ).first()
     return {
         "unread": int(count),
+        "critical_unread": int(critical_count),
         "latest_id": str(latest[0]) if latest else None,
         "latest_title": latest[1] if latest else None,
         "latest_at": latest[2].isoformat() if latest else None,
+        "latest_category": latest[3] if latest else None,
     }
 
 

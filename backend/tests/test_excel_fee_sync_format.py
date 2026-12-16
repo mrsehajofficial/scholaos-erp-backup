@@ -6,6 +6,7 @@ from decimal import Decimal
 
 from app.modules.finance.excel_sync import (
     build_autofilled_fee_xlsx,
+    format_unmatched_critical_alert,
     parse_class_and_section,
     parse_fee_workbook,
     parse_payment_installments,
@@ -172,3 +173,29 @@ def test_sparse_missing_fields_and_autofilled_xlsx_roundtrip() -> None:
     assert by_adm["A26-50"]["net_amount"] == Decimal("25000.00")
     assert by_adm["A26-50"]["paid_amount"] == Decimal("25000.00")
     assert by_adm["A26-50"]["balance"] == Decimal("0.00")
+
+
+def test_format_unmatched_critical_alert_details() -> None:
+    title, body = format_unmatched_critical_alert(
+        unmatched_rows=[
+            {
+                "sheet": "FEE RECORD",
+                "admission_no": "",
+                "student_name": "Unknown Student",
+                "father_name": "Unknown Father",
+                "class_name": "5th (Neptune)",
+                "net_amount": "25000.00",
+                "paid_amount": "10000.00",
+                "balance": "15000.00",
+            }
+        ],
+        matched_count=730,
+        source_label="upload:FEE_RECORD.xlsx",
+        dry_run=True,
+        sha256="abcdef1234567890",
+    )
+    assert "CRITICAL ALERT: 1 Unmatched Fee Record(s)" in title
+    assert "Unknown Student" in body
+    assert "Unknown Father" in body
+    assert "5th (Neptune)" in body
+    assert "[Ref SHA: abcdef1234]" in body

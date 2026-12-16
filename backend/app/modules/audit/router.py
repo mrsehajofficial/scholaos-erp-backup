@@ -66,6 +66,8 @@ def _classify_audit_severity(action: str, resource_type: str) -> str:
             "concession",
             "publish",
             "rollback",
+            "critical",
+            "unmatched",
         )
     ):
         return "critical"
@@ -138,12 +140,16 @@ async def list_audit_logs(
 
     total = int((await session.execute(count_stmt)).scalar_one())
     rows = (
-        await session.execute(
-            stmt.order_by(AuditLog.created_at.desc())
-            .offset((page - 1) * page_size)
-            .limit(page_size)
+        (
+            await session.execute(
+                stmt.order_by(AuditLog.created_at.desc())
+                .offset((page - 1) * page_size)
+                .limit(page_size)
+            )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
 
     return AuditLogListResponse(
         items=[
@@ -367,9 +373,7 @@ async def get_superadmin_forensics_overview(
                 AuditLog.action.ilike("migration.%"),
                 AuditLog.action.ilike("platform.%"),
                 AuditLog.action.ilike("school.%"),
-                AuditLog.resource_type.in_(
-                    ["role", "migration_job", "school", "school_settings"]
-                ),
+                AuditLog.resource_type.in_(["role", "migration_job", "school", "school_settings"]),
             )
         )
 

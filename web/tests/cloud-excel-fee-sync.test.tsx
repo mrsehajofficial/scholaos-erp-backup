@@ -118,4 +118,72 @@ describe("CloudExcelFeeSyncCard drag-and-drop & student auto-fill", () => {
     });
     expect(onSynced).toHaveBeenCalledTimes(1);
   });
+
+  it("displays critical alert banner and refreshes header bell when unmatched rows exist", async () => {
+    const bellEvents: Event[] = [];
+    const listener = (ev: Event) => bellEvents.push(ev);
+    window.addEventListener("scholaos-notifications-changed", listener);
+
+    apiRequestMock.mockImplementation((path: string) => {
+      if (path === "/finance/excel-sync/config") {
+        return Promise.resolve({
+          enabled: false,
+          source_url: "",
+          poll_interval_minutes: 5,
+          last_sha256: null,
+          last_checked_at: null,
+          last_synced_at: null,
+          last_status: null,
+          last_error: null,
+          last_summary: null,
+        });
+      }
+      if (path === "/finance/excel-sync/upload") {
+        return Promise.resolve({
+          dry_run: true,
+          total_excel_rows: 2,
+          matched_students: 1,
+          auto_filled_records_count: 1,
+          auto_filled_breakdown: { "Admission No": 1 },
+          updated_count: 1,
+          created_count: 0,
+          unchanged_count: 0,
+          unmatched_count: 1,
+          critical_alert_triggered: true,
+          critical_alert_recipients: 2,
+          unmatched_rows: [
+            {
+              sheet: "FEE RECORD",
+              admission_no: "",
+              student_name: "Unknown Newcomer",
+              father_name: "Rajesh",
+              class_name: "7th (Neptune)",
+              net_amount: "24000.00",
+              paid_amount: "12000.00",
+              balance: "12000.00",
+            },
+          ],
+          preview_rows: [],
+        });
+      }
+      return Promise.resolve({});
+    });
+
+    render(<CloudExcelFeeSyncCard />);
+    const dropzone = await screen.findByTestId("fee-excel-dropzone");
+    const fakeFile = new File(["Sr NO.,Name,Opening Balance\n1,Unknown,24000"], "UNMATCHED.xlsx", {
+      type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    });
+
+    fireEvent.drop(dropzone, {
+      dataTransfer: { files: [fakeFile], dropEffect: "copy" },
+    });
+
+    expect(
+      await screen.findByText(/CRITICAL ALERT — Unmatched Fee Records Detected/i),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Unknown Newcomer")).toBeInTheDocument();
+    expect(bellEvents.length).toBeGreaterThanOrEqual(1);
+    window.removeEventListener("scholaos-notifications-changed", listener);
+  });
 });

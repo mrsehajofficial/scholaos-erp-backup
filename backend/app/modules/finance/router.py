@@ -1981,6 +1981,7 @@ async def export_autofilled_fee_excel(
         source_label=src_label,
         commit=False,
         include_autofilled_rows=True,
+        alert_on_unmatched=False,
     )
     xlsx_bytes = build_autofilled_fee_xlsx(
         res.get("autofilled_rows") or [],

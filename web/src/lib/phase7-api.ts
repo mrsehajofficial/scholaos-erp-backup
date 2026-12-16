@@ -37,9 +37,11 @@ export async function deleteNotification(id: string): Promise<void> {
 
 export interface UnreadSummary {
   unread: number;
+  critical_unread?: number;
   latest_id: string | null;
   latest_title: string | null;
   latest_at: string | null;
+  latest_category?: string | null;
 }
 
 export function getUnreadSummary() {

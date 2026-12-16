@@ -93,8 +93,10 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [criticalUnreadCount, setCriticalUnreadCount] = useState(0);
   const [pendingApprovals, setPendingApprovals] = useState(0);
   const [newToast, setNewToast] = useState<string | null>(null);
+  const [newToastCategory, setNewToastCategory] = useState<string | null>(null);
   const [aiOpen, setAiOpen] = useState(false);
 
   useEffect(() => {
@@ -152,10 +154,12 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
         ]);
         if (cancelled) return;
         setUnreadCount(s.unread);
+        setCriticalUnreadCount(s.critical_unread ?? 0);
         if (appr) setPendingApprovals(appr.pending_count);
         // Show a toast only when a NEW unread item arrives after first load.
         if (lastLatestId !== undefined && s.latest_id && s.latest_id !== lastLatestId) {
           setNewToast(s.latest_title ?? "New notification");
+          setNewToastCategory(s.latest_category ?? null);
         }
         lastLatestId = s.latest_id;
       } catch {
@@ -181,9 +185,13 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
 
   useEffect(() => {
     if (!newToast) return;
-    const t = window.setTimeout(() => setNewToast(null), 6000);
+    const ms = newToastCategory === "critical_alert" ? 14000 : 6000;
+    const t = window.setTimeout(() => {
+      setNewToast(null);
+      setNewToastCategory(null);
+    }, ms);
     return () => window.clearTimeout(t);
-  }, [newToast]);
+  }, [newToast, newToastCategory]);
 
   useEffect(() => {
     if (typeof document === "undefined") return;
@@ -553,10 +561,23 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
             <button
               type="button"
               onClick={() => navigateTo("notifications")}
-              className="relative rounded-lg border border-slate-200 bg-white p-2 text-slate-600 transition hover:bg-slate-50 hover:text-slate-900"
+              className={`relative rounded-lg border p-2 transition ${
+                criticalUnreadCount > 0
+                  ? "border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100"
+                  : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+              }`}
               aria-label="Notifications"
+              title={
+                criticalUnreadCount > 0
+                  ? `${criticalUnreadCount} Critical Alert(s) Unread`
+                  : "Notifications"
+              }
             >
-              <Bell className={`h-4 w-4 ${unreadCount > 0 ? "text-blue-600" : ""}`} />
+              {criticalUnreadCount > 0 ? (
+                <ShieldAlert className="h-4 w-4 text-rose-600" />
+              ) : (
+                <Bell className={`h-4 w-4 ${unreadCount > 0 ? "text-blue-600" : ""}`} />
+              )}
               {unreadCount > 0 ? (
                 <>
                   <span className="absolute -right-1 -top-1 h-4 min-w-4 animate-ping rounded-full bg-red-500 opacity-60" />
@@ -571,15 +592,38 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
                 type="button"
                 onClick={() => {
                   setNewToast(null);
+                  setNewToastCategory(null);
                   navigateTo("notifications");
                 }}
                 role="status"
-                className="fixed right-4 top-16 z-50 flex max-w-xs items-start gap-2.5 rounded-lg border border-slate-200 bg-white px-3.5 py-3 text-left shadow-lg"
+                className={`fixed right-4 top-16 z-50 flex max-w-sm items-start gap-2.5 rounded-lg border px-3.5 py-3 text-left shadow-xl ${
+                  newToastCategory === "critical_alert"
+                    ? "border-rose-300 border-l-4 border-l-rose-600 bg-rose-50 text-rose-950"
+                    : "border-slate-200 bg-white text-slate-900"
+                }`}
               >
-                <Bell className="mt-0.5 h-4 w-4 shrink-0 text-blue-600" />
+                {newToastCategory === "critical_alert" ? (
+                  <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+                ) : (
+                  <Bell className="mt-0.5 h-4 w-4 shrink-0 text-blue-600" />
+                )}
                 <span>
-                  <span className="block text-xs font-semibold text-slate-900">New notification</span>
-                  <span className="block text-xs text-slate-600 line-clamp-2">{newToast}</span>
+                  <span
+                    className={`block text-xs font-bold ${
+                      newToastCategory === "critical_alert" ? "text-rose-800" : "text-slate-900"
+                    }`}
+                  >
+                    {newToastCategory === "critical_alert"
+                      ? "CRITICAL SYSTEM ALERT"
+                      : "New notification"}
+                  </span>
+                  <span
+                    className={`block text-xs line-clamp-2 ${
+                      newToastCategory === "critical_alert" ? "text-rose-900" : "text-slate-600"
+                    }`}
+                  >
+                    {newToast}
+                  </span>
                 </span>
               </button>
             ) : null}

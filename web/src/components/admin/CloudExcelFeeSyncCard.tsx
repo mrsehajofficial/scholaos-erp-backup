@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Badge, Button, Card, Input, Select, StatCard } from "@/components/ui/primitives";
 import { apiRequest } from "@/lib/api-client";
+import { notifyNotificationsChanged } from "@/lib/phase7-api";
 
 interface DetectedSheetInfo {
   sheet: string;
@@ -59,6 +60,8 @@ interface SyncSummary {
   unchanged_count?: number;
   unmatched_count?: number;
   unmatched_rows?: UnmatchedRow[];
+  critical_alert_triggered?: boolean;
+  critical_alert_recipients?: number;
   preview_rows?: PreviewRow[];
   totals?: {
     net_amount: string;
@@ -197,6 +200,9 @@ export function CloudExcelFeeSyncCard({ onSynced }: { onSynced?: () => void }) {
         }),
       });
       setLatestRun(res);
+      if ((res.unmatched_count ?? 0) > 0) {
+        notifyNotificationsChanged();
+      }
       const afNote =
         (res.auto_filled_records_count ?? 0) > 0
           ? ` Auto-filled missing details on ${res.auto_filled_records_count} student(s) from ERP records.`
@@ -234,6 +240,9 @@ export function CloudExcelFeeSyncCard({ onSynced }: { onSynced?: () => void }) {
           }),
         });
         setLatestRun(res);
+        if ((res.unmatched_count ?? 0) > 0) {
+          notifyNotificationsChanged();
+        }
         const afCount = res.auto_filled_records_count ?? 0;
         const afMsg =
           afCount > 0
@@ -653,6 +662,15 @@ export function CloudExcelFeeSyncCard({ onSynced }: { onSynced?: () => void }) {
 
       {displaySummary ? (
         <>
+          {(displaySummary.unmatched_count ?? 0) > 0 ? (
+            <Alert title="CRITICAL ALERT — Unmatched Fee Records Detected">
+              <strong>{displaySummary.unmatched_count}</strong> fee entry/entries could not be
+              matched to any existing ERP student record even after multi-clue checking. A{" "}
+              <strong>CRITICAL ALERT</strong> notification has been dispatched to{" "}
+              <strong>Admin &amp; Super Admin</strong> inboxes for immediate verification.
+            </Alert>
+          ) : null}
+
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-7">
             <StatCard label="Excel Rows" value={displaySummary.total_excel_rows ?? 0} />
             <StatCard label="Matched Students" value={displaySummary.matched_students ?? 0} />

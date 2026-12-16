@@ -17,12 +17,14 @@ import {
 } from "@/lib/phase7-api";
 
 const CATEGORY_LABEL: Record<string, string> = {
+  critical_alert: "CRITICAL ALERT",
   announcement: "Announcement",
   message: "Message",
   attendance: "Attendance",
   fee: "Fees",
   exam: "Examination",
   syllabus: "Syllabus",
+  approval: "Approval",
 };
 
 function timeAgo(iso: string): string {
@@ -65,7 +67,7 @@ export function NotificationsView({ canBroadcast }: { canBroadcast: boolean }) {
   const [targetRole, setTargetRole] = useState("all");
   const [publishing, setPublishing] = useState(false);
   const [search, setSearch] = useState("");
-  const [readFilter, setReadFilter] = useState<"all" | "unread" | "read">("all");
+  const [readFilter, setReadFilter] = useState<"all" | "unread" | "critical" | "read">("all");
   const [tab, setTab] = useState<"inbox" | "sent">("inbox");
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -99,11 +101,13 @@ export function NotificationsView({ canBroadcast }: { canBroadcast: boolean }) {
   }, [load]);
 
   const unread = items.filter((n) => !n.is_read).length;
+  const criticalUnread = items.filter((n) => !n.is_read && n.category === "critical_alert").length;
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return items.filter((n) => {
       if (readFilter === "unread" && n.is_read) return false;
+      if (readFilter === "critical" && n.category !== "critical_alert") return false;
       if (readFilter === "read" && !n.is_read) return false;
       if (!q) return true;
       return n.title.toLowerCase().includes(q) || n.body.toLowerCase().includes(q);
@@ -171,6 +175,9 @@ export function NotificationsView({ canBroadcast }: { canBroadcast: boolean }) {
         subtitle={canBroadcast ? "Your inbox and school announcements" : "Your inbox"}
         actions={
           <div className="flex items-center gap-2">
+            {criticalUnread > 0 ? (
+              <Badge tone="red">{criticalUnread} CRITICAL</Badge>
+            ) : null}
             <Badge tone={unread > 0 ? "red" : "neutral"}>{unread} unread</Badge>
             {unread > 0 ? (
               <Button size="sm" variant="secondary" onClick={() => void handleMarkAll()}>
@@ -275,11 +282,14 @@ export function NotificationsView({ canBroadcast }: { canBroadcast: boolean }) {
               />
               <select
                 value={readFilter}
-                onChange={(e) => setReadFilter(e.target.value as "all" | "unread" | "read")}
+                onChange={(e) =>
+                  setReadFilter(e.target.value as "all" | "unread" | "critical" | "read")
+                }
                 className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs"
               >
                 <option value="all">All</option>
                 <option value="unread">Unread</option>
+                <option value="critical">Critical Alerts Only</option>
                 <option value="read">Read</option>
               </select>
             </div>
@@ -295,43 +305,64 @@ export function NotificationsView({ canBroadcast }: { canBroadcast: boolean }) {
             </p>
           ) : (
             <ul className="divide-y divide-slate-200">
-              {filtered.map((n) => (
-                <li key={n.id}>
-                  <button
-                    type="button"
-                    onClick={() => openItem(n)}
-                    className={`flex w-full items-start gap-3 px-2 py-3 text-left transition-colors hover:bg-slate-50 ${
-                      n.is_read ? "" : "bg-blue-50/40"
-                    }`}
-                  >
-                    <span
-                      className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${
-                        n.is_read ? "bg-transparent" : "bg-blue-600"
+              {filtered.map((n) => {
+                const isCritical = n.category === "critical_alert";
+                return (
+                  <li key={n.id}>
+                    <button
+                      type="button"
+                      onClick={() => openItem(n)}
+                      className={`flex w-full items-start gap-3 px-2 py-3 text-left transition-colors ${
+                        isCritical
+                          ? n.is_read
+                            ? "border-l-4 border-l-rose-400 bg-rose-50/35 hover:bg-rose-50/70"
+                            : "border-l-4 border-l-rose-600 bg-rose-50/85 hover:bg-rose-100/70"
+                          : n.is_read
+                            ? "hover:bg-slate-50"
+                            : "bg-blue-50/40 hover:bg-slate-50"
                       }`}
-                      aria-hidden
-                    />
-                    <span className="min-w-0 flex-1">
-                      <span className="flex flex-wrap items-center gap-2">
-                        <span
-                          className={`text-sm text-slate-900 ${n.is_read ? "font-medium" : "font-semibold"}`}
-                        >
-                          {n.title}
-                        </span>
-                        <Badge tone="neutral">{CATEGORY_LABEL[n.category] ?? n.category}</Badge>
-                      </span>
-                      <span className="mt-0.5 block line-clamp-2 text-xs text-slate-600">
-                        {n.body}
-                      </span>
-                    </span>
-                    <span
-                      className="shrink-0 text-[11px] text-slate-500"
-                      title={fullTime(n.created_at)}
                     >
-                      {timeAgo(n.created_at)}
-                    </span>
-                  </button>
-                </li>
-              ))}
+                      <span
+                        className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ${
+                          n.is_read
+                            ? "bg-transparent"
+                            : isCritical
+                              ? "animate-pulse bg-rose-600"
+                              : "bg-blue-600"
+                        }`}
+                        aria-hidden
+                      />
+                      <span className="min-w-0 flex-1">
+                        <span className="flex flex-wrap items-center gap-2">
+                          <span
+                            className={`text-sm ${
+                              isCritical ? "text-rose-950" : "text-slate-900"
+                            } ${n.is_read ? "font-medium" : "font-bold"}`}
+                          >
+                            {n.title}
+                          </span>
+                          <Badge tone={isCritical ? "red" : "neutral"}>
+                            {CATEGORY_LABEL[n.category] ?? n.category}
+                          </Badge>
+                        </span>
+                        <span
+                          className={`mt-0.5 block line-clamp-2 text-xs ${
+                            isCritical ? "text-rose-900/90" : "text-slate-600"
+                          }`}
+                        >
+                          {n.body}
+                        </span>
+                      </span>
+                      <span
+                        className="shrink-0 text-[11px] text-slate-500"
+                        title={fullTime(n.created_at)}
+                      >
+                        {timeAgo(n.created_at)}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
             </ul>
           )
         ) : sent.length === 0 ? (

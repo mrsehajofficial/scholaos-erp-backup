@@ -15,6 +15,7 @@ import {
 import { getRoleWorkspaceConfig } from "@/lib/roles";
 
 const CATEGORY_LABEL: Record<string, string> = {
+  critical_alert: "CRITICAL ALERT",
   announcement: "Announcement",
   message: "Message",
   attendance: "Attendance",
@@ -29,6 +30,15 @@ function resolveContextAction(
   navIds: Set<string>,
   isAdmin: boolean,
 ): { tab: string; label: string } | null {
+  if (item.category === "critical_alert") {
+    if (navIds.has("fees")) {
+      return { tab: "fees", label: "Open Fee Excel Sync & Review Unmatched" };
+    }
+    if (navIds.has("students")) {
+      return { tab: "students", label: "Open Student Records" };
+    }
+    return null;
+  }
   if (item.category === "approval") {
     if (isAdmin && navIds.has("approvals")) {
       return { tab: "approvals", label: "Open Approvals Queue" };
@@ -196,11 +206,23 @@ export function NotificationDetailPage({ notificationId }: { notificationId: str
       </div>
 
       {error ? <Alert title="Action failed">{error}</Alert> : null}
+      {item.category === "critical_alert" ? (
+        <Alert title="CRITICAL SYSTEM ALERT — Immediate Admin / Super Admin Review Required">
+          One or more financial/student entries could not be matched to any existing ERP student
+          record. Review the unmatched details below and verify Fees or Student Admissions.
+        </Alert>
+      ) : null}
 
-      <Card className="space-y-4 p-6">
+      <Card
+        className={`space-y-4 p-6 ${
+          item.category === "critical_alert" ? "border-rose-300 border-l-4 border-l-rose-600" : ""
+        }`}
+      >
         <div className="space-y-2 border-b border-slate-200 pb-4">
           <div className="flex flex-wrap items-center gap-2">
-            <Badge tone="blue">{CATEGORY_LABEL[item.category] ?? item.category}</Badge>
+            <Badge tone={item.category === "critical_alert" ? "red" : "blue"}>
+              {CATEGORY_LABEL[item.category] ?? item.category}
+            </Badge>
             <span className="text-xs text-slate-500">
               {new Date(item.created_at).toLocaleString("en-IN", {
                 weekday: "short",
@@ -227,6 +249,17 @@ export function NotificationDetailPage({ notificationId }: { notificationId: str
             >
               <ExternalLink className="mr-1.5 h-3.5 w-3.5" />
               {contextAction.label}
+            </Button>
+          ) : null}
+          {item.category === "critical_alert" &&
+          roleConfig.navItems.some((n) => n.id === "students") ? (
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => router.push(`/workspace/${roleSlug}?tab=students`)}
+            >
+              <ExternalLink className="mr-1.5 h-3.5 w-3.5" />
+              Open Student Directory
             </Button>
           ) : null}
           <Button size="sm" variant="secondary" disabled={busy} onClick={() => void toggleRead()}>
