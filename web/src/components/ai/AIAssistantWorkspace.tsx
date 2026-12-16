@@ -23,6 +23,7 @@ import {
   AIThinkingCard,
   type AskResp,
   MarkdownReply,
+  stripUpstreamArtifacts,
 } from "@/components/ai/GlobalAIAssistantDrawer";
 import { apiRequest } from "@/lib/api-client";
 
@@ -346,7 +347,7 @@ export function AIAssistantWorkspace({
 
   function copyMessage(id: string, text: string) {
     if (typeof navigator !== "undefined" && navigator.clipboard) {
-      void navigator.clipboard.writeText(text);
+      void navigator.clipboard.writeText(stripUpstreamArtifacts(text));
       setCopiedId(id);
       window.setTimeout(() => {
         setCopiedId((cur) => (cur === id ? null : cur));

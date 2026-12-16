@@ -87,7 +87,9 @@ def test_tool_call_and_elicitation_parsers() -> None:
     assert calls[1]["query"] == "Darba"
 
     reply_with_xml = (
-        "Total active students: **737**.\n"
+        "Total active students: **737**.\n\n"
+        "*(Tip: Signing in to a Google Account lets you save your chat history "
+        "and easily pick up conversations later.)*\n"
         '<ElicitationsGroup message="Explore more">'
         '<Elicitation label="Class Breakdown" query="Show class-wise student count"/>'
         "</ElicitationsGroup>\n"
@@ -95,6 +97,7 @@ def test_tool_call_and_elicitation_parsers() -> None:
     )
     cleaned, chips = _strip_and_extract_follow_ups(reply_with_xml)
     assert cleaned == "Total active students: **737**."
+    assert "Google Account" not in cleaned
     assert chips == [
         {"label": "Class Breakdown", "query": "Show class-wise student count"},
         {"label": "Pending Fees", "query": "Show pending fees by class"},

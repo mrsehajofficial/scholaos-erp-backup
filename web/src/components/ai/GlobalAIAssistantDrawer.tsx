@@ -81,10 +81,27 @@ function renderInlineFormatting(text: string): React.ReactNode[] {
   });
 }
 
+export function stripUpstreamArtifacts(raw: string): string {
+  return raw
+    .replace(
+      /<(?:ElicitationsGroup|FollowUpsGroup)\b[^>]*>[\s\S]*?<\/(?:ElicitationsGroup|FollowUpsGroup)>/g,
+      "",
+    )
+    .replace(/<(?:Elicitation|FollowUp)\b[^>]*\/?>/g, "")
+    .replace(
+      /[\*_]*\(\s*(?:(?:pro\s+)?tip|note)\s*:[^)]*?(?:google\s+account|save\s+your\s+chat\s+history|pick\s+up\s+conversations)[^)]*\)[\*_]*/gi,
+      "",
+    )
+    .replace(
+      /^[ \t>*_(\-]*(?:(?:pro\s+)?tip\s*:\s*)?[^\n]*?(?:sign(?:ing)?\s+in\s+(?:to|with)\s+(?:a|your)\s+google\s+account|google\s+account\s+lets\s+you\s+save\s+your\s+chat\s+history|gemini\s+apps\s+activity)[^\n]*$/gim,
+      "",
+    )
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 export function MarkdownReply({ content }: { content: string }) {
-  const cleanedContent = content
-    .replace(/<(?:ElicitationsGroup|FollowUpsGroup)\b[^>]*>[\s\S]*?<\/(?:ElicitationsGroup|FollowUpsGroup)>/g, "")
-    .replace(/<(?:Elicitation|FollowUp)\b[^>]*\/?>/g, "");
+  const cleanedContent = stripUpstreamArtifacts(content);
   const lines = cleanedContent.split("\n");
   const blocks: React.ReactNode[] = [];
   let i = 0;

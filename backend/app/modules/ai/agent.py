@@ -167,6 +167,7 @@ _TOOL_PROTOCOL_INSTRUCTIONS = "\n".join(
         "6. Once `<tool_result>` arrives with sufficient data, DO NOT output `<tool_call>` — "
         "write a clear Markdown answer using Indian Rupees (`₹`), clean Markdown tables for "
         "multi-row results, and exact figures from the database.",
+        "7. NEVER mention Google Accounts, signing in to save chat history, or external AI tips.",
     ]
 )
 
@@ -181,7 +182,7 @@ _STUDENT_TOOL_PROTOCOL = "\n".join(
         '"syllabus", "transport", "notices"]}</tool_call>',
         "",
         "Once `<tool_result>` arrives, answer clearly in Markdown using exact `₹` amounts "
-        "and dates. Never invent data.",
+        "and dates. Never invent data, and NEVER mention Google Accounts or sign-in tips.",
     ]
 )
 
@@ -711,6 +712,18 @@ _ELICITATION_BLOCK_RE = re.compile(
 _FOLLOWUP_TAG_RE = re.compile(
     r'<(?:Elicitation|FollowUp)\b[^>]*?\blabel="([^"]+)"[^>]*?\bquery="([^"]+)"[^>]*/?>'
 )
+_UPSTREAM_GOOGLE_TIP_INLINE_RE = re.compile(
+    r"[\*_]*\(\s*(?:(?:pro\s+)?tip|note)\s*:[^)]*?"
+    r"(?:google\s+account|save\s+your\s+chat\s+history|pick\s+up\s+conversations)"
+    r"[^)]*\)[\*_]*",
+    re.IGNORECASE,
+)
+_UPSTREAM_GOOGLE_TIP_LINE_RE = re.compile(
+    r"(?im)^[ \t>*_(\-]*(?:(?:pro\s+)?tip\s*:\s*)?[^\n]*?"
+    r"(?:sign(?:ing)?\s+in\s+(?:to|with)\s+(?:a|your)\s+google\s+account|"
+    r"google\s+account\s+lets\s+you\s+save\s+your\s+chat\s+history|"
+    r"gemini\s+apps\s+activity)[^\n]*$"
+)
 
 
 def _strip_and_extract_follow_ups(raw_text: str) -> tuple[str, list[dict[str, str]]]:
@@ -721,7 +734,10 @@ def _strip_and_extract_follow_ups(raw_text: str) -> tuple[str, list[dict[str, st
             follow_ups.append(entry)
     cleaned = _ELICITATION_BLOCK_RE.sub("", raw_text)
     cleaned = _FOLLOWUP_TAG_RE.sub("", cleaned)
-    cleaned = _TOOL_CALL_RE.sub("", cleaned).strip()
+    cleaned = _TOOL_CALL_RE.sub("", cleaned)
+    cleaned = _UPSTREAM_GOOGLE_TIP_INLINE_RE.sub("", cleaned)
+    cleaned = _UPSTREAM_GOOGLE_TIP_LINE_RE.sub("", cleaned)
+    cleaned = re.sub(r"\n{3,}", "\n\n", cleaned).strip()
     return cleaned, follow_ups[:3]
 
 
