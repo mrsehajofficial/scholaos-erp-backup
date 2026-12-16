@@ -35,19 +35,24 @@ from app.modules.users.router import router as users_router
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    from app.modules.academics.homework_whatsapp import homework_cutoff_poller_loop
     from app.modules.finance.excel_sync import excel_sync_poller_loop
 
     settings = get_settings()
     configure_logging(settings.log_level)
     stop_event = asyncio.Event()
     poller_task = asyncio.create_task(excel_sync_poller_loop(stop_event))
+    hw_poller_task = asyncio.create_task(homework_cutoff_poller_loop(stop_event))
     try:
         yield
     finally:
         stop_event.set()
         poller_task.cancel()
+        hw_poller_task.cancel()
         with suppress(asyncio.CancelledError):
             await poller_task
+        with suppress(asyncio.CancelledError):
+            await hw_poller_task
         await close_redis()
         await dispose_engine()
 
@@ -137,9 +142,7 @@ def create_app() -> FastAPI:
 
         ready = db_ok and redis_ok
         return JSONResponse(
-            status_code=(
-                status.HTTP_200_OK if ready else status.HTTP_503_SERVICE_UNAVAILABLE
-            ),
+            status_code=(status.HTTP_200_OK if ready else status.HTTP_503_SERVICE_UNAVAILABLE),
             content={
                 "status": "ready" if ready else "degraded",
                 "checks": {

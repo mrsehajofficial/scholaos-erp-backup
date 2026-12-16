@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import React, { useEffect, useState } from "react";
+import { DailyHomeworkSection } from "@/components/academics/DailyHomeworkSection";
 import { StudentBehaviourSection } from "@/components/academics/StudentBehaviourSection";
 import { SyllabusTrackingSection } from "@/components/academics/SyllabusTrackingSection";
 import { AIAssistantWorkspace } from "@/components/ai/AIAssistantWorkspace";
@@ -264,6 +265,10 @@ export function TeacherPortal({
     return <WeeklyScheduleView mode="teacher" ownerName={user?.full_name ?? "Teacher"} />;
   }
 
+  if (tab === "homework") {
+    return <DailyHomeworkSection roleMode="teacher" />;
+  }
+
   if (tab === "academics") {
     return (
       <div className="space-y-5">
@@ -271,9 +276,14 @@ export function TeacherPortal({
           title="Academics & Homework"
           subtitle="Assigned subjects, chapter milestone completion, and homework posted for your classes"
           actions={
-            <Button size="sm" onClick={() => onNavigate("syllabus")}>
-              Mark Syllabus Chapter Milestones
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button size="sm" onClick={() => onNavigate("homework")}>
+                Send Daily Homework (WhatsApp)
+              </Button>
+              <Button size="sm" variant="secondary" onClick={() => onNavigate("syllabus")}>
+                Mark Syllabus Chapter Milestones
+              </Button>
+            </div>
           }
         />
         <Card className="space-y-3">

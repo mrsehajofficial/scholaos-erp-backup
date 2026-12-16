@@ -24,6 +24,7 @@ const CATEGORY_LABEL: Record<string, string> = {
   fee: "Fees",
   exam: "Examination",
   syllabus: "Syllabus",
+  homework: "Homework",
   approval: "Approval",
 };
 

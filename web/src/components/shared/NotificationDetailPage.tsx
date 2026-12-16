@@ -22,6 +22,7 @@ const CATEGORY_LABEL: Record<string, string> = {
   fee: "Fees",
   exam: "Examination",
   syllabus: "Syllabus",
+  homework: "Homework",
   approval: "Approval",
 };
 
@@ -31,6 +32,10 @@ function resolveContextAction(
   isAdmin: boolean,
 ): { tab: string; label: string } | null {
   if (item.category === "critical_alert") {
+    const lower = `${item.title} ${item.body}`.toLowerCase();
+    if (lower.includes("homework") && navIds.has("homework")) {
+      return { tab: "homework", label: "Open Daily Homework Compliance" };
+    }
     if (navIds.has("fees")) {
       return { tab: "fees", label: "Open Fee Excel Sync & Review Unmatched" };
     }
@@ -38,6 +43,9 @@ function resolveContextAction(
       return { tab: "students", label: "Open Student Records" };
     }
     return null;
+  }
+  if (item.category === "homework" && navIds.has("homework")) {
+    return { tab: "homework", label: "Open Daily Homework Section" };
   }
   if (item.category === "approval") {
     if (isAdmin && navIds.has("approvals")) {

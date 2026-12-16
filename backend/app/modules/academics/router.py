@@ -4710,12 +4710,53 @@ async def list_homework(
         .join(SchoolClass, SchoolClass.id == Section.class_id)
         .where(Homework.school_id == school_id)
     )
-    if principal.user.primary_role in {"teacher", "class_teacher"}:
-        assigned = await get_teacher_assigned_section_ids(session, school_id, principal.user.id)
-        if not assigned:
+    role = principal.user.primary_role
+    if role in {"teacher", "class_teacher"}:
+        t_prof = await get_teacher_profile(session, school_id, principal.user.id)
+        if t_prof is None:
             return []
-        stmt = stmt.where(ClassSubject.section_id.in_(assigned))
-    rows = (await session.execute(stmt.order_by(Homework.due_date.desc()))).all()
+        stmt = stmt.where(ClassSubject.teacher_id == t_prof.id)
+    elif role == "student":
+        st_id = await get_student_self_id(session, school_id, principal.user.id)
+        if st_id is None:
+            return []
+        sec_ids = set(
+            (
+                await session.execute(
+                    select(Enrollment.section_id).where(
+                        Enrollment.school_id == school_id,
+                        Enrollment.student_id == st_id,
+                        Enrollment.status == "active",
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        if not sec_ids:
+            return []
+        stmt = stmt.where(ClassSubject.section_id.in_(sec_ids))
+    elif role == "parent":
+        c_ids = await get_parent_linked_student_ids(session, school_id, principal.user.id)
+        if not c_ids:
+            return []
+        sec_ids = set(
+            (
+                await session.execute(
+                    select(Enrollment.section_id).where(
+                        Enrollment.school_id == school_id,
+                        Enrollment.student_id.in_(c_ids),
+                        Enrollment.status == "active",
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        if not sec_ids:
+            return []
+        stmt = stmt.where(ClassSubject.section_id.in_(sec_ids))
+    rows = (await session.execute(stmt.order_by(Homework.created_at.desc()).limit(100))).all()
     return [
         HomeworkItem(
             id=hw.id,
@@ -4736,36 +4777,317 @@ async def create_homework(
     auth: tuple[AuthPrincipal, EffectiveAccess] = Depends(require_permission("homework.manage")),
     session: AsyncSession = Depends(get_db),
 ) -> HomeworkItem:
+    from app.modules.academics.homework_whatsapp import post_homework_and_dispatch_whatsapp
+
     principal, _ = auth
     school_id = _require_school(principal)
-    hw = Homework(
-        school_id=school_id,
-        class_subject_id=payload.class_subject_id,
-        title=payload.title.strip(),
+    res = await post_homework_and_dispatch_whatsapp(
+        session,
+        principal,
+        school_id,
+        class_subject_ids=[payload.class_subject_id],
+        title=payload.title,
         instructions=payload.instructions,
         due_date=payload.due_date,
-        created_by_user_id=principal.user.id,
+        send_whatsapp=True,
     )
-    session.add(hw)
-    await session.flush()
-    info = (
-        await session.execute(
-            select(Subject.name, SchoolClass.name, Section.name)
-            .join(ClassSubject, ClassSubject.subject_id == Subject.id)
-            .join(Section, Section.id == ClassSubject.section_id)
-            .join(SchoolClass, SchoolClass.id == Section.class_id)
-            .where(ClassSubject.id == hw.class_subject_id)
-        )
-    ).one()
+    it = res["items"][0]
     return HomeworkItem(
-        id=hw.id,
-        class_subject_id=hw.class_subject_id,
-        subject_name=info[0],
-        section_label=f"{info[1]} - {info[2]}",
-        title=hw.title,
-        instructions=hw.instructions,
-        due_date=hw.due_date,
+        id=uuid.UUID(it["id"]),
+        class_subject_id=uuid.UUID(it["class_subject_id"]),
+        subject_name=it["subject_name"],
+        section_label=it["section_label"],
+        title=it["title"],
+        instructions=it["instructions"],
+        due_date=date.fromisoformat(it["due_date"]),
     )
+
+
+class HomeworkDispatchRequest(BaseModel):
+    class_subject_ids: list[uuid.UUID] = Field(min_length=1, max_length=30)
+    title: str = Field(min_length=2, max_length=200)
+    instructions: str = Field(default="", max_length=4000)
+    due_date: date
+    send_whatsapp: bool = True
+
+
+class HomeworkWhatsAppSettingsUpdate(BaseModel):
+    enabled: bool = False
+    provider: Literal["meta_cloud", "custom_webhook"] = "meta_cloud"
+    meta_phone_number_id: str = Field(default="", max_length=120)
+    meta_access_token: str | None = Field(default=None, max_length=1000)
+    meta_api_version: str = Field(default="v21.0", max_length=24)
+    webhook_url: str = Field(default="", max_length=1000)
+    webhook_api_key: str | None = Field(default=None, max_length=1000)
+    daily_cutoff_time: str = Field(default="14:30", max_length=10)
+    auto_deadline_check_enabled: bool = True
+    skip_sundays: bool = True
+    admin_whatsapp_phone: str = Field(default="", max_length=64)
+    default_country_code: str = Field(default="91", max_length=6)
+
+
+class HomeworkMissingCheckRequest(BaseModel):
+    force: bool = False
+    class_subject_id: uuid.UUID | None = None
+    target_date: date | None = None
+
+
+class HomeworkWhatsAppTestRequest(BaseModel):
+    to_phone: str | None = Field(default=None, max_length=64)
+    message: str | None = Field(default=None, max_length=1000)
+
+
+class TeacherPhoneUpdateRequest(BaseModel):
+    phone: str = Field(default="", max_length=32)
+
+
+def _require_admin_role(principal: AuthPrincipal) -> None:
+    if not (
+        principal.user.is_platform_admin
+        or principal.user.primary_role in {"super_admin", "school_admin", "principal"}
+    ):
+        raise AppError(
+            status_code=status.HTTP_403_FORBIDDEN,
+            title="Admin Permission Required",
+            detail=(
+                "Only School Admin or Super Admin can manage homework cutoff & WhatsApp settings."
+            ),
+        )
+
+
+@router.get("/homework/daily-tracker")
+async def get_homework_daily_tracker(
+    target_date: date | None = Query(default=None),
+    auth: tuple[AuthPrincipal, EffectiveAccess] = Depends(require_permission("homework.view")),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    from app.modules.academics.homework_whatsapp import get_daily_homework_dashboard
+
+    principal, _ = auth
+    school_id = _require_school(principal)
+    return await get_daily_homework_dashboard(session, principal, school_id, target_date)
+
+
+@router.post("/homework/dispatch", status_code=status.HTTP_201_CREATED)
+async def dispatch_daily_homework(
+    payload: HomeworkDispatchRequest,
+    auth: tuple[AuthPrincipal, EffectiveAccess] = Depends(require_permission("homework.manage")),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    from app.modules.academics.homework_whatsapp import post_homework_and_dispatch_whatsapp
+
+    principal, _ = auth
+    school_id = _require_school(principal)
+    return await post_homework_and_dispatch_whatsapp(
+        session,
+        principal,
+        school_id,
+        class_subject_ids=payload.class_subject_ids,
+        title=payload.title,
+        instructions=payload.instructions,
+        due_date=payload.due_date,
+        send_whatsapp=payload.send_whatsapp,
+    )
+
+
+@router.delete("/homework/{homework_id}")
+async def delete_homework_entry(
+    homework_id: uuid.UUID,
+    auth: tuple[AuthPrincipal, EffectiveAccess] = Depends(require_permission("homework.manage")),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    principal, _ = auth
+    school_id = _require_school(principal)
+    hw = (
+        await session.execute(
+            select(Homework).where(Homework.school_id == school_id, Homework.id == homework_id)
+        )
+    ).scalar_one_or_none()
+    if hw is None:
+        raise AppError(status_code=404, title="Not Found", detail="Homework entry not found.")
+    is_admin = bool(
+        principal.user.is_platform_admin
+        or principal.user.primary_role in {"super_admin", "school_admin", "principal"}
+    )
+    if not is_admin and hw.created_by_user_id != principal.user.id:
+        raise AppError(
+            status_code=403,
+            title="Forbidden",
+            detail="You may only delete homework entries you posted.",
+        )
+    await session.delete(hw)
+    await session.commit()
+    return {"deleted": True, "id": str(homework_id)}
+
+
+@router.get("/homework/whatsapp-settings")
+async def get_homework_whatsapp_settings(
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    from app.modules.academics.homework_whatsapp import (
+        public_hw_whatsapp_config,
+        read_hw_whatsapp_config,
+    )
+    from app.modules.tenancy.models import SchoolSettings
+
+    _require_admin_role(principal)
+    school_id = _require_school(principal)
+    s_row = (
+        await session.execute(select(SchoolSettings).where(SchoolSettings.school_id == school_id))
+    ).scalar_one_or_none()
+    return public_hw_whatsapp_config(read_hw_whatsapp_config(s_row))
+
+
+@router.put("/homework/whatsapp-settings")
+async def update_homework_whatsapp_settings(
+    payload: HomeworkWhatsAppSettingsUpdate,
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    from sqlalchemy.orm.attributes import flag_modified
+
+    from app.modules.academics.homework_whatsapp import (
+        _ensure_school_settings,
+        assert_safe_https_endpoint,
+        public_hw_whatsapp_config,
+        read_hw_whatsapp_config,
+        validate_cutoff_hhmm,
+    )
+
+    _require_admin_role(principal)
+    school_id = _require_school(principal)
+    clean_cutoff = validate_cutoff_hhmm(payload.daily_cutoff_time)
+    if payload.webhook_url.strip():
+        assert_safe_https_endpoint(payload.webhook_url.strip())
+
+    s_row = await _ensure_school_settings(session, school_id)
+    cfg = read_hw_whatsapp_config(s_row)
+    cfg["enabled"] = payload.enabled
+    cfg["provider"] = payload.provider
+    cfg["meta_phone_number_id"] = payload.meta_phone_number_id.strip()
+    if payload.meta_access_token is not None and payload.meta_access_token.strip() != "":
+        cfg["meta_access_token"] = payload.meta_access_token.strip()
+    cfg["meta_api_version"] = payload.meta_api_version.strip() or "v21.0"
+    cfg["webhook_url"] = payload.webhook_url.strip()
+    if payload.webhook_api_key is not None and payload.webhook_api_key.strip() != "":
+        cfg["webhook_api_key"] = payload.webhook_api_key.strip()
+    cfg["daily_cutoff_time"] = clean_cutoff
+    cfg["auto_deadline_check_enabled"] = payload.auto_deadline_check_enabled
+    cfg["skip_sundays"] = payload.skip_sundays
+    cfg["admin_whatsapp_phone"] = payload.admin_whatsapp_phone.strip()
+    cfg["default_country_code"] = (
+        "".join(ch for ch in payload.default_country_code if ch.isdigit()) or "91"
+    )
+    cfg["configured_by_admin"] = True
+
+    nd = dict(s_row.notification_defaults or {})
+    nd["homework_whatsapp"] = cfg
+    s_row.notification_defaults = nd
+    flag_modified(s_row, "notification_defaults")
+    await session.commit()
+    return public_hw_whatsapp_config(cfg)
+
+
+@router.post("/homework/whatsapp-test")
+async def send_test_homework_whatsapp(
+    payload: HomeworkWhatsAppTestRequest,
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    from sqlalchemy.orm.attributes import flag_modified
+
+    from app.modules.academics.homework_whatsapp import (
+        _append_dispatch_log,
+        _ensure_school_settings,
+        normalize_whatsapp_phone,
+        read_hw_whatsapp_config,
+        send_whatsapp_batch,
+    )
+    from app.modules.tenancy.models import School
+
+    _require_admin_role(principal)
+    school_id = _require_school(principal)
+    s_row = await _ensure_school_settings(session, school_id)
+    cfg = read_hw_whatsapp_config(s_row)
+    school = (
+        await session.execute(select(School).where(School.id == school_id))
+    ).scalar_one_or_none()
+
+    raw_target = (payload.to_phone or cfg.get("admin_whatsapp_phone") or "").strip()
+    norm_ph = normalize_whatsapp_phone(raw_target, cfg["default_country_code"])
+    if not norm_ph:
+        raise AppError(
+            status_code=422,
+            title="Valid Phone Number Required",
+            detail="Enter a valid 10-digit or international WhatsApp phone number to test.",
+        )
+
+    msg = (
+        payload.message
+        or f"✅ *{school.name if school else 'Cosmonaut International School'}*\n"
+        "ScholaOS ERP Homework & Missing-Homework WhatsApp integration test successful."
+    )
+    res = await send_whatsapp_batch(cfg, [norm_ph], msg)
+    _append_dispatch_log(
+        cfg,
+        kind="test_message",
+        section_label="Admin Verification",
+        subject_name="WhatsApp API Test",
+        teacher_name=principal.user.full_name,
+        batch_res=res,
+        preview_text=msg,
+    )
+    nd = dict(s_row.notification_defaults or {})
+    nd["homework_whatsapp"] = cfg
+    s_row.notification_defaults = nd
+    flag_modified(s_row, "notification_defaults")
+    await session.commit()
+    return res
+
+
+@router.post("/homework/check-missing")
+async def trigger_missing_homework_check(
+    payload: HomeworkMissingCheckRequest,
+    principal: AuthPrincipal = Depends(get_current_principal),
+) -> dict[str, Any]:
+    from app.modules.academics.homework_whatsapp import check_missing_homework_and_alert
+
+    _require_admin_role(principal)
+    school_id = _require_school(principal)
+    return await check_missing_homework_and_alert(
+        school_id,
+        force=payload.force,
+        only_class_subject_id=payload.class_subject_id,
+        target_date=payload.target_date,
+        actor_user_id=principal.user.id,
+        source_label="manual_admin_check",
+    )
+
+
+@router.patch("/homework/teacher-phone/{staff_id}")
+async def update_teacher_whatsapp_phone(
+    staff_id: uuid.UUID,
+    payload: TeacherPhoneUpdateRequest,
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    _require_admin_role(principal)
+    school_id = _require_school(principal)
+    staff_row = (
+        await session.execute(
+            select(Staff).where(Staff.school_id == school_id, Staff.id == staff_id)
+        )
+    ).scalar_one_or_none()
+    if staff_row is None:
+        raise AppError(status_code=404, title="Not Found", detail="Staff profile not found.")
+    staff_row.phone = payload.phone.strip() or None
+    await session.commit()
+    return {
+        "staff_id": str(staff_row.id),
+        "full_name": staff_row.full_name,
+        "phone": staff_row.phone or "",
+    }
 
 
 @router.get("/materials", response_model=list[LearningMaterialItem])
@@ -5707,9 +6029,7 @@ async def get_my_profile(
             if matched_subjs:
                 subjects_taught_set.update(matched_subjs)
             else:
-                subjects_taught_set.update(
-                    p.strip() for p in spec_raw.split(",") if p.strip()
-                )
+                subjects_taught_set.update(p.strip() for p in spec_raw.split(",") if p.strip())
             if incharge_of:
                 classes_taught_set.update(incharge_of)
         classes_taught = sorted(classes_taught_set)

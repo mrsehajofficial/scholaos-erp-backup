@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import React, { useEffect, useState } from "react";
+import { DailyHomeworkSection } from "@/components/academics/DailyHomeworkSection";
 import { StudentBehaviourSection } from "@/components/academics/StudentBehaviourSection";
 import { SyllabusTrackingSection } from "@/components/academics/SyllabusTrackingSection";
 import { AIAssistantWorkspace } from "@/components/ai/AIAssistantWorkspace";
@@ -145,6 +146,10 @@ export function StudentPortal({
         </Card>
       </div>
     );
+  }
+
+  if (tab === "homework") {
+    return <DailyHomeworkSection roleMode="student" />;
   }
 
   if (tab === "academics") {

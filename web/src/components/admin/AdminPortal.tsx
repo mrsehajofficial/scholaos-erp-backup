@@ -2,6 +2,7 @@
 
 import React from "react";
 import { AcademicStructurePanel } from "@/components/academics/academic-structure-panel";
+import { DailyHomeworkSection } from "@/components/academics/DailyHomeworkSection";
 import { StudentBehaviourSection } from "@/components/academics/StudentBehaviourSection";
 import { SyllabusTrackingSection } from "@/components/academics/SyllabusTrackingSection";
 import { StudentDirectory } from "@/components/academics/student-directory";
@@ -106,6 +107,8 @@ export function AdminPortal({
           <AcademicStructurePanel />
         </div>
       );
+    case "homework":
+      return <DailyHomeworkSection roleMode="admin" />;
     case "syllabus":
       return <SyllabusTrackingSection roleMode="admin" canApproveMarks={canManageAdmins} />;
     case "attendance":
