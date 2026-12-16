@@ -9,6 +9,7 @@ import pytest
 from app.core.exceptions import AppError
 from app.modules.academics.homework_whatsapp import (
     format_admin_missing_homework_whatsapp_message,
+    format_combined_section_homework_whatsapp_message,
     format_hhmm_12h,
     format_student_homework_whatsapp_message,
     format_teacher_missing_homework_whatsapp_message,
@@ -73,3 +74,34 @@ def test_student_admin_and_teacher_whatsapp_messages() -> None:
     assert "Dear Gurpreet Kaur" in tch_msg
     assert "you didn't send today's homework of *Math* (1st - Uranus)" in tch_msg
     assert "through the ERP" in tch_msg
+
+    combined_msg = format_combined_section_homework_whatsapp_message(
+        school_name="Cosmonaut International School",
+        homework_date=date(2026, 12, 16),
+        class_section_label="1st - Uranus",
+        teacher_names=["Gurpreet Kaur", "Gurpreet Kaur", "Gurpreet Kaur"],
+        subject_entries=[
+            {
+                "subject_name": "English",
+                "title": "Poem 3 Reading",
+                "instructions": "Read page 18 aloud.",
+                "due_date": date(2026, 12, 17),
+            },
+            {
+                "subject_name": "LDP",
+                "title": "Greeting Practice",
+                "instructions": "Practice 5 sentences.",
+                "due_date": date(2026, 12, 17),
+            },
+            {
+                "subject_name": "Math",
+                "title": "Addition 2-Digit",
+                "instructions": "Solve Ex 4.2 Q1-Q10.",
+                "due_date": date(2026, 12, 17),
+            },
+        ],
+    )
+    assert "*Subjects Included:* 3" in combined_msg
+    assert "*1. English* — Poem 3 Reading" in combined_msg
+    assert "*2. LDP* — Greeting Practice" in combined_msg
+    assert "*3. Math* — Addition 2-Digit" in combined_msg

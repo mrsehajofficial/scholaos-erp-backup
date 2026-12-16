@@ -9,12 +9,12 @@ vi.mock("@/lib/api-client", () => ({
   apiRequest: (...args: unknown[]) => apiRequestMock(...args),
 }));
 
-describe("DailyHomeworkSection teacher & admin WhatsApp flows", () => {
+describe("DailyHomeworkSection single-subject drafts -> combined WhatsApp send", () => {
   beforeEach(() => {
     apiRequestMock.mockReset();
   });
 
-  it("allows teacher to send daily homework to students on ERP + WhatsApp", async () => {
+  it("selects one subject at a time, steps through drafts, and combines all filled subjects into one WhatsApp send", async () => {
     let dispatchedBody: Record<string, unknown> | null = null;
 
     apiRequestMock.mockImplementation((path: string, init?: RequestInit) => {
@@ -77,6 +77,28 @@ describe("DailyHomeworkSection teacher & admin WhatsApp flows", () => {
               alerted_today: false,
               today_entries: [],
             },
+            {
+              class_subject_id: "cs-math-1",
+              class_id: "c1",
+              class_name: "1st",
+              section_id: "s1",
+              section_name: "Uranus",
+              section_label: "1st - Uranus",
+              subject_id: "sub2",
+              subject_name: "Math",
+              subject_code: "MTH",
+              teacher_id: "t1",
+              teacher_staff_id: "stf1",
+              teacher_name: "Gurpreet Kaur",
+              teacher_phone: "",
+              has_teacher_whatsapp: false,
+              student_count: 29,
+              student_whatsapp_count: 29,
+              sent_today: false,
+              is_overdue: false,
+              alerted_today: false,
+              today_entries: [],
+            },
           ],
           recent_homework: [],
           dispatch_logs: [],
@@ -85,9 +107,11 @@ describe("DailyHomeworkSection teacher & admin WhatsApp flows", () => {
       if (path === "/academics/homework/dispatch" && init?.body) {
         dispatchedBody = JSON.parse(String(init.body)) as Record<string, unknown>;
         return Promise.resolve({
-          posted_count: 1,
+          posted_count: 2,
+          combined_sections_count: 1,
           whatsapp_summary: {
             is_configured: true,
+            combined_messages_count: 1,
             total_recipients: 29,
             sent_count: 29,
             queued_count: 0,
@@ -99,32 +123,62 @@ describe("DailyHomeworkSection teacher & admin WhatsApp flows", () => {
     });
 
     render(<DailyHomeworkSection roleMode="teacher" />);
-    expect(await screen.findByText(/1st - Uranus • English/i)).toBeInTheDocument();
+    const radios = await screen.findAllByRole("radio");
+    expect(radios).toHaveLength(2);
+    // Only first subject selected at once
+    expect(radios[0]).toHaveAttribute("aria-checked", "true");
+    expect(radios[1]).toHaveAttribute("aria-checked", "false");
 
-    fireEvent.change(screen.getByPlaceholderText(/Chapter 4 — Exercise/i), {
-      target: { value: "Poem 3 Reading & Word Meanings" },
+    // Fill English
+    fireEvent.change(screen.getByPlaceholderText(/English Chapter 4/i), {
+      target: { value: "Poem 3 Reading" },
     });
-    fireEvent.change(
-      screen.getByPlaceholderText(/Write complete homework details that students/i),
-      {
-        target: { value: "Read page 18 aloud and write 10 word meanings." },
-      },
-    );
+    fireEvent.change(screen.getByPlaceholderText(/Write today's English homework/i), {
+      target: { value: "Read page 18 aloud." },
+    });
+
+    // Step to Math via guided button (selects ONLY Math now)
+    fireEvent.click(screen.getByRole("button", { name: /Save & Fill Math/i }));
+    expect(radios[0]).toHaveAttribute("aria-checked", "false");
+    expect(radios[1]).toHaveAttribute("aria-checked", "true");
+
+    // Fill Math
+    fireEvent.change(screen.getByPlaceholderText(/Math Chapter 4/i), {
+      target: { value: "Addition Ex 4.2" },
+    });
+    fireEvent.change(screen.getByPlaceholderText(/Write today's Math homework/i), {
+      target: { value: "Solve Q1 to Q10." },
+    });
+
+    // Live combined preview shows both subjects combined together
+    expect(screen.getByText(/\*Subjects Included:\* 2/i)).toBeInTheDocument();
 
     fireEvent.click(
-      screen.getByRole("button", { name: /Send Homework to 1 Subject\(s\) \(ERP \+ WhatsApp\)/i }),
+      screen.getByRole("button", {
+        name: /Combine & Send 2 Filled Subject\(s\) \(ERP \+ WhatsApp\)/i,
+      }),
     );
 
     await waitFor(() => {
       expect(dispatchedBody).not.toBeNull();
     });
     expect(dispatchedBody).toMatchObject({
-      class_subject_ids: ["cs-eng-1"],
-      title: "Poem 3 Reading & Word Meanings",
       send_whatsapp: true,
+      entries: [
+        {
+          class_subject_id: "cs-eng-1",
+          title: "Poem 3 Reading",
+          instructions: "Read page 18 aloud.",
+        },
+        {
+          class_subject_id: "cs-math-1",
+          title: "Addition Ex 4.2",
+          instructions: "Solve Q1 to Q10.",
+        },
+      ],
     });
     expect(
-      await screen.findByText(/Sent via WhatsApp API to 29 student\/parent number\(s\)/i),
+      await screen.findByText(/Combined into 1 unified WhatsApp message\(s\)/i),
     ).toBeInTheDocument();
   });
 });

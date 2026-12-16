@@ -4803,11 +4803,19 @@ async def create_homework(
     )
 
 
-class HomeworkDispatchRequest(BaseModel):
-    class_subject_ids: list[uuid.UUID] = Field(min_length=1, max_length=30)
+class HomeworkSubjectEntryInput(BaseModel):
+    class_subject_id: uuid.UUID
     title: str = Field(min_length=2, max_length=200)
     instructions: str = Field(default="", max_length=4000)
     due_date: date
+
+
+class HomeworkDispatchRequest(BaseModel):
+    entries: list[HomeworkSubjectEntryInput] | None = Field(default=None, max_length=30)
+    class_subject_ids: list[uuid.UUID] | None = Field(default=None, max_length=30)
+    title: str = Field(default="", max_length=200)
+    instructions: str = Field(default="", max_length=4000)
+    due_date: date | None = None
     send_whatsapp: bool = True
 
 
@@ -4878,10 +4886,24 @@ async def dispatch_daily_homework(
 
     principal, _ = auth
     school_id = _require_school(principal)
+    entry_dicts = (
+        [
+            {
+                "class_subject_id": e.class_subject_id,
+                "title": e.title,
+                "instructions": e.instructions,
+                "due_date": e.due_date,
+            }
+            for e in payload.entries
+        ]
+        if payload.entries
+        else None
+    )
     return await post_homework_and_dispatch_whatsapp(
         session,
         principal,
         school_id,
+        entries=entry_dicts,
         class_subject_ids=payload.class_subject_ids,
         title=payload.title,
         instructions=payload.instructions,

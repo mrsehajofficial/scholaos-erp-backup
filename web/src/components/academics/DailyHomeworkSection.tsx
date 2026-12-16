@@ -117,14 +117,24 @@ export interface DailyHomeworkTrackerResponse {
   dispatch_logs: HomeworkDispatchLogItem[];
 }
 
+interface SubjectHomeworkDraft {
+  title: string;
+  instructions: string;
+  dueDate: string;
+}
+
 function nextSchoolDayIso(): string {
   const d = new Date();
   d.setDate(d.getDate() + (d.getDay() === 6 ? 2 : 1));
   return d.toISOString().slice(0, 10);
 }
 
+function isDraftComplete(d: SubjectHomeworkDraft | undefined): boolean {
+  return Boolean(d && d.title.trim().length >= 2 && d.instructions.trim().length >= 1);
+}
+
 const LOG_KIND_LABEL: Record<string, string> = {
-  student_homework: "Students WhatsApp Homework",
+  student_homework: "Students Combined WhatsApp HW",
   admin_missing_alert: "Admin Missing-HW Alert",
   teacher_missing_reminder: "Teacher Missing-HW Reminder",
   test_message: "WhatsApp API Test",
@@ -146,12 +156,11 @@ export function DailyHomeworkSection({
     roleMode === "admin" ? "compliance" : roleMode === "teacher" ? "send" : "history",
   );
 
-  // Homework composer state
-  const [selectedCsIds, setSelectedCsIds] = useState<string[]>([]);
-  const [title, setTitle] = useState("");
-  const [instructions, setInstructions] = useState("");
-  const [dueDate, setDueDate] = useState(nextSchoolDayIso());
+  // Single-subject-at-a-time selection + per-subject drafts combined on send
+  const [activeCsId, setActiveCsId] = useState<string>("");
+  const [draftsByCs, setDraftsByCs] = useState<Record<string, SubjectHomeworkDraft>>({});
   const [sendWhatsapp, setSendWhatsapp] = useState(true);
+  const defaultDue = useMemo(() => nextSchoolDayIso(), []);
 
   // Filters
   const [search, setSearch] = useState("");
@@ -201,14 +210,14 @@ export function DailyHomeworkSection({
       setCfgAdminPhone(wc.admin_whatsapp_phone || "");
       setCfgCountryCode(wc.default_country_code || "91");
 
-      // Auto-select first pending subject for teacher convenience if nothing selected
-      if (roleMode === "teacher" && res.subject_statuses.length > 0) {
-        setSelectedCsIds((prev) => {
-          const validIds = new Set(res.subject_statuses.map((s) => s.class_subject_id));
-          const kept = prev.filter((id) => validIds.has(id));
-          if (kept.length > 0) return kept;
-          const firstMissing = res.subject_statuses.find((s) => !s.sent_today);
-          return [firstMissing ? firstMissing.class_subject_id : res.subject_statuses[0].class_subject_id];
+      if (res.subject_statuses.length > 0) {
+        setActiveCsId((prev) => {
+          const valid = res.subject_statuses.some((s) => s.class_subject_id === prev);
+          if (valid) return prev;
+          const firstUnsent = res.subject_statuses.find((s) => !s.sent_today);
+          return firstUnsent
+            ? firstUnsent.class_subject_id
+            : res.subject_statuses[0].class_subject_id;
         });
       }
     } catch (err) {
@@ -216,36 +225,128 @@ export function DailyHomeworkSection({
     } finally {
       setLoading(false);
     }
-  }, [roleMode]);
+  }, []);
 
   useEffect(() => {
     void loadTracker();
   }, [loadTracker]);
 
-  function toggleSubjectSelection(csId: string) {
-    setSelectedCsIds((prev) =>
-      prev.includes(csId) ? prev.filter((x) => x !== csId) : [...prev, csId],
-    );
+  const activeSubject = useMemo(
+    () => (data?.subject_statuses ?? []).find((s) => s.class_subject_id === activeCsId) ?? null,
+    [data?.subject_statuses, activeCsId],
+  );
+
+  const activeDraft: SubjectHomeworkDraft = useMemo(
+    () =>
+      (activeCsId ? draftsByCs[activeCsId] : undefined) ?? {
+        title: "",
+        instructions: "",
+        dueDate: defaultDue,
+      },
+    [activeCsId, draftsByCs, defaultDue],
+  );
+
+  function updateActiveDraft(patch: Partial<SubjectHomeworkDraft>) {
+    if (!activeCsId) return;
+    setDraftsByCs((prev) => {
+      const cur = prev[activeCsId] ?? { title: "", instructions: "", dueDate: defaultDue };
+      return {
+        ...prev,
+        [activeCsId]: { ...cur, ...patch },
+      };
+    });
   }
 
-  async function handleDispatchHomework(e: React.FormEvent) {
+  function clearActiveDraft() {
+    if (!activeCsId) return;
+    setDraftsByCs((prev) => {
+      const next = { ...prev };
+      delete next[activeCsId];
+      return next;
+    });
+  }
+
+  const readySubjects = useMemo(
+    () =>
+      (data?.subject_statuses ?? []).filter((s) => isDraftComplete(draftsByCs[s.class_subject_id])),
+    [data?.subject_statuses, draftsByCs],
+  );
+
+  const remainingUnfilledSubjects = useMemo(
+    () =>
+      (data?.subject_statuses ?? []).filter(
+        (s) => !s.sent_today && !isDraftComplete(draftsByCs[s.class_subject_id]),
+      ),
+    [data?.subject_statuses, draftsByCs],
+  );
+
+  const nextUnfilledSubject = useMemo(
+    () =>
+      remainingUnfilledSubjects.find((s) => s.class_subject_id !== activeCsId) ??
+      remainingUnfilledSubjects[0] ??
+      null,
+    [remainingUnfilledSubjects, activeCsId],
+  );
+
+  function handleSaveAndNextSubject() {
+    setError(null);
+    if (!isDraftComplete(activeDraft)) {
+      setError(
+        `Enter both Topic and Homework Instructions for ${activeSubject?.subject_name ?? "this subject"} before moving to the next subject.`,
+      );
+      return;
+    }
+    if (nextUnfilledSubject) {
+      setActiveCsId(nextUnfilledSubject.class_subject_id);
+      setNotice(
+        `Saved ${activeSubject?.subject_name} draft ✓ — now fill ${nextUnfilledSubject.section_label} • ${nextUnfilledSubject.subject_name}.`,
+      );
+    }
+  }
+
+  async function handleDispatchCombinedHomework(e: React.FormEvent) {
     e.preventDefault();
-    if (selectedCsIds.length === 0) {
-      setError("Select at least one Class & Subject to send homework.");
-      return;
-    }
-    if (!title.trim()) {
-      setError("Enter a homework topic or title.");
-      return;
-    }
-    setBusy("dispatch");
     setError(null);
     setNotice(null);
+
+    if (readySubjects.length === 0) {
+      setError(
+        "Fill Topic and Homework Instructions for at least one subject before sending.",
+      );
+      return;
+    }
+
+    if (roleMode === "teacher" && remainingUnfilledSubjects.length > 0) {
+      const missingNames = remainingUnfilledSubjects
+        .map((s) => `${s.section_label} • ${s.subject_name}`)
+        .join(", ");
+      const ok = window.confirm(
+        `You still have ${remainingUnfilledSubjects.length} unfilled subject(s): ${missingNames}.\n\nSend only the ${readySubjects.length} filled subject(s) now? (Click Cancel to fill the remaining subject first so all subjects combine into one WhatsApp message.)`,
+      );
+      if (!ok) {
+        setActiveCsId(remainingUnfilledSubjects[0].class_subject_id);
+        return;
+      }
+    }
+
+    setBusy("dispatch");
     try {
+      const entriesPayload = readySubjects.map((s) => {
+        const d = draftsByCs[s.class_subject_id];
+        return {
+          class_subject_id: s.class_subject_id,
+          title: d.title.trim(),
+          instructions: d.instructions.trim(),
+          due_date: d.dueDate || defaultDue,
+        };
+      });
+
       const res = await apiRequest<{
         posted_count: number;
+        combined_sections_count: number;
         whatsapp_summary: {
           is_configured: boolean;
+          combined_messages_count: number;
           total_recipients: number;
           sent_count: number;
           queued_count: number;
@@ -254,28 +355,33 @@ export function DailyHomeworkSection({
       }>("/academics/homework/dispatch", {
         method: "POST",
         body: JSON.stringify({
-          class_subject_ids: selectedCsIds,
-          title: title.trim(),
-          instructions: instructions.trim(),
-          due_date: dueDate,
+          entries: entriesPayload,
           send_whatsapp: sendWhatsapp,
         }),
       });
-      setTitle("");
-      setInstructions("");
+
+      // Clear submitted drafts
+      setDraftsByCs((prev) => {
+        const next = { ...prev };
+        for (const s of readySubjects) {
+          delete next[s.class_subject_id];
+        }
+        return next;
+      });
+
       const ws = res.whatsapp_summary;
       const waNote = !sendWhatsapp
         ? "Saved on ERP portal only (WhatsApp skipped)."
         : ws.status === "sent"
-          ? `Sent via WhatsApp API to ${ws.sent_count} student/parent number(s).`
+          ? `Combined into ${ws.combined_messages_count} unified WhatsApp message(s) and sent via WhatsApp API to ${ws.sent_count} student/parent number(s).`
           : ws.status === "queued_unconfigured"
-            ? `Prepared for ${ws.total_recipients} student WhatsApp number(s) in ERP Dispatch Queue (enable WhatsApp API credentials in settings for live WhatsApp delivery).`
+            ? `Combined ${res.posted_count} subject(s) into ${ws.combined_messages_count} unified WhatsApp message(s) for ${ws.total_recipients} student WhatsApp number(s) in ERP Dispatch Queue.`
             : `WhatsApp status: ${ws.status} (${ws.sent_count}/${ws.total_recipients} delivered).`;
-      setNotice(`Homework posted for ${res.posted_count} subject(s)! ${waNote}`);
+      setNotice(`Homework sent for ${res.posted_count} subject(s)! ${waNote}`);
       notifyNotificationsChanged();
       await loadTracker(targetDate || undefined);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to send homework.");
+      setError(err instanceof Error ? err.message : "Failed to send combined homework.");
     } finally {
       setBusy(null);
     }
@@ -429,12 +535,53 @@ export function DailyHomeworkSection({
     });
   }, [data?.subject_statuses, classFilter, statusFilter, search]);
 
-  const selectedMetaList = useMemo(() => {
-    const map = new Map((data?.subject_statuses ?? []).map((s) => [s.class_subject_id, s]));
-    return selectedCsIds.map((id) => map.get(id)).filter(Boolean) as HomeworkSubjectStatus[];
-  }, [data?.subject_statuses, selectedCsIds]);
+  // Build live combined WhatsApp preview grouped by section (includes ready drafts + active draft being typed)
+  const previewSections = useMemo(() => {
+    const statuses = data?.subject_statuses ?? [];
+    const previewSubjects = statuses.filter((s) => {
+      const d = draftsByCs[s.class_subject_id];
+      if (isDraftComplete(d)) return true;
+      if (s.class_subject_id === activeCsId && (d?.title.trim() || d?.instructions.trim())) {
+        return true;
+      }
+      return false;
+    });
+    const sourceList =
+      previewSubjects.length > 0
+        ? previewSubjects
+        : activeSubject
+          ? [activeSubject]
+          : [];
 
-  const previewSample = selectedMetaList[0];
+    const grouped = new Map<
+      string,
+      {
+        sectionLabel: string;
+        teacherName: string;
+        whatsappCount: number;
+        items: Array<{ subjectName: string; draft: SubjectHomeworkDraft }>;
+      }
+    >();
+    for (const s of sourceList) {
+      const d = draftsByCs[s.class_subject_id] ?? {
+        title: "",
+        instructions: "",
+        dueDate: defaultDue,
+      };
+      const existing = grouped.get(s.section_id);
+      if (existing) {
+        existing.items.push({ subjectName: s.subject_name, draft: d });
+      } else {
+        grouped.set(s.section_id, {
+          sectionLabel: s.section_label,
+          teacherName: s.teacher_name,
+          whatsappCount: s.student_whatsapp_count,
+          items: [{ subjectName: s.subject_name, draft: d }],
+        });
+      }
+    }
+    return Array.from(grouped.values());
+  }, [data?.subject_statuses, draftsByCs, activeCsId, activeSubject, defaultDue]);
 
   return (
     <div className="space-y-5">
@@ -448,9 +595,9 @@ export function DailyHomeworkSection({
         }
         subtitle={
           roleMode === "admin"
-            ? "Track daily subject homework across all classes, dispatch via WhatsApp API, and automatically alert Admin & Teachers when homework is missed past cutoff"
+            ? "Track daily subject homework across all classes, dispatch combined WhatsApp messages, and automatically alert Admin & Teachers when homework is missed past cutoff"
             : roleMode === "teacher"
-              ? "Send daily homework for your assigned subjects through ERP — automatically delivered to students on WhatsApp before the daily cutoff"
+              ? "Fill each assigned subject one by one so no subject is missed — ERP combines them into one clean WhatsApp message for your students"
               : "Daily subject homework posted by your teachers"
         }
         actions={
@@ -493,13 +640,15 @@ export function DailyHomeworkSection({
               }
             >
               {data.is_past_cutoff
-                ? "Today's homework cutoff has passed. Admin is notified on ERP & WhatsApp for any unsent subject — please send homework for your pending subjects immediately below."
-                : `Send daily homework for all your assigned subjects before ${data.daily_cutoff_label} so students receive it on WhatsApp on time.`}
+                ? "Today's homework cutoff has passed. Select each pending subject below one by one, write its homework, and send them combined to students."
+                : `Fill each of your ${data.summary.missing_count} pending subject(s) one by one before ${data.daily_cutoff_label} — ERP combines them into one WhatsApp message on send.`}
             </Alert>
           ) : null}
 
           {roleMode === "admin" && data.is_past_cutoff && data.summary.missing_count > 0 ? (
-            <Alert title={`Cutoff Passed (${data.daily_cutoff_label}) — ${data.summary.missing_count} Subject(s) Have Not Sent Homework`}>
+            <Alert
+              title={`Cutoff Passed (${data.daily_cutoff_label}) — ${data.summary.missing_count} Subject(s) Have Not Sent Homework`}
+            >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span>
                   {data.summary.missing_count} allocated subject(s) have not sent homework to
@@ -535,8 +684,8 @@ export function DailyHomeworkSection({
               value={data.summary.total_subjects}
             />
             <StatCard label="Sent Today" value={data.summary.sent_count} />
-            <StatCard label="Pending / Missing" value={data.summary.missing_count} />
-            <StatCard label="Overdue Past Cutoff" value={data.summary.overdue_count} />
+            <StatCard label="Drafts Ready to Send" value={readySubjects.length} />
+            <StatCard label="Still Unfilled Today" value={remainingUnfilledSubjects.length} />
             <StatCard label="Daily Completion" value={`${data.summary.completion_pct}%`} />
           </div>
 
@@ -558,7 +707,8 @@ export function DailyHomeworkSection({
                   variant={subTab === "send" ? "primary" : "secondary"}
                   onClick={() => setSubTab("send")}
                 >
-                  Send Daily Homework (ERP + WhatsApp)
+                  Send Daily Homework ({readySubjects.length} Draft
+                  {readySubjects.length === 1 ? "" : "s"} Ready)
                 </Button>
               ) : null}
               <Button
@@ -580,18 +730,19 @@ export function DailyHomeworkSection({
             </div>
           ) : null}
 
-          {/* TAB 1: SEND DAILY HOMEWORK (TEACHER DEFAULT & ADMIN COMPOSER) */}
+          {/* TAB 1: ONE-BY-ONE SUBJECT DRAFTS -> COMBINED WHATSAPP SEND */}
           {subTab === "send" && data.can_post_homework ? (
             <div className="grid gap-4 lg:grid-cols-3">
               <Card className="space-y-4 lg:col-span-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h3 className="text-sm font-semibold text-slate-900">
-                      1. Select Subject(s) &amp; Compose Today&apos;s Homework
+                      1. Pick One Subject at a Time &amp; Fill Its Homework
                     </h3>
                     <p className="text-xs text-slate-500">
-                      Click your subject card(s) below, write homework instructions, and send once —
-                      ERP delivers it directly to students/parents on WhatsApp.
+                      Select each subject individually below and write its homework so no subject is
+                      forgotten. When you click <strong>Combine &amp; Send</strong> at the end, ERP
+                      combines all filled subjects into <strong>one WhatsApp message</strong>.
                     </p>
                   </div>
                   <Badge tone={data.whatsapp_config.is_configured ? "green" : "amber"}>
@@ -606,42 +757,80 @@ export function DailyHomeworkSection({
                     No subject allocations are currently assigned to your teacher profile.
                   </p>
                 ) : (
-                  <div className="grid gap-2 sm:grid-cols-2">
+                  <div role="radiogroup" aria-label="Select one subject to edit" className="grid gap-2 sm:grid-cols-2">
                     {data.subject_statuses.map((s) => {
-                      const checked = selectedCsIds.includes(s.class_subject_id);
+                      const isActive = s.class_subject_id === activeCsId;
+                      const draft = draftsByCs[s.class_subject_id];
+                      const draftReady = isDraftComplete(draft);
                       return (
                         <button
                           key={s.class_subject_id}
                           type="button"
-                          onClick={() => toggleSubjectSelection(s.class_subject_id)}
+                          role="radio"
+                          aria-checked={isActive}
+                          onClick={() => {
+                            setActiveCsId(s.class_subject_id);
+                            setError(null);
+                          }}
                           className={`flex items-start justify-between gap-2 rounded-lg border p-3 text-left text-xs transition ${
-                            checked
-                              ? "border-blue-600 bg-blue-50/70 ring-2 ring-blue-600/15"
-                              : s.sent_today
-                                ? "border-emerald-200 bg-emerald-50/40 hover:border-emerald-300"
-                                : s.is_overdue
-                                  ? "border-rose-300 bg-rose-50/50 hover:border-rose-400"
-                                  : "border-slate-200 bg-white hover:border-slate-300"
+                            isActive
+                              ? "border-blue-600 bg-blue-50/80 ring-2 ring-blue-600/20"
+                              : draftReady
+                                ? "border-blue-300 bg-blue-50/35 hover:border-blue-400"
+                                : s.sent_today
+                                  ? "border-emerald-200 bg-emerald-50/40 hover:border-emerald-300"
+                                  : s.is_overdue
+                                    ? "border-rose-300 bg-rose-50/50 hover:border-rose-400"
+                                    : "border-slate-200 bg-white hover:border-slate-300"
                           }`}
                         >
                           <div className="min-w-0">
-                            <div className="font-semibold text-slate-900">
-                              {s.section_label} • {s.subject_name}
+                            <div className="flex items-center gap-1.5 font-semibold text-slate-900">
+                              <span
+                                className={`inline-block h-2.5 w-2.5 shrink-0 rounded-full border ${
+                                  isActive
+                                    ? "border-blue-600 bg-blue-600"
+                                    : draftReady
+                                      ? "border-blue-500 bg-blue-200"
+                                      : "border-slate-400 bg-white"
+                                }`}
+                              />
+                              <span className="truncate">
+                                {s.section_label} • {s.subject_name}
+                              </span>
                             </div>
                             <div className="mt-0.5 text-[11px] text-slate-500">
                               Teacher: {s.teacher_name} • {s.student_whatsapp_count}/
                               {s.student_count} WhatsApp #s
                             </div>
-                            {s.today_entries[0] ? (
+                            {draftReady ? (
+                              <div className="mt-1 truncate text-[11px] font-semibold text-blue-700">
+                                Draft: {draft.title}
+                              </div>
+                            ) : s.today_entries[0] ? (
                               <div className="mt-1 truncate text-[11px] font-medium text-emerald-700">
                                 Sent: {s.today_entries[0].title}
                               </div>
                             ) : null}
                           </div>
                           <Badge
-                            tone={s.sent_today ? "green" : s.is_overdue ? "red" : "amber"}
+                            tone={
+                              draftReady
+                                ? "blue"
+                                : s.sent_today
+                                  ? "green"
+                                  : s.is_overdue
+                                    ? "red"
+                                    : "amber"
+                            }
                           >
-                            {s.sent_today ? "Sent ✓" : s.is_overdue ? "Overdue" : "Pending"}
+                            {draftReady
+                              ? "Draft Ready ✓"
+                              : s.sent_today
+                                ? "Sent ✓"
+                                : s.is_overdue
+                                  ? "Overdue"
+                                  : "Pending"}
                           </Badge>
                         </button>
                       );
@@ -649,112 +838,188 @@ export function DailyHomeworkSection({
                   </div>
                 )}
 
-                <form onSubmit={handleDispatchHomework} className="space-y-3 border-t border-slate-200 pt-3">
-                  <div className="grid gap-3 sm:grid-cols-3">
-                    <div className="sm:col-span-2">
-                      <Input
-                        label="Homework Topic / Chapter Title"
-                        value={title}
-                        onChange={(e) => setTitle(e.target.value)}
-                        placeholder="e.g. Chapter 4 — Exercise 4.2 Q1 to Q8"
-                        required
-                      />
+                {activeSubject ? (
+                  <form
+                    onSubmit={handleDispatchCombinedHomework}
+                    className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/60 p-4"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2.5">
+                      <div>
+                        <span className="text-[11px] font-semibold uppercase tracking-wider text-blue-700">
+                          Currently Editing Subject
+                        </span>
+                        <h4 className="text-sm font-bold text-slate-900">
+                          {activeSubject.section_label} • {activeSubject.subject_name}
+                        </h4>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Badge tone={isDraftComplete(activeDraft) ? "green" : "amber"}>
+                          {isDraftComplete(activeDraft)
+                            ? "This Subject Ready ✓"
+                            : "Fill Topic & Instructions"}
+                        </Badge>
+                        {activeDraft.title || activeDraft.instructions ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="secondary"
+                            onClick={clearActiveDraft}
+                          >
+                            Clear Draft
+                          </Button>
+                        ) : null}
+                      </div>
                     </div>
+
+                    <div className="grid gap-3 sm:grid-cols-3">
+                      <div className="sm:col-span-2">
+                        <Input
+                          label={`${activeSubject.subject_name} — Homework Topic / Chapter Title`}
+                          value={activeDraft.title}
+                          onChange={(e) => updateActiveDraft({ title: e.target.value })}
+                          placeholder={`e.g. ${activeSubject.subject_name} Chapter 4 — Exercise 4.2`}
+                        />
+                      </div>
+                      <div>
+                        <Input
+                          label="Submission Due Date"
+                          type="date"
+                          value={activeDraft.dueDate}
+                          onChange={(e) => updateActiveDraft({ dueDate: e.target.value })}
+                        />
+                      </div>
+                    </div>
+
                     <div>
-                      <Input
-                        label="Submission Due Date"
-                        type="date"
-                        value={dueDate}
-                        onChange={(e) => setDueDate(e.target.value)}
-                        required
+                      <label
+                        htmlFor="hw-instructions"
+                        className="mb-1 block text-xs font-semibold text-slate-700"
+                      >
+                        {activeSubject.subject_name} — Homework Instructions / Details
+                      </label>
+                      <textarea
+                        id="hw-instructions"
+                        rows={4}
+                        value={activeDraft.instructions}
+                        onChange={(e) => updateActiveDraft({ instructions: e.target.value })}
+                        placeholder={`Write today's ${activeSubject.subject_name} homework details for ${activeSubject.section_label}...`}
+                        className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
                       />
                     </div>
-                  </div>
 
-                  <div>
-                    <label
-                      htmlFor="hw-instructions"
-                      className="mb-1 block text-xs font-semibold text-slate-700"
-                    >
-                      Homework Instructions / Questions for Students
-                    </label>
-                    <textarea
-                      id="hw-instructions"
-                      rows={4}
-                      value={instructions}
-                      onChange={(e) => setInstructions(e.target.value)}
-                      placeholder="Write complete homework details that students & parents will receive on WhatsApp and ERP..."
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
-                      required
-                    />
-                  </div>
-
-                  <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-800">
-                    <input
-                      type="checkbox"
-                      checked={sendWhatsapp}
-                      onChange={(e) => setSendWhatsapp(e.target.checked)}
-                      className="h-4 w-4 rounded border-slate-300"
-                    />
-                    Automatically send to all enrolled students / parents on WhatsApp via WhatsApp
-                    API
-                  </label>
-
-                  <div className="flex flex-wrap items-center gap-2 pt-1">
-                    <Button
-                      type="submit"
-                      disabled={busy !== null || selectedCsIds.length === 0}
-                    >
-                      {busy === "dispatch"
-                        ? "Sending Homework..."
-                        : `Send Homework to ${selectedCsIds.length} Subject(s) (ERP + WhatsApp)`}
-                    </Button>
-                    {selectedCsIds.length > 1 ? (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="secondary"
-                        onClick={() => setSelectedCsIds(selectedCsIds.slice(0, 1))}
-                      >
-                        Reset Selection
-                      </Button>
+                    {nextUnfilledSubject &&
+                    nextUnfilledSubject.class_subject_id !== activeSubject.class_subject_id ? (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-900">
+                        <span>
+                          Next pending subject:{" "}
+                          <strong>
+                            {nextUnfilledSubject.section_label} • {nextUnfilledSubject.subject_name}
+                          </strong>{" "}
+                          ({remainingUnfilledSubjects.length} still unfilled)
+                        </span>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="secondary"
+                          onClick={handleSaveAndNextSubject}
+                        >
+                          Save &amp; Fill {nextUnfilledSubject.subject_name} &rarr;
+                        </Button>
+                      </div>
                     ) : null}
-                  </div>
-                </form>
+
+                    {roleMode === "teacher" &&
+                    readySubjects.length > 0 &&
+                    remainingUnfilledSubjects.length > 0 ? (
+                      <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                        <strong>Don&apos;t forget remaining subject(s):</strong>{" "}
+                        {remainingUnfilledSubjects
+                          .map((s) => `${s.section_label} • ${s.subject_name}`)
+                          .join(", ")}{" "}
+                        not filled yet. Fill each subject above so all of them combine into one
+                        WhatsApp message!
+                      </div>
+                    ) : null}
+
+                    <label className="inline-flex items-center gap-2 pt-1 text-xs font-medium text-slate-800">
+                      <input
+                        type="checkbox"
+                        checked={sendWhatsapp}
+                        onChange={(e) => setSendWhatsapp(e.target.checked)}
+                        className="h-4 w-4 rounded border-slate-300"
+                      />
+                      Combine all filled subjects &amp; send together on WhatsApp via WhatsApp API
+                    </label>
+
+                    <div className="flex flex-wrap items-center gap-2 border-t border-slate-200 pt-3">
+                      <Button
+                        type="submit"
+                        disabled={busy !== null || readySubjects.length === 0}
+                      >
+                        {busy === "dispatch"
+                          ? "Combining & Sending..."
+                          : `Combine & Send ${readySubjects.length} Filled Subject(s) (ERP + WhatsApp)`}
+                      </Button>
+                    </div>
+                  </form>
+                ) : null}
               </Card>
 
               <Card className="space-y-3 bg-emerald-50/40">
-                <h3 className="text-sm font-semibold text-slate-900">
-                  Live WhatsApp Message Preview
-                </h3>
-                <p className="text-xs text-slate-500">
-                  Exact message sent to{" "}
-                  <strong>
-                    {selectedMetaList.reduce((acc, s) => acc + s.student_whatsapp_count, 0)}
-                  </strong>{" "}
-                  student/parent WhatsApp number(s) across{" "}
-                  <strong>{selectedMetaList.length}</strong> selected subject(s):
-                </p>
-                <div className="whitespace-pre-line rounded-xl border border-emerald-200 bg-white p-3.5 font-sans text-xs leading-relaxed text-slate-800 shadow-xs">
-                  {`📚 *Cosmonaut International School — Daily Homework*
-*Date:* ${targetDate || "Today"}
-*Class & Section:* ${previewSample?.section_label ?? "Select Class"}
-*Subject:* ${previewSample?.subject_name ?? "Select Subject"}
-*Teacher:* ${previewSample?.teacher_name ?? "Teacher"}
-
-*Topic:* ${title.trim() || "(Enter homework topic)"}
-*Homework Details:*
-${instructions.trim() || "(Enter homework instructions)"}
-
-*Submission Due Date:* ${dueDate}`}
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-semibold text-slate-900">
+                    Combined WhatsApp Message Preview
+                  </h3>
+                  <Badge tone="green">
+                    {readySubjects.length} Subject{readySubjects.length === 1 ? "" : "s"} Ready
+                  </Badge>
                 </div>
+                <p className="text-xs text-slate-500">
+                  Each subject is filled separately on the left, then combined into{" "}
+                  <strong>one unified WhatsApp message per class-section</strong> so parents receive
+                  all subjects neatly together:
+                </p>
+
+                {previewSections.map((sec) => (
+                  <div key={sec.sectionLabel} className="space-y-1.5">
+                    <div className="text-[11px] font-semibold text-emerald-800">
+                      To {sec.sectionLabel} ({sec.whatsappCount} WhatsApp #s):
+                    </div>
+                    <div className="whitespace-pre-line rounded-xl border border-emerald-200 bg-white p-3.5 font-sans text-xs leading-relaxed text-slate-800 shadow-xs">
+                      {sec.items.length <= 1
+                        ? `📚 *Cosmonaut International School — Daily Homework*
+*Date:* ${targetDate || "Today"}
+*Class & Section:* ${sec.sectionLabel}
+*Subject:* ${sec.items[0]?.subjectName ?? "Subject"}
+*Teacher:* ${sec.teacherName}
+
+*Topic:* ${sec.items[0]?.draft.title.trim() || "(Enter homework topic)"}
+*Homework Details:*
+${sec.items[0]?.draft.instructions.trim() || "(Enter homework instructions)"}
+
+*Submission Due Date:* ${sec.items[0]?.draft.dueDate || defaultDue}`
+                        : `📚 *Cosmonaut International School — Daily Homework*
+*Date:* ${targetDate || "Today"}
+*Class & Section:* ${sec.sectionLabel}
+*Teacher:* ${sec.teacherName}
+*Subjects Included:* ${sec.items.length}
+
+${sec.items
+  .map(
+    (it, idx) =>
+      `*${idx + 1}. ${it.subjectName}* — ${it.draft.title.trim() || "(Topic)"}\n${it.draft.instructions.trim() || "(Instructions)"}\n_Due Date: ${it.draft.dueDate || defaultDue}_`,
+  )
+  .join("\n\n")}`}
+                    </div>
+                  </div>
+                ))}
               </Card>
             </div>
           ) : null}
 
           {/* TAB 2: ADMIN DAILY COMPLIANCE MATRIX */}
           {subTab === "compliance" && roleMode === "admin" ? (
-            <Card className="space-y-3 p-0 overflow-x-auto">
+            <Card className="overflow-x-auto space-y-3 p-0">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 p-4">
                 <div className="flex flex-wrap items-center gap-2">
                   <div className="w-56">
@@ -877,9 +1142,7 @@ ${instructions.trim() || "(Enter homework instructions)"}
                       </td>
                       <td className="px-3 py-2.5">
                         <div className="flex flex-wrap items-center gap-1">
-                          <Badge
-                            tone={s.sent_today ? "green" : s.is_overdue ? "red" : "amber"}
-                          >
+                          <Badge tone={s.sent_today ? "green" : s.is_overdue ? "red" : "amber"}>
                             {s.sent_today
                               ? "Sent Today ✓"
                               : s.is_overdue
@@ -911,7 +1174,7 @@ ${instructions.trim() || "(Enter homework instructions)"}
                               size="sm"
                               variant="secondary"
                               onClick={() => {
-                                setSelectedCsIds([s.class_subject_id]);
+                                setActiveCsId(s.class_subject_id);
                                 setSubTab("send");
                               }}
                             >
@@ -986,9 +1249,7 @@ ${instructions.trim() || "(Enter homework instructions)"}
                               {hw.section_label} • {hw.subject_name}
                             </Badge>
                             <span className="font-semibold text-slate-900">{hw.title}</span>
-                            <span className="text-[11px] text-slate-500">
-                              by {hw.teacher_name}
-                            </span>
+                            <span className="text-[11px] text-slate-500">by {hw.teacher_name}</span>
                           </div>
                           {hw.instructions ? (
                             <p className="whitespace-pre-line text-slate-700">{hw.instructions}</p>
@@ -1024,7 +1285,7 @@ ${instructions.trim() || "(Enter homework instructions)"}
                       <tr className="border-b border-slate-200 bg-slate-50 text-slate-600">
                         <th className="px-3 py-2 font-semibold">Time</th>
                         <th className="px-3 py-2 font-semibold">Dispatch Type</th>
-                        <th className="px-3 py-2 font-semibold">Class / Subject</th>
+                        <th className="px-3 py-2 font-semibold">Class / Combined Subjects</th>
                         <th className="px-3 py-2 font-semibold">Teacher</th>
                         <th className="px-3 py-2 font-semibold">Recipients</th>
                         <th className="px-3 py-2 font-semibold">WhatsApp Status</th>
@@ -1153,7 +1414,7 @@ ${instructions.trim() || "(Enter homework instructions)"}
                       >
                         <option value="meta_cloud">Official Meta WhatsApp Cloud API</option>
                         <option value="custom_webhook">
-                          Custom WhatsApp HTTP Gateway (WATI / Ultramsg / Evolution)
+                          Custom WhatsApp HTTP Gateway (Evolution / Ultramsg / WATI)
                         </option>
                       </Select>
                     </div>

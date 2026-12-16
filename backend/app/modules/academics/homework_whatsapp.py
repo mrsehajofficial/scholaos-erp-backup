@@ -388,6 +388,49 @@ def format_student_homework_whatsapp_message(
     return "\n".join(lines)
 
 
+def format_combined_section_homework_whatsapp_message(
+    *,
+    school_name: str,
+    homework_date: date,
+    class_section_label: str,
+    teacher_names: list[str],
+    subject_entries: list[dict[str, Any]],
+) -> str:
+    """Combine multiple individually drafted subject homeworks into ONE unified WhatsApp message."""
+    if len(subject_entries) == 1:
+        only = subject_entries[0]
+        return format_student_homework_whatsapp_message(
+            school_name=school_name,
+            homework_date=homework_date,
+            class_section_label=class_section_label,
+            subject_name=str(only["subject_name"]),
+            teacher_name=teacher_names[0] if teacher_names else "Teacher",
+            title=str(only["title"]),
+            instructions=str(only.get("instructions") or ""),
+            due_date=only["due_date"],
+        )
+
+    dt_str = homework_date.strftime("%d %b %Y")
+    t_lbl = ", ".join(dict.fromkeys(t for t in teacher_names if t)) or "Teacher"
+    lines = [
+        f"📚 *{school_name} — Daily Homework*",
+        f"*Date:* {dt_str}",
+        f"*Class & Section:* {class_section_label}",
+        f"*Teacher:* {t_lbl}",
+        f"*Subjects Included:* {len(subject_entries)}",
+    ]
+    for idx, entry in enumerate(subject_entries, start=1):
+        due_obj = entry["due_date"]
+        due_str = due_obj.strftime("%d %b %Y") if isinstance(due_obj, date) else str(due_obj)
+        lines.append("")
+        lines.append(f"*{idx}. {entry['subject_name']}* — {str(entry['title']).strip()}")
+        inst = str(entry.get("instructions") or "").strip()
+        if inst:
+            lines.append(inst)
+        lines.append(f"_Due Date: {due_str}_")
+    return "\n".join(lines)
+
+
 def format_admin_missing_homework_whatsapp_message(
     *,
     school_name: str,
@@ -840,19 +883,53 @@ async def post_homework_and_dispatch_whatsapp(
     principal: AuthPrincipal,
     school_id: uuid.UUID,
     *,
-    class_subject_ids: list[uuid.UUID],
-    title: str,
-    instructions: str,
-    due_date: date,
+    entries: list[dict[str, Any]] | None = None,
+    class_subject_ids: list[uuid.UUID] | None = None,
+    title: str = "",
+    instructions: str = "",
+    due_date: date | None = None,
     send_whatsapp: bool = True,
 ) -> dict[str, Any]:
-    """Create daily homework in ERP and immediately push to students/parents on WhatsApp."""
-    clean_ids = list(dict.fromkeys(class_subject_ids))
-    if not clean_ids:
+    """Save per-subject homework entries in ERP and send ONE combined WhatsApp msg per section."""
+    normalized_entries: list[dict[str, Any]] = []
+    seen_cs: set[uuid.UUID] = set()
+    if entries:
+        for e in entries:
+            cs_id = e["class_subject_id"]
+            if cs_id in seen_cs:
+                continue
+            seen_cs.add(cs_id)
+            t_str = str(e.get("title") or "").strip()
+            if not t_str:
+                raise AppError(
+                    status_code=422,
+                    title="Missing Homework Topic",
+                    detail="Every drafted subject must include a homework topic/title.",
+                )
+            normalized_entries.append(
+                {
+                    "class_subject_id": cs_id,
+                    "title": t_str,
+                    "instructions": str(e.get("instructions") or "").strip(),
+                    "due_date": e["due_date"],
+                }
+            )
+    elif class_subject_ids and due_date is not None:
+        for cs_id in dict.fromkeys(class_subject_ids):
+            normalized_entries.append(
+                {
+                    "class_subject_id": cs_id,
+                    "title": title.strip(),
+                    "instructions": instructions.strip(),
+                    "due_date": due_date,
+                }
+            )
+
+    if not normalized_entries:
         raise AppError(
             status_code=422,
-            title="Select Subject",
-            detail="Select at least one Class & Subject to send homework.",
+            title="No Homework Filled",
+            detail="Fill homework for at least one subject before sending.",
         )
 
     role = principal.user.primary_role
@@ -884,8 +961,9 @@ async def post_homework_and_dispatch_whatsapp(
     all_allocs = await _load_active_class_subjects_for_school(session, school_id)
     alloc_by_id = {a["class_subject_id"]: a for a in all_allocs}
 
-    selected_allocs: list[dict[str, Any]] = []
-    for cs_id in clean_ids:
+    validated_rows: list[tuple[dict[str, Any], dict[str, Any]]] = []
+    for entry in normalized_entries:
+        cs_id = entry["class_subject_id"]
         meta = alloc_by_id.get(cs_id)
         if meta is None:
             raise AppError(
@@ -902,31 +980,40 @@ async def post_homework_and_dispatch_whatsapp(
                     f"{meta['section_label']}."
                 ),
             )
-        selected_allocs.append(meta)
+        validated_rows.append((meta, entry))
 
     settings_row = await _ensure_school_settings(session, school_id)
     cfg = read_hw_whatsapp_config(settings_row)
     cc = cfg["default_country_code"]
 
+    # Step A: Save each individual subject Homework record in DB (1 row per subject)
+    by_section: dict[uuid.UUID, list[tuple[Homework, dict[str, Any], dict[str, Any]]]] = {}
+    for meta, entry in validated_rows:
+        hw = Homework(
+            school_id=school_id,
+            class_subject_id=meta["class_subject_id"],
+            title=entry["title"],
+            instructions=entry["instructions"],
+            due_date=entry["due_date"],
+            created_by_user_id=principal.user.id,
+        )
+        session.add(hw)
+        await session.flush()
+        by_section.setdefault(meta["section_id"], []).append((hw, meta, entry))
+
+    # Step B: Group by Class & Section -> Send ONE combined WhatsApp message per section!
     created_items: list[dict[str, Any]] = []
     total_wa_recipients = 0
     total_wa_sent = 0
     total_wa_queued = 0
     overall_wa_status = "skipped"
 
-    for meta in selected_allocs:
-        hw = Homework(
-            school_id=school_id,
-            class_subject_id=meta["class_subject_id"],
-            title=title.strip(),
-            instructions=instructions.strip(),
-            due_date=due_date,
-            created_by_user_id=principal.user.id,
-        )
-        session.add(hw)
-        await session.flush()
+    for sec_id, sec_group in by_section.items():
+        first_meta = sec_group[0][1]
+        sec_label = first_meta["section_label"]
+        subj_names = [m["subject_name"] for _h, m, _e in sec_group]
+        teacher_names = [m["teacher_name"] for _h, m, _e in sec_group]
 
-        sec_id: uuid.UUID = meta["section_id"]
         stu_rows = (
             await session.execute(
                 select(
@@ -976,11 +1063,36 @@ async def post_homework_and_dispatch_whatsapp(
                 if puid is not None:
                     notif_user_ids.add(puid)
 
-        # In-app ERP notifications for linked student/parent accounts
-        erp_body = (
-            f"{meta['subject_name']} ({meta['section_label']}) — {hw.title}\n"
-            f"{hw.instructions}\nDue Date: {due_date.isoformat()} • Teacher: {meta['teacher_name']}"
-        ).strip()
+        combined_entries_payload = [
+            {
+                "subject_name": m["subject_name"],
+                "title": h.title,
+                "instructions": h.instructions,
+                "due_date": h.due_date,
+            }
+            for h, m, _e in sec_group
+        ]
+        wa_msg = format_combined_section_homework_whatsapp_message(
+            school_name=school_name,
+            homework_date=now_local.date(),
+            class_section_label=sec_label,
+            teacher_names=teacher_names,
+            subject_entries=combined_entries_payload,
+        )
+
+        # Combined in-app ERP notification for linked student/parent accounts in this section
+        joined_subjs = ", ".join(subj_names)
+        erp_title = (
+            f"New Homework: {subj_names[0]} ({sec_label})"
+            if len(subj_names) == 1
+            else f"Daily Homework ({len(subj_names)} Subjects): {joined_subjs} ({sec_label})"
+        )[:180]
+        erp_lines = [
+            f"{idx}. {m['subject_name']} — {h.title}\n"
+            f"{h.instructions}\nDue: {h.due_date.isoformat()}"
+            for idx, (h, m, _e) in enumerate(sec_group, start=1)
+        ]
+        erp_body = "\n\n".join(erp_lines)
         for uid in notif_user_ids:
             session.add(
                 Notification(
@@ -988,21 +1100,10 @@ async def post_homework_and_dispatch_whatsapp(
                     recipient_user_id=uid,
                     channel="in_app",
                     category="homework",
-                    title=f"New Homework: {meta['subject_name']} ({meta['section_label']})"[:180],
+                    title=erp_title,
                     body=erp_body,
                 )
             )
-
-        wa_msg = format_student_homework_whatsapp_message(
-            school_name=school_name,
-            homework_date=now_local.date(),
-            class_section_label=meta["section_label"],
-            subject_name=meta["subject_name"],
-            teacher_name=meta["teacher_name"],
-            title=hw.title,
-            instructions=hw.instructions,
-            due_date=due_date,
-        )
 
         if send_whatsapp:
             batch_res = await send_whatsapp_batch(cfg, phones, wa_msg)
@@ -1013,9 +1114,9 @@ async def post_homework_and_dispatch_whatsapp(
             _append_dispatch_log(
                 cfg,
                 kind="student_homework",
-                section_label=meta["section_label"],
-                subject_name=meta["subject_name"],
-                teacher_name=meta["teacher_name"],
+                section_label=sec_label,
+                subject_name=" + ".join(subj_names)[:80],
+                teacher_name=", ".join(dict.fromkeys(teacher_names))[:80],
                 batch_res=batch_res,
                 preview_text=wa_msg,
             )
@@ -1028,21 +1129,22 @@ async def post_homework_and_dispatch_whatsapp(
                 "status": "erp_only",
             }
 
-        created_items.append(
-            {
-                "id": str(hw.id),
-                "class_subject_id": str(hw.class_subject_id),
-                "section_label": meta["section_label"],
-                "subject_name": meta["subject_name"],
-                "teacher_name": meta["teacher_name"],
-                "title": hw.title,
-                "instructions": hw.instructions,
-                "due_date": hw.due_date.isoformat(),
-                "whatsapp_recipients": batch_res["recipient_count"],
-                "whatsapp_sent": batch_res["sent_count"],
-                "whatsapp_status": batch_res["status"],
-            }
-        )
+        for h, m, _e in sec_group:
+            created_items.append(
+                {
+                    "id": str(h.id),
+                    "class_subject_id": str(h.class_subject_id),
+                    "section_label": sec_label,
+                    "subject_name": m["subject_name"],
+                    "teacher_name": m["teacher_name"],
+                    "title": h.title,
+                    "instructions": h.instructions,
+                    "due_date": h.due_date.isoformat(),
+                    "whatsapp_recipients": batch_res["recipient_count"],
+                    "whatsapp_sent": batch_res["sent_count"],
+                    "whatsapp_status": batch_res["status"],
+                }
+            )
 
     nd = dict(settings_row.notification_defaults or {})
     nd["homework_whatsapp"] = cfg
@@ -1052,10 +1154,12 @@ async def post_homework_and_dispatch_whatsapp(
 
     return {
         "posted_count": len(created_items),
+        "combined_sections_count": len(by_section),
         "items": created_items,
         "whatsapp_summary": {
             "enabled": cfg["enabled"],
             "is_configured": is_whatsapp_api_configured(cfg),
+            "combined_messages_count": len(by_section),
             "total_recipients": total_wa_recipients,
             "sent_count": total_wa_sent,
             "queued_count": total_wa_queued,
