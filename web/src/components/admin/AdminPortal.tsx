@@ -7,6 +7,7 @@ import { SyllabusTrackingSection } from "@/components/academics/SyllabusTracking
 import { StudentDirectory } from "@/components/academics/student-directory";
 import { AdminApprovalsSection } from "@/components/admin/AdminApprovalsSection";
 import { AdminDashboard } from "@/components/admin/AdminDashboard";
+import { AIAssistantWorkspace } from "@/components/ai/AIAssistantWorkspace";
 import { AdminReportsSection } from "@/components/admin/AdminReportsSection";
 import { AdminFeesSection } from "@/components/admin/AdminFeesSection";
 import {
@@ -46,6 +47,8 @@ export function AdminPortal({
   const tab = activeTab || "dashboard";
 
   switch (tab) {
+    case "ai_assistant":
+      return <AIAssistantWorkspace roleExperience="admin" />;
     case "security_forensics":
       if (!isSuperAdmin) {
         return <AdminDashboard onNavigate={onNavigate} />;

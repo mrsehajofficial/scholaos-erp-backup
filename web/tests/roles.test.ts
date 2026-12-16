@@ -10,6 +10,7 @@ describe("Distinct Role Workspace Registry", () => {
     const studentNav = getRoleWorkspaceConfig("student").navItems.map((i) => i.id);
     expect(studentNav).toEqual([
       "dashboard",
+      "ai_assistant",
       "my_attendance",
       "behaviour",
       "my_schedule",
@@ -26,6 +27,7 @@ describe("Distinct Role Workspace Registry", () => {
     const teacherNav = getRoleWorkspaceConfig("teacher").navItems.map((i) => i.id);
     expect(teacherNav).toEqual([
       "dashboard",
+      "ai_assistant",
       "my_students",
       "behaviour",
       "my_attendance",
@@ -42,8 +44,9 @@ describe("Distinct Role Workspace Registry", () => {
     expect(teacherNav).not.toContain("users");
 
     const adminNav = getRoleWorkspaceConfig("school_admin").navItems.map((i) => i.id);
-    expect(adminNav).toHaveLength(20);
+    expect(adminNav).toHaveLength(21);
     expect(adminNav).not.toContain("security_forensics");
+    expect(adminNav).toContain("ai_assistant");
     expect(adminNav).toContain("approvals");
     expect(adminNav).toContain("syllabus");
     expect(adminNav).toContain("behaviour");
@@ -53,7 +56,8 @@ describe("Distinct Role Workspace Registry", () => {
     expect(adminNav).toContain("settings");
 
     const superAdminNav = getRoleWorkspaceConfig("super_admin").navItems.map((i) => i.id);
-    expect(superAdminNav).toHaveLength(21);
+    expect(superAdminNav).toHaveLength(22);
+    expect(superAdminNav).toContain("ai_assistant");
     expect(superAdminNav).toContain("approvals");
     expect(superAdminNav).toContain("security_forensics");
     expect(superAdminNav).toContain("behaviour");

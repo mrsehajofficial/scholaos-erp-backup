@@ -4,6 +4,7 @@ import {
   Bot,
   Database,
   Loader2,
+  Maximize2,
   MessageSquarePlus,
   Send,
   Settings2,
@@ -14,19 +15,19 @@ import {
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiRequest } from "@/lib/api-client";
 
-interface AIConvSummary {
+export interface AIConvSummary {
   id: string;
   role_slug: string;
   title: string;
   created_at?: string;
 }
 
-interface FollowUpChip {
+export interface FollowUpChip {
   label: string;
   query: string;
 }
 
-interface AIMsgItem {
+export interface AIMsgItem {
   id: string;
   sender: "user" | "assistant";
   content: string;
@@ -37,7 +38,7 @@ interface AIMsgItem {
   created_at?: string;
 }
 
-interface AIConfigResp {
+export interface AIConfigResp {
   base_url: string;
   model: string;
   has_custom_key: boolean;
@@ -45,7 +46,7 @@ interface AIConfigResp {
   available_models?: string[];
 }
 
-interface AskResp {
+export interface AskResp {
   conversation_id: string;
   answer: string;
   provider: string;
@@ -80,11 +81,10 @@ function renderInlineFormatting(text: string): React.ReactNode[] {
   });
 }
 
-function MarkdownReply({ content }: { content: string }) {
-  const cleanedContent = content.replace(
-    /<ElicitationsGroup\b[^>]*>[\s\S]*?<\/ElicitationsGroup>/g,
-    "",
-  );
+export function MarkdownReply({ content }: { content: string }) {
+  const cleanedContent = content
+    .replace(/<(?:ElicitationsGroup|FollowUpsGroup)\b[^>]*>[\s\S]*?<\/(?:ElicitationsGroup|FollowUpsGroup)>/g, "")
+    .replace(/<(?:Elicitation|FollowUp)\b[^>]*\/?>/g, "");
   const lines = cleanedContent.split("\n");
   const blocks: React.ReactNode[] = [];
   let i = 0;
@@ -234,10 +234,12 @@ export function GlobalAIAssistantDrawer({
   open,
   onClose,
   roleExperience,
+  onOpenFullPage,
 }: {
   open: boolean;
   onClose: () => void;
   roleExperience: "admin" | "teacher" | "student";
+  onOpenFullPage?: (activeConvId?: string) => void;
 }) {
   const [conversations, setConversations] = useState<AIConvSummary[]>([]);
   const [activeConvId, setActiveConvId] = useState<string>("");
@@ -249,7 +251,7 @@ export function GlobalAIAssistantDrawer({
   const [aiCfg, setAiCfg] = useState<AIConfigResp | null>(null);
   const [showCfg, setShowCfg] = useState(false);
   const [cfgUrl, setCfgUrl] = useState("https://morrowtest.wasmer.app/v1");
-  const [cfgModel, setCfgModel] = useState("gemini-3.7-flash");
+  const [cfgModel, setCfgModel] = useState("gemini-flash-lite");
   const [cfgKey, setCfgKey] = useState("none");
   const [savingCfg, setSavingCfg] = useState(false);
 
@@ -448,13 +450,24 @@ export function GlobalAIAssistantDrawer({
                 </span>
               </div>
               <p className="text-[11px] text-slate-500">
-                Model: <span className="font-mono">{aiCfg?.model ?? "gemini-3.7-flash"}</span> •
+                Model: <span className="font-mono">{aiCfg?.model ?? "gemini-flash-lite"}</span> •
                 Read-only RLS protected
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-1.5">
+            {onOpenFullPage ? (
+              <button
+                type="button"
+                onClick={() => onOpenFullPage(activeConvId || undefined)}
+                title="Open Full-Page AI Workspace"
+                className="inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100"
+              >
+                <Maximize2 className="h-3.5 w-3.5" />
+                <span>Full Page</span>
+              </button>
+            ) : null}
             <button
               type="button"
               onClick={() => void startNewThread()}
@@ -545,7 +558,7 @@ export function GlobalAIAssistantDrawer({
                 >
                   {(aiCfg.available_models && aiCfg.available_models.length > 0
                     ? aiCfg.available_models
-                    : ["gemini-3.7-flash", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.1-pro"]
+                    : ["gemini-flash-lite", "gemini-3.5-flash", "gemini-3.7-flash", "gemini-3.1-pro"]
                   ).map((m) => (
                     <option key={m} value={m}>
                       {m}

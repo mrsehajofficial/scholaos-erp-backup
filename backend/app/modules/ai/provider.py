@@ -10,7 +10,7 @@ import httpx
 
 DEFAULT_OPENAI_BASE_URL = "https://morrowtest.wasmer.app/v1"
 DEFAULT_OPENAI_API_KEY = "none"
-DEFAULT_OPENAI_MODEL = "gemini-3.5-flash"
+DEFAULT_OPENAI_MODEL = "gemini-flash-lite"
 
 _TRANSIENT_UPSTREAM_ERROR_PREFIXES = (
     "i seem to be encountering an error",
@@ -19,9 +19,9 @@ _TRANSIENT_UPSTREAM_ERROR_PREFIXES = (
     "an error occurred",
 )
 _FALLBACK_MODELS = (
+    "gemini-flash-lite",
     "gemini-3.5-flash",
     "gemini-3.7-flash",
-    "gemini-flash-lite",
     "gemini-auto",
 )
 

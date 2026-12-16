@@ -42,6 +42,7 @@ import { getRoleWorkspaceConfig } from "@/lib/roles";
 
 const NAV_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   dashboard: LayoutDashboard,
+  ai_assistant: Sparkles,
   approvals: ClipboardCheck,
   security_forensics: ShieldAlert,
   students: GraduationCap,
@@ -196,6 +197,9 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
   const isNotificationDetailRoute = Boolean(
     pathname && pathname.startsWith(`${workspaceRootPath}/notifications/`),
   );
+  const isAiFullPageRoute = Boolean(
+    pathname && (pathname === `${workspaceRootPath}/ai` || pathname.startsWith(`${workspaceRootPath}/ai/`)),
+  );
   const studentNavFallback = roleConfig.navItems.some((n) => n.id === "students")
     ? "students"
     : roleConfig.navItems.some((n) => n.id === "my_students")
@@ -206,7 +210,9 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
     ? studentNavFallback
     : isNotificationDetailRoute
       ? "notifications"
-      : activeTab || roleConfig.navItems[0]?.id || "dashboard";
+      : isAiFullPageRoute
+        ? "ai_assistant"
+        : activeTab || roleConfig.navItems[0]?.id || "dashboard";
   const currentNav =
     roleConfig.navItems.find((n) => n.id === currentTabId) ?? roleConfig.navItems[0];
 
@@ -227,6 +233,11 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
   const navigateTo = (tabId: string) => {
     setActiveTab(tabId);
     setMobileOpen(false);
+    if (tabId === "ai_assistant") {
+      setAiOpen(false);
+      router.push(`${workspaceRootPath}/ai`);
+      return;
+    }
     const url = `${workspaceRootPath}?tab=${encodeURIComponent(tabId)}`;
     if (typeof window !== "undefined" && window.location.pathname !== workspaceRootPath) {
       router.push(url);
@@ -512,18 +523,20 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
           </div>
 
           <div className="flex items-center gap-2.5">
-            <button
-              type="button"
-              onClick={() => setAiOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/90 px-2.5 py-1.5 text-xs font-semibold text-blue-700 transition hover:border-blue-300 hover:bg-blue-100"
-              title="Open ScholaOS AI Assistant (Ctrl+K)"
-            >
-              <Sparkles className="h-3.5 w-3.5" />
-              <span>Ask AI</span>
-              <kbd className="hidden rounded border border-blue-200 bg-white px-1 py-0.2 font-mono text-[10px] text-blue-600 sm:inline">
-                Ctrl+K
-              </kbd>
-            </button>
+            {!isAiFullPageRoute ? (
+              <button
+                type="button"
+                onClick={() => setAiOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/90 px-2.5 py-1.5 text-xs font-semibold text-blue-700 transition hover:border-blue-300 hover:bg-blue-100"
+                title="Open Quick AI Drawer (Ctrl+K)"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                <span>Ask AI</span>
+                <kbd className="hidden rounded border border-blue-200 bg-white px-1 py-0.2 font-mono text-[10px] text-blue-600 sm:inline">
+                  Ctrl+K
+                </kbd>
+              </button>
+            ) : null}
             <div className="hidden items-center gap-1.5 rounded-lg border border-slate-200/90 bg-slate-50/80 px-2.5 py-1.5 text-[11px] font-medium text-slate-600 md:flex">
               <Calendar className="h-3.5 w-3.5 text-blue-600" />
               <span>
@@ -587,9 +600,17 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
       </div>
 
       <GlobalAIAssistantDrawer
-        open={aiOpen}
+        open={aiOpen && !isAiFullPageRoute}
         onClose={() => setAiOpen(false)}
         roleExperience={roleConfig.experience}
+        onOpenFullPage={(convId) => {
+          setAiOpen(false);
+          router.push(
+            convId
+              ? `${workspaceRootPath}/ai?conv=${encodeURIComponent(convId)}`
+              : `${workspaceRootPath}/ai`,
+          );
+        }}
       />
     </div>
   );

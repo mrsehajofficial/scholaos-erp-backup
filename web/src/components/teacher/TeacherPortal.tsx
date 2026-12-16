@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import React, { useEffect, useState } from "react";
 import { StudentBehaviourSection } from "@/components/academics/StudentBehaviourSection";
 import { SyllabusTrackingSection } from "@/components/academics/SyllabusTrackingSection";
+import { AIAssistantWorkspace } from "@/components/ai/AIAssistantWorkspace";
 import { getRoleWorkspaceConfig } from "@/lib/roles";
 import { AttendanceCalendar } from "@/components/attendance/AttendanceCalendar";
 import { BarChartCard, LineChartCard } from "@/components/charts/Charts";
@@ -100,6 +101,10 @@ export function TeacherPortal({
   }, []);
 
   const tab = activeTab || "dashboard";
+
+  if (tab === "ai_assistant") {
+    return <AIAssistantWorkspace roleExperience="teacher" />;
+  }
 
   if (tab === "my_students") {
     const q = studentSearch.trim().toLowerCase();

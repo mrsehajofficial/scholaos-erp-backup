@@ -86,12 +86,13 @@ async def get_ai_config(
     is_admin = principal.user.is_platform_admin or principal.user.primary_role in ADMIN_ROLES
 
     available_models = [
+        "gemini-flash-lite",
+        "gemini-3.5-flash",
         "gemini-3.7-flash",
         "gemini-3.8-flash",
         "gemini-3.6-flash",
         "gemini-3.5-flash-thinking",
         "gemini-3.1-pro",
-        "gemini-flash-lite",
     ]
     if is_admin:
         models_url = (
