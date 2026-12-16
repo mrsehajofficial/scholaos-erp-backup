@@ -1003,28 +1003,48 @@ async def quick_collect_fee(
     session.add_all(
         [
             FinancialLedgerEntry(
-                school_id=school_id, entry_group_id=grp_inv,
-                account_code="1200-ACCOUNTS-RECEIVABLE", debit=total, credit=zero,
-                reference_type="invoice", reference_id=inv.id,
-                narration=f"Invoice {inv_no} issued", created_by=principal.user.id,
+                school_id=school_id,
+                entry_group_id=grp_inv,
+                account_code="1200-ACCOUNTS-RECEIVABLE",
+                debit=total,
+                credit=zero,
+                reference_type="invoice",
+                reference_id=inv.id,
+                narration=f"Invoice {inv_no} issued",
+                created_by=principal.user.id,
             ),
             FinancialLedgerEntry(
-                school_id=school_id, entry_group_id=grp_inv,
-                account_code="4000-FEE-REVENUE", debit=zero, credit=total,
-                reference_type="invoice", reference_id=inv.id,
-                narration=f"Invoice {inv_no} fee revenue", created_by=principal.user.id,
+                school_id=school_id,
+                entry_group_id=grp_inv,
+                account_code="4000-FEE-REVENUE",
+                debit=zero,
+                credit=total,
+                reference_type="invoice",
+                reference_id=inv.id,
+                narration=f"Invoice {inv_no} fee revenue",
+                created_by=principal.user.id,
             ),
             FinancialLedgerEntry(
-                school_id=school_id, entry_group_id=grp_pay,
-                account_code="1000-CASH-BANK", debit=total, credit=zero,
-                reference_type="payment", reference_id=pmt.id,
-                narration=f"Receipt {receipt_no} for {inv_no}", created_by=principal.user.id,
+                school_id=school_id,
+                entry_group_id=grp_pay,
+                account_code="1000-CASH-BANK",
+                debit=total,
+                credit=zero,
+                reference_type="payment",
+                reference_id=pmt.id,
+                narration=f"Receipt {receipt_no} for {inv_no}",
+                created_by=principal.user.id,
             ),
             FinancialLedgerEntry(
-                school_id=school_id, entry_group_id=grp_pay,
-                account_code="1200-ACCOUNTS-RECEIVABLE", debit=zero, credit=total,
-                reference_type="payment", reference_id=pmt.id,
-                narration=f"Receivable settled by {receipt_no}", created_by=principal.user.id,
+                school_id=school_id,
+                entry_group_id=grp_pay,
+                account_code="1200-ACCOUNTS-RECEIVABLE",
+                debit=zero,
+                credit=total,
+                reference_type="payment",
+                reference_id=pmt.id,
+                narration=f"Receivable settled by {receipt_no}",
+                created_by=principal.user.id,
             ),
         ]
     )
@@ -1383,9 +1403,7 @@ async def financial_reconciliation(
 
 @router.get("/invoices")
 async def list_school_invoices(
-    auth: tuple[AuthPrincipal, EffectiveAccess] = Depends(
-        require_permission("fees.view")
-    ),
+    auth: tuple[AuthPrincipal, EffectiveAccess] = Depends(require_permission("fees.view")),
     session: AsyncSession = Depends(get_db),
 ) -> list[dict[str, Any]]:
     principal, _ = auth
@@ -1399,10 +1417,10 @@ async def list_school_invoices(
         )
     ).all()
     line_rows = (
-        await session.execute(
-            select(InvoiceLine).where(InvoiceLine.school_id == school_id)
-        )
-    ).scalars().all()
+        (await session.execute(select(InvoiceLine).where(InvoiceLine.school_id == school_id)))
+        .scalars()
+        .all()
+    )
     lines_by_inv: dict[uuid.UUID, list[InvoiceLine]] = {}
     for ln in line_rows:
         lines_by_inv.setdefault(ln.invoice_id, []).append(ln)
@@ -1514,9 +1532,7 @@ async def void_payment_receipt(
 
 @router.get("/payments")
 async def list_school_payments(
-    auth: tuple[AuthPrincipal, EffectiveAccess] = Depends(
-        require_permission("fees.view")
-    ),
+    auth: tuple[AuthPrincipal, EffectiveAccess] = Depends(require_permission("fees.view")),
     session: AsyncSession = Depends(get_db),
 ) -> list[dict[str, Any]]:
     principal, _ = auth
@@ -1531,10 +1547,10 @@ async def list_school_payments(
         )
     ).all()
     line_rows = (
-        await session.execute(
-            select(InvoiceLine).where(InvoiceLine.school_id == school_id)
-        )
-    ).scalars().all()
+        (await session.execute(select(InvoiceLine).where(InvoiceLine.school_id == school_id)))
+        .scalars()
+        .all()
+    )
     lines_by_inv: dict[uuid.UUID, list[InvoiceLine]] = {}
     for ln in line_rows:
         lines_by_inv.setdefault(ln.invoice_id, []).append(ln)
@@ -1654,9 +1670,7 @@ async def get_incharge_class_fee_report(
         )
 
     return {
-        "sections": [
-            {"section_id": str(sid), "label": lbl} for sid, lbl in sec_labels.items()
-        ],
+        "sections": [{"section_id": str(sid), "label": lbl} for sid, lbl in sec_labels.items()],
         "rows": rows,
     }
 
@@ -1677,6 +1691,12 @@ class ExcelSyncUploadRequest(BaseModel):
     filename: str = Field(default="fees.xlsx", max_length=200)
     content_base64: str = Field(min_length=8)
     dry_run: bool = False
+
+
+class ExcelSyncAutofillExportRequest(BaseModel):
+    filename: str = Field(default="FEE_RECORD.xlsx", max_length=200)
+    content_base64: str | None = Field(default=None)
+    source_url: str | None = Field(default=None, max_length=2000)
 
 
 @router.get("/excel-sync/config")
@@ -1898,3 +1918,81 @@ async def upload_local_excel_sync(
         )
         await session.commit()
     return result
+
+
+@router.post("/excel-sync/autofill-xlsx")
+async def export_autofilled_fee_excel(
+    payload: ExcelSyncAutofillExportRequest,
+    auth: tuple[AuthPrincipal, EffectiveAccess] = Depends(require_permission("fees.collect")),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Match uploaded/cloud fee sheet against ERP students and return auto-filled .xlsx workbook."""
+    import asyncio
+    import base64
+    from pathlib import Path
+
+    from app.modules.finance.excel_sync import (
+        build_autofilled_fee_xlsx,
+        download_cloud_excel_bytes,
+        sync_excel_bytes_for_school,
+    )
+    from app.modules.tenancy.models import SchoolSettings
+
+    principal, _ = auth
+    school_id = _require_school(principal)
+
+    if payload.content_base64:
+        try:
+            raw = base64.b64decode(payload.content_base64, validate=True)
+        except Exception as exc:
+            raise AppError(
+                status_code=422,
+                title="Invalid File Payload",
+                detail="Could not decode uploaded Excel file.",
+            ) from exc
+        src_label = f"autofill:{payload.filename}"
+        stem = Path(payload.filename).stem or "FEE_RECORD"
+    else:
+        s_row = (
+            await session.execute(
+                select(SchoolSettings).where(SchoolSettings.school_id == school_id)
+            )
+        ).scalar_one_or_none()
+        cfg = dict(
+            ((s_row.notification_defaults if s_row else None) or {}).get("fee_excel_sync") or {}
+        )
+        target_url = (payload.source_url or cfg.get("source_url") or "").strip()
+        if not target_url:
+            raise AppError(
+                status_code=422,
+                title="Missing File or Cloud Link",
+                detail="Drop an Excel/CSV file or provide a Google Drive / OneDrive shared link.",
+            )
+        raw = await asyncio.to_thread(download_cloud_excel_bytes, target_url)
+        src_label = "autofill:cloud_link"
+        stem = "FEE_RECORD_Cloud"
+
+    res = await sync_excel_bytes_for_school(
+        session,
+        school_id=school_id,
+        raw_bytes=raw,
+        dry_run=True,
+        actor_user_id=principal.user.id,
+        source_label=src_label,
+        commit=False,
+        include_autofilled_rows=True,
+    )
+    xlsx_bytes = build_autofilled_fee_xlsx(
+        res.get("autofilled_rows") or [],
+        res.get("all_unmatched_rows") or [],
+    )
+    clean_stem = "".join(ch if ch.isalnum() or ch in "-_." else "_" for ch in stem).strip("_")
+    out_filename = f"{clean_stem or 'FEE_RECORD'}_AutoFilled.xlsx"
+    return {
+        "filename": out_filename,
+        "content_base64": base64.b64encode(xlsx_bytes).decode("ascii"),
+        "matched_students": res["matched_students"],
+        "auto_filled_records_count": res["auto_filled_records_count"],
+        "auto_filled_breakdown": res["auto_filled_breakdown"],
+        "unmatched_count": res["unmatched_count"],
+    }

@@ -5,6 +5,7 @@ from __future__ import annotations
 from decimal import Decimal
 
 from app.modules.finance.excel_sync import (
+    build_autofilled_fee_xlsx,
     parse_class_and_section,
     parse_fee_workbook,
     parse_payment_installments,
@@ -22,9 +23,7 @@ def test_parse_class_and_section_variants() -> None:
 
 
 def test_parse_payment_installments_and_clerk_date_typos() -> None:
-    inst = parse_payment_installments(
-        "17-09-2026 (10000) + 18/11/2026(10000)", Decimal("20000.00")
-    )
+    inst = parse_payment_installments("17-09-2026 (10000) + 18/11/2026(10000)", Decimal("20000.00"))
     assert inst == [
         {"date": "2026-09-17", "amount": Decimal("10000.00")},
         {"date": "2026-11-18", "amount": Decimal("10000.00")},
@@ -95,3 +94,81 @@ def test_parse_school_fee_workbook_csv_format() -> None:
     assert rows["Navya (V)"]["net_amount"] == Decimal("27000.00")
     assert rows["Navya (V)"]["paid_amount"] == Decimal("27000.00")
     assert rows["Navya (V)"]["balance"] == Decimal("0.00")
+
+
+def test_sparse_missing_fields_and_autofilled_xlsx_roundtrip() -> None:
+    # Row missing Admission No AND Student Name, but having Father + Contact + Fee columns
+    hdr = (
+        "Sr NO.,Name,Father Name,Contact,Village,Class,"
+        "Opening Balance,Date,Paid Fess,Pending Fees,Mode,ERP"
+    )
+    sparse_1 = "1,,Mukesh,9996613930,,Nursery (U),25800,15-07-2026,22000,3800,Online,"
+    sparse_2 = "2,Mayank,,,,Nursery (N),19500,10-08-2026,15000,4500,Cash,"
+    parsed_sparse = parse_fee_workbook("\n".join([hdr, sparse_1, sparse_2]).encode("utf-8"))
+    assert len(parsed_sparse["rows"]) == 2
+    assert parsed_sparse["rows"][0]["student_name"] == ""
+    assert parsed_sparse["rows"][0]["father_name"] == "Mukesh"
+    assert parsed_sparse["rows"][1]["student_name"] == "Mayank"
+    assert parsed_sparse["rows"][1]["phone"] == ""
+
+    # Verify build_autofilled_fee_xlsx generates valid OpenXML .xlsx that round-trips cleanly
+    autofilled_sample = [
+        {
+            "admission_no": "A26-44",
+            "student_name": "Aahan",
+            "father_name": "Mukesh",
+            "phone": "9996613930",
+            "village": "Jamal",
+            "class_name": "Nursery",
+            "section_name": "Uranus",
+            "gross_amount": "25800.00",
+            "concession_amount": "0.00",
+            "misc_amount": "0.00",
+            "net_amount": "25800.00",
+            "paid_amount": "22000.00",
+            "balance": "3800.00",
+            "date_raw": "15-07-2026",
+            "payment_mode": "Online",
+            "erp_note": "",
+            "auto_filled_fields": ["Admission No", "Name", "Village"],
+        },
+        {
+            "admission_no": "A26-50",
+            "student_name": "Arman",
+            "father_name": "Ajit",
+            "phone": "7988397988",
+            "village": "Ludesar",
+            "class_name": "Nursery",
+            "section_name": "Neptune",
+            "gross_amount": "25800.00",
+            "concession_amount": "800.00",
+            "misc_amount": "0.00",
+            "net_amount": "25000.00",
+            "paid_amount": "25000.00",
+            "balance": "0.00",
+            "date_raw": "18-04-2026 (12500) + 31/10/2026 (12500)",
+            "payment_mode": "Online",
+            "erp_note": "800 DISCOUNT",
+            "auto_filled_fields": ["Admission No", "Contact"],
+        },
+    ]
+    xlsx_bytes = build_autofilled_fee_xlsx(autofilled_sample, [])
+    assert xlsx_bytes[:4] == b"PK\x03\x04"
+
+    reparsed = parse_fee_workbook(xlsx_bytes)
+    by_adm = {r["admission_no"]: r for r in reparsed["rows"]}
+    assert set(by_adm.keys()) == {"A26-44", "A26-50"}
+    assert by_adm["A26-44"]["student_name"] == "Aahan"
+    assert by_adm["A26-44"]["father_name"] == "Mukesh"
+    assert by_adm["A26-44"]["phone"] == "9996613930"
+    assert by_adm["A26-44"]["village"] == "Jamal"
+    assert by_adm["A26-44"]["class_name"] == "Nursery"
+    assert by_adm["A26-44"]["section_name"] == "Uranus"
+    assert by_adm["A26-44"]["net_amount"] == Decimal("25800.00")
+    assert by_adm["A26-44"]["paid_amount"] == Decimal("22000.00")
+    assert by_adm["A26-44"]["balance"] == Decimal("3800.00")
+
+    assert by_adm["A26-50"]["concession_amount"] == Decimal("800.00")
+    assert by_adm["A26-50"]["net_amount"] == Decimal("25000.00")
+    assert by_adm["A26-50"]["paid_amount"] == Decimal("25000.00")
+    assert by_adm["A26-50"]["balance"] == Decimal("0.00")

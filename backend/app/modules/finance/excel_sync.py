@@ -851,15 +851,15 @@ def parse_fee_workbook(raw: bytes) -> dict[str, Any]:
                 continue
             adm_no = _row_cell(r, role_to_col, "admission_no")
             st_name = _row_cell(r, role_to_col, "student_name")
-            if not adm_no and not st_name:
+            father = _row_cell(r, role_to_col, "father_name")
+            phone_raw = _row_cell(r, role_to_col, "phone")
+            if not adm_no and not st_name and not _extract_phones(phone_raw):
                 continue
             if st_name.lower() in {"total", "grand total", "sub total", "subtotal", "name"}:
                 continue
             if adm_no.lower() in {"total", "grand total", "admission no"}:
                 continue
 
-            father = _row_cell(r, role_to_col, "father_name")
-            phone_raw = _row_cell(r, role_to_col, "phone")
             village = _row_cell(r, role_to_col, "village")
             raw_cls = _row_cell(r, role_to_col, "class_name") or (
                 sheet_name
@@ -1030,6 +1030,7 @@ def parse_fee_workbook(raw: bytes) -> dict[str, Any]:
                     "payment_method": pmt_method,
                     "payment_mode_label": mode_raw.strip(),
                     "payment_ref": pmt_ref,
+                    "date_raw": date_raw.strip(),
                     "erp_note": erp_note.strip(),
                     "installments": installments,
                     "latest_payment_date": latest_pmt_date,
@@ -1248,6 +1249,7 @@ async def sync_excel_bytes_for_school(
     actor_user_id: uuid.UUID | None = None,
     source_label: str = "cloud_link",
     commit: bool = True,
+    include_autofilled_rows: bool = False,
 ) -> dict[str, Any]:
     """Parse, sort, match students, and preview or apply fee updates for a school."""
     sha256 = hashlib.sha256(raw_bytes).hexdigest()
@@ -1303,16 +1305,20 @@ async def sync_excel_bytes_for_school(
                 claimed_in_sheet.add(st_m.id)
 
         # Pass 2: Score (unmatched_row, candidate_student) pairs >= 82 and assign greedily
-        scored_pairs: list[tuple[int, int, Student]] = []
-        for r_i, r in enumerate(sh_rows):
-            if r_i in row_Matched:
-                continue
-            rt = _build_name_tokens(
+        row_toks_cache: list[dict[str, Any]] = [
+            _build_name_tokens(
                 r["student_name"],
                 r.get("father_name") or "",
                 r.get("phone") or "",
                 r.get("village") or "",
             )
+            for r in sh_rows
+        ]
+        scored_pairs: list[tuple[int, int, Student]] = []
+        for r_i, r in enumerate(sh_rows):
+            if r_i in row_Matched:
+                continue
+            rt = row_toks_cache[r_i]
             r_cls_l = (r["class_name"] or "").lower()
             r_sec_l = (r["section_name"] or "").lower()
             raw_cls_l = f"{r.get('raw_class', '')} {r.get('student_name', '')}".lower()
@@ -1329,6 +1335,70 @@ async def sync_excel_bytes_for_school(
                 continue
             row_Matched[r_i] = st
             claimed_in_sheet.add(st.id)
+
+        # Pass 3: Disambiguated unique-student match when multiple details are missing in Excel
+        for r_i, r in enumerate(sh_rows):
+            if r_i in row_Matched:
+                continue
+            rt = row_toks_cache[r_i]
+            r_cls_l = (r["class_name"] or "").lower()
+            r_sec_l = (r["section_name"] or "").lower()
+
+            unclaimed_pool = [
+                (st, c_l, s_l, st_t)
+                for st, c_l, s_l, st_t, _addr_l in stu_meta
+                if st.id not in claimed_in_sheet
+            ]
+
+            cands: list[Student] = []
+            # 3a: Name present, Father & Phone missing -> unique name in Class/Section/school
+            if rt["name"] and not rt["father"] and not rt["phones"]:
+                cands = [
+                    st
+                    for st, c_l, s_l, st_t in unclaimed_pool
+                    if (not r_cls_l or c_l == r_cls_l)
+                    and (not r_sec_l or s_l == r_sec_l)
+                    and (
+                        st_t["name"] == rt["name"]
+                        or (rt["first_ph"] and st_t["first_ph"] == rt["first_ph"])
+                    )
+                ]
+            # 3b: Name missing/nicknamed, Father + 10-digit Phone (+ Class if given) uniquely match
+            elif rt["father_ph"] and rt["phones"]:
+                cands = [
+                    st
+                    for st, c_l, s_l, st_t in unclaimed_pool
+                    if (not r_cls_l or c_l == r_cls_l)
+                    and (not r_sec_l or s_l == r_sec_l)
+                    and bool(rt["phones"] & st_t["phones"])
+                    and (
+                        st_t["father_ph"] == rt["father_ph"]
+                        or (len(rt["father_ck"]) >= 3 and st_t["father_ck"] == rt["father_ck"])
+                    )
+                ]
+            # 3c: Name & Father missing, 10-digit Phone (+ Class/Section if given) uniquely matches
+            elif not rt["name"] and rt["phones"]:
+                cands = [
+                    st
+                    for st, c_l, s_l, st_t in unclaimed_pool
+                    if (not r_cls_l or c_l == r_cls_l)
+                    and (not r_sec_l or s_l == r_sec_l)
+                    and bool(rt["phones"] & st_t["phones"])
+                ]
+            # 3d: Name + Father phonetic match when Phone & Class are missing (scored just below 82)
+            elif rt["first_ph"] and rt["father_ph"] and not rt["phones"]:
+                cands = [
+                    st
+                    for st, c_l, s_l, st_t in unclaimed_pool
+                    if (not r_cls_l or c_l == r_cls_l)
+                    and (not r_sec_l or s_l == r_sec_l)
+                    and st_t["first_ph"] == rt["first_ph"]
+                    and st_t["father_ph"] == rt["father_ph"]
+                ]
+
+            if len(cands) == 1:
+                row_Matched[r_i] = cands[0]
+                claimed_in_sheet.add(cands[0].id)
 
         for r_i, r in enumerate(sh_rows):
             st_m = row_Matched.get(r_i)
@@ -1399,7 +1469,11 @@ async def sync_excel_bytes_for_school(
     updated_count = 0
     created_count = 0
     unchanged_count = 0
+    auto_filled_records_count = 0
+    erp_profiles_enriched_count = 0
+    auto_filled_breakdown: dict[str, int] = {}
     preview_rows: list[dict[str, Any]] = []
+    autofilled_rows: list[dict[str, Any]] = []
 
     acad_sess: AcademicSession | None = None
     fee_head: FeeHead | None = None
@@ -1421,6 +1495,69 @@ async def sync_excel_bytes_for_school(
         total_paid_sum += paid_amt
         total_bal_sum += bal_amt
 
+        cls_lbl, sec_lbl, _ = stu_cls_sec.get(
+            st_obj.id, (r["class_name"] or "—", r["section_name"] or "—", 0)
+        )
+
+        # Auto-fill missing Excel cells from matched existing ERP Student + Enrollment record
+        auto_filled_fields: list[str] = []
+        raw_adm = (r.get("admission_no") or "").strip()
+        filled_adm = raw_adm or (st_obj.admission_no or "").strip()
+        if not raw_adm and filled_adm:
+            auto_filled_fields.append("Admission No")
+
+        raw_nm = (r.get("student_name") or "").strip()
+        erp_nm = (st_obj.full_name or "").replace(" undefined", "").strip()
+        filled_nm = erp_nm or raw_nm
+        if not raw_nm and erp_nm:
+            auto_filled_fields.append("Name")
+
+        raw_fa = (r.get("father_name") or "").strip()
+        erp_fa = (st_obj.father_name or "").strip()
+        if erp_fa.upper() in {"N/A", "NA", "-"}:
+            erp_fa = ""
+        filled_fa = erp_fa or raw_fa
+        if not raw_fa and erp_fa:
+            auto_filled_fields.append("Father Name")
+
+        raw_ph_set = _extract_phones(r.get("phone") or "")
+        raw_ph_clean = sorted(raw_ph_set)[0] if raw_ph_set else ""
+        erp_ph = (st_obj.phone or "").strip()
+        filled_ph = raw_ph_clean or erp_ph
+        if not raw_ph_clean and erp_ph:
+            auto_filled_fields.append("Contact")
+
+        raw_vil = (r.get("village") or "").strip()
+        erp_vil = (st_obj.address or st_obj.city or "").strip()
+        filled_vil = raw_vil or erp_vil
+        if not raw_vil and erp_vil:
+            auto_filled_fields.append("Village")
+
+        if not (r.get("class_name") or "").strip() and cls_lbl and cls_lbl != "—":
+            auto_filled_fields.append("Class")
+        if not (r.get("section_name") or "").strip() and sec_lbl and sec_lbl != "—":
+            auto_filled_fields.append("Section")
+
+        if auto_filled_fields:
+            auto_filled_records_count += 1
+            for fld in auto_filled_fields:
+                auto_filled_breakdown[fld] = auto_filled_breakdown.get(fld, 0) + 1
+
+        # Enrich blank fields on existing ERP Student record if Excel provided them
+        if not dry_run:
+            profile_touched = False
+            if not erp_ph and raw_ph_clean:
+                st_obj.phone = raw_ph_clean
+                profile_touched = True
+            if not erp_fa and raw_fa:
+                st_obj.father_name = _HONORIFIC_RE.sub("", raw_fa).strip()
+                profile_touched = True
+            if not (st_obj.address or "").strip() and raw_vil:
+                st_obj.address = raw_vil
+                profile_touched = True
+            if profile_touched:
+                erp_profiles_enriched_count += 1
+
         st_invs = invs_by_student.get(st_obj.id, [])
         primary_inv = next(
             (i for i in st_invs if i.invoice_number.startswith("LED-")),
@@ -1440,10 +1577,6 @@ async def sync_excel_bytes_for_school(
             "paid" if is_fully_settled else ("partial" if target_paid > 0 else "pending")
         )
 
-        cls_lbl, sec_lbl, _ = stu_cls_sec.get(
-            st_obj.id, (r["class_name"] or "—", r["section_name"] or "—", 0)
-        )
-
         if primary_inv is None:
             action_tag = "create"
             created_count += 1
@@ -1459,22 +1592,31 @@ async def sync_excel_bytes_for_school(
             action_tag = "update"
             updated_count += 1
 
-        if len(preview_rows) < 50:
-            preview_rows.append(
-                {
-                    "admission_no": st_obj.admission_no,
-                    "student_name": (st_obj.full_name or "").replace(" undefined", "").strip(),
-                    "class_section": f"{cls_lbl} - {sec_lbl}",
-                    "gross_amount": str(target_gross),
-                    "concession_amount": str(conc_amt),
-                    "misc_amount": str(misc_amt),
-                    "net_amount": str(net_amt),
-                    "paid_amount": str(paid_amt),
-                    "balance": str(bal_amt),
-                    "payment_mode": r.get("payment_mode_label") or r.get("payment_method") or "—",
-                    "action": action_tag,
-                }
-            )
+        row_summary_obj = {
+            "admission_no": filled_adm,
+            "student_name": filled_nm,
+            "father_name": filled_fa or "—",
+            "phone": filled_ph or "—",
+            "village": filled_vil or "—",
+            "class_name": cls_lbl,
+            "section_name": sec_lbl,
+            "class_section": f"{cls_lbl} - {sec_lbl}",
+            "gross_amount": str(target_gross),
+            "concession_amount": str(conc_amt),
+            "misc_amount": str(misc_amt),
+            "net_amount": str(net_amt),
+            "paid_amount": str(paid_amt),
+            "balance": str(bal_amt),
+            "date_raw": r.get("date_raw") or r.get("latest_payment_date") or "",
+            "payment_mode": r.get("payment_mode_label") or r.get("payment_method") or "—",
+            "erp_note": r.get("erp_note") or "",
+            "auto_filled_fields": auto_filled_fields,
+            "action": action_tag,
+        }
+        if len(preview_rows) < 1000:
+            preview_rows.append(row_summary_obj)
+        if include_autofilled_rows:
+            autofilled_rows.append(row_summary_obj)
 
         if dry_run or action_tag == "unchanged":
             continue
@@ -1606,7 +1748,7 @@ async def sync_excel_bytes_for_school(
 
     unique_rows_count = len(matched_items) + len(unmatched_rows)
     now_iso = datetime.now(UTC).isoformat()
-    summary = {
+    summary: dict[str, Any] = {
         "sha256": sha256,
         "source": source_label,
         "dry_run": dry_run,
@@ -1615,6 +1757,9 @@ async def sync_excel_bytes_for_school(
         "total_excel_rows": unique_rows_count,
         "raw_sheet_rows_scanned": len(all_rows),
         "matched_students": len(matched_items),
+        "auto_filled_records_count": auto_filled_records_count,
+        "auto_filled_breakdown": auto_filled_breakdown,
+        "erp_profiles_enriched_count": erp_profiles_enriched_count,
         "created_count": created_count,
         "updated_count": updated_count,
         "unchanged_count": unchanged_count,
@@ -1627,6 +1772,9 @@ async def sync_excel_bytes_for_school(
             "balance": str(_q2(total_bal_sum)),
         },
     }
+    if include_autofilled_rows:
+        summary["autofilled_rows"] = autofilled_rows
+        summary["all_unmatched_rows"] = unmatched_rows
 
     if not dry_run:
         settings_row = (
@@ -1643,7 +1791,10 @@ async def sync_excel_bytes_for_school(
             cfg["last_status"] = "ok"
             cfg["last_error"] = None
             cfg["last_summary"] = {
-                k: v for k, v in summary.items() if k not in {"preview_rows", "unmatched_rows"}
+                k: v
+                for k, v in summary.items()
+                if k
+                not in {"preview_rows", "unmatched_rows", "autofilled_rows", "all_unmatched_rows"}
             }
             nd["fee_excel_sync"] = cfg
             settings_row.notification_defaults = nd
@@ -1652,6 +1803,184 @@ async def sync_excel_bytes_for_school(
             await session.commit()
 
     return summary
+
+
+def _index_to_col_letters(idx: int) -> str:
+    n = idx + 1
+    chars: list[str] = []
+    while n > 0:
+        n, rem = divmod(n - 1, 26)
+        chars.append(chr(ord("A") + rem))
+    return "".join(reversed(chars))
+
+
+def _xml_esc(val: str) -> str:
+    return (
+        val.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
+    )
+
+
+def build_autofilled_fee_xlsx(
+    autofilled_rows: list[dict[str, Any]],
+    unmatched_rows: list[dict[str, Any]] | None = None,
+) -> bytes:
+    """Build a standard OpenXML .xlsx workbook with all missing student fields auto-filled."""
+    headers = [
+        "Sr NO.",
+        "Admission No",
+        "Name",
+        "Father Name",
+        "Contact",
+        "Village",
+        "Class",
+        "Opening Balance",
+        "Date",
+        "Paid Fess",
+        "Pending Fees",
+        "Mode",
+        "ERP",
+        "Auto-Filled From ERP",
+    ]
+    sheet_rows: list[list[tuple[str, Any]]] = [[("s", h) for h in headers]]
+
+    sr = 1
+    for r in autofilled_rows:
+        sec = r.get("section_name") or ""
+        cls = r.get("class_name") or ""
+        if cls == "10th":
+            cls_cell = "10th"
+        elif sec.lower() == "neptune":
+            cls_cell = f"{cls} (N)"
+        elif sec.lower() == "uranus":
+            cls_cell = f"{cls} (U)"
+        elif sec and sec != "—":
+            cls_cell = f"{cls} ({sec})"
+        else:
+            cls_cell = cls
+
+        opening_num = float(Decimal(str(r.get("gross_amount") or r.get("net_amount") or "0")))
+        paid_num = float(Decimal(str(r.get("paid_amount") or "0")))
+        bal_num = float(Decimal(str(r.get("balance") or "0")))
+        note_parts: list[str] = []
+        if Decimal(str(r.get("concession_amount") or "0")) > 0:
+            disc_i = int(Decimal(str(r["concession_amount"])))
+            note_parts.append(f"{disc_i} DISCOUNT")
+        elif r.get("erp_note"):
+            note_parts.append(str(r["erp_note"]))
+
+        fa_cell = "" if r.get("father_name") == "—" else str(r.get("father_name") or "")
+        ph_cell = "" if r.get("phone") == "—" else str(r.get("phone") or "")
+        vil_cell = "" if r.get("village") == "—" else str(r.get("village") or "")
+        mode_cell = "" if r.get("payment_mode") == "—" else str(r.get("payment_mode") or "")
+        filled_tag = ", ".join(r.get("auto_filled_fields") or [])
+
+        sheet_rows.append(
+            [
+                ("n", sr),
+                ("s", str(r.get("admission_no") or "")),
+                ("s", str(r.get("student_name") or "")),
+                ("s", fa_cell),
+                ("s", ph_cell),
+                ("s", vil_cell),
+                ("s", cls_cell),
+                ("n", opening_num),
+                ("s", str(r.get("date_raw") or "")),
+                ("n", paid_num),
+                ("n", bal_num),
+                ("s", mode_cell),
+                ("s", " | ".join(note_parts)),
+                ("s", filled_tag),
+            ]
+        )
+        sr += 1
+
+    for u in unmatched_rows or []:
+        sheet_rows.append(
+            [
+                ("n", sr),
+                ("s", str(u.get("admission_no") or "")),
+                ("s", str(u.get("student_name") or "")),
+                ("s", str(u.get("father_name") or "")),
+                ("s", ""),
+                ("s", ""),
+                ("s", str(u.get("class_name") or "")),
+                ("n", float(Decimal(str(u.get("net_amount") or "0")))),
+                ("s", ""),
+                ("n", float(Decimal(str(u.get("paid_amount") or "0")))),
+                ("n", float(Decimal(str(u.get("balance") or "0")))),
+                ("s", ""),
+                ("s", ""),
+                ("s", "UNMATCHED"),
+            ]
+        )
+        sr += 1
+
+    xml_rows: list[str] = []
+    for r_idx, row_cells in enumerate(sheet_rows, start=1):
+        c_xml: list[str] = []
+        for c_idx, (kind, val) in enumerate(row_cells):
+            ref = f"{_index_to_col_letters(c_idx)}{r_idx}"
+            if kind == "n":
+                c_xml.append(f'<c r="{ref}"><v>{val}</v></c>')
+            else:
+                c_xml.append(
+                    f'<c r="{ref}" t="inlineStr"><is><t xml:space="preserve">'
+                    f"{_xml_esc(str(val))}</t></is></c>"
+                )
+        xml_rows.append(f'<row r="{r_idx}">{"".join(c_xml)}</row>')
+
+    sheet_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+        f"<sheetData>{''.join(xml_rows)}</sheetData>"
+        "</worksheet>"
+    )
+    workbook_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+        'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+        "<sheets>"
+        '<sheet name="FEE RECORD" sheetId="1" r:id="rId1"/>'
+        "</sheets>"
+        "</workbook>"
+    )
+    wb_rels_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        '<Relationship Id="rId1" '
+        'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" '
+        'Target="worksheets/sheet1.xml"/>'
+        "</Relationships>"
+    )
+    root_rels_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        '<Relationship Id="rId1" '
+        'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" '
+        'Target="xl/workbook.xml"/>'
+        "</Relationships>"
+    )
+    content_types_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+        '<Default Extension="rels" '
+        'ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+        '<Default Extension="xml" ContentType="application/xml"/>'
+        '<Override PartName="/xl/workbook.xml" '
+        'ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
+        '<Override PartName="/xl/worksheets/sheet1.xml" '
+        'ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+        "</Types>"
+    )
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("[Content_Types].xml", content_types_xml)
+        zf.writestr("_rels/.rels", root_rels_xml)
+        zf.writestr("xl/workbook.xml", workbook_xml)
+        zf.writestr("xl/_rels/workbook.xml.rels", wb_rels_xml)
+        zf.writestr("xl/worksheets/sheet1.xml", sheet_xml)
+    return buf.getvalue()
 
 
 async def poll_all_schools_cloud_excel_once() -> None:
