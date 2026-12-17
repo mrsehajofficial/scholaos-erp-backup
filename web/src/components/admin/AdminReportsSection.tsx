@@ -2,6 +2,7 @@
 
 import {
   ArrowLeft,
+  ArrowUpRight,
   Banknote,
   BarChart3,
   BookOpenText,
@@ -16,8 +17,11 @@ import {
   Receipt,
   School,
   Trash2,
+  User,
   X,
 } from "lucide-react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, Badge, Button, Card, Input, PageHeader, StatCard } from "@/components/ui/primitives";
 import { PrincipalWorkspace } from "@/components/workspaces/principal-workspace";
@@ -179,6 +183,17 @@ const REPORT_CARDS: Array<{
 ];
 
 export function AdminReportsSection() {
+  const pathname = usePathname();
+  const workspaceSlug = useMemo(() => {
+    const src = pathname || (typeof window !== "undefined" ? window.location.pathname : "");
+    const m = src.match(/^\/workspace\/([^/]+)/);
+    return m?.[1] || "admin";
+  }, [pathname]);
+  const studentProfileHref = useCallback(
+    (studentId: string) => `/workspace/${workspaceSlug}/students/${encodeURIComponent(studentId)}`,
+    [workspaceSlug],
+  );
+
   const [view, setView] = useState<ReportView>("home");
   const [invoices, setInvoices] = useState<InvoiceRow[]>([]);
   const [payments, setPayments] = useState<PaymentRow[]>([]);
@@ -1598,11 +1613,34 @@ export function AdminReportsSection() {
               return (
                 <>
                   <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
-                    <StatCard
-                      label="Student"
-                      value={targetInv.student_name}
-                      hint={`${targetInv.guardian_name ? `Guardian: ${targetInv.guardian_name} • ` : ""}Adm ${targetInv.admission_no} • ${targetInv.class_name} ${targetInv.section_name}`}
-                    />
+                    <div className="rounded-xl border border-slate-200/90 bg-white p-4 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
+                      <div className="flex h-full flex-col justify-between gap-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-semibold uppercase tracking-[0.045em] text-slate-500">
+                            Student
+                          </span>
+                          <Link
+                            href={studentProfileHref(targetInv.student_id)}
+                            aria-label={`View Profile ${targetInv.student_name}`}
+                            className="inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50/80 px-2 py-0.5 text-[11px] font-semibold text-blue-700 transition hover:border-blue-300 hover:bg-blue-100 print:hidden"
+                          >
+                            <User className="h-3 w-3" />
+                            <span>View Profile</span>
+                            <ArrowUpRight className="h-3 w-3" />
+                          </Link>
+                        </div>
+                        <Link
+                          href={studentProfileHref(targetInv.student_id)}
+                          title={`Open ${targetInv.student_name}'s full profile`}
+                          className="inline-flex items-center gap-1 text-2xl font-bold tracking-tight text-slate-900 transition hover:text-blue-700 hover:underline"
+                        >
+                          <span className="truncate">{targetInv.student_name}</span>
+                        </Link>
+                        <span className="border-t border-slate-100 pt-2 text-[11px] font-medium text-slate-500">
+                          {`${targetInv.guardian_name ? `Guardian: ${targetInv.guardian_name} • ` : ""}Adm ${targetInv.admission_no} • ${targetInv.class_name} ${targetInv.section_name}`}
+                        </span>
+                      </div>
+                    </div>
                     <StatCard
                       label="Total Fee"
                       value={inr(totNet)}
