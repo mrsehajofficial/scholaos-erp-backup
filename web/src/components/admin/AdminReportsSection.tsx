@@ -1169,7 +1169,9 @@ export function AdminReportsSection() {
                 entryId: string;
                 kind: LedgerEntryKind;
                 invoiceId: string;
+                invoiceNumber: string;
                 paymentId?: string;
+                paidAtRaw?: string;
                 linkedPaymentsCount: number;
                 rawMethod: string;
                 date: string;
@@ -1180,6 +1182,12 @@ export function AdminReportsSection() {
                 credit: number;
                 balance: number;
               };
+              const stProfile = studentMap.get(targetInv.student_id);
+              const stFatherName = stProfile?.father_name ?? "";
+              const stAddress = [stProfile?.address, stProfile?.city, stProfile?.state]
+                .filter(Boolean)
+                .join(", ");
+
               const rawEntries: Array<Omit<LedgerEntry, "balance">> = [];
               for (const inv of stInvoices) {
                 const invDate =
@@ -1200,6 +1208,7 @@ export function AdminReportsSection() {
                     entryId: `inv-base:${inv.id}`,
                     kind: "invoice_base",
                     invoiceId: inv.id,
+                    invoiceNumber: inv.invoice_number,
                     linkedPaymentsCount: linkedPmtsCount,
                     rawMethod: "",
                     date: invDate,
@@ -1213,6 +1222,7 @@ export function AdminReportsSection() {
                     entryId: `inv-misc:${inv.id}`,
                     kind: "invoice_misc",
                     invoiceId: inv.id,
+                    invoiceNumber: inv.invoice_number,
                     linkedPaymentsCount: 0,
                     rawMethod: "",
                     date: invDate,
@@ -1227,6 +1237,7 @@ export function AdminReportsSection() {
                     entryId: `inv-misc:${inv.id}`,
                     kind: "invoice_misc",
                     invoiceId: inv.id,
+                    invoiceNumber: inv.invoice_number,
                     linkedPaymentsCount: linkedPmtsCount,
                     rawMethod: "",
                     date: invDate,
@@ -1241,6 +1252,7 @@ export function AdminReportsSection() {
                     entryId: `inv-base:${inv.id}`,
                     kind: "invoice_base",
                     invoiceId: inv.id,
+                    invoiceNumber: inv.invoice_number,
                     linkedPaymentsCount: linkedPmtsCount,
                     rawMethod: "",
                     date: invDate,
@@ -1256,6 +1268,7 @@ export function AdminReportsSection() {
                     entryId: `inv-conc:${inv.id}`,
                     kind: "invoice_concession",
                     invoiceId: inv.id,
+                    invoiceNumber: inv.invoice_number,
                     linkedPaymentsCount: 0,
                     rawMethod: "",
                     date: invDate,
@@ -1277,7 +1290,9 @@ export function AdminReportsSection() {
                   entryId: `pmt:${p.id}`,
                   kind: "payment",
                   invoiceId: p.invoice_id || targetInv.id,
+                  invoiceNumber: p.invoice_number || targetInv.invoice_number,
                   paymentId: p.id,
+                  paidAtRaw: p.paid_at,
                   linkedPaymentsCount: 0,
                   rawMethod: p.method || "cash",
                   date: p.date_iso,
@@ -1294,6 +1309,48 @@ export function AdminReportsSection() {
                 running = Math.max(0, running + e.debit - e.credit);
                 return { ...e, balance: running };
               });
+
+              const printLedgerEntryReceipt = (row: LedgerEntry) => {
+                const isPayment = row.kind === "payment";
+                const isConc = row.kind === "invoice_concession";
+                const isMisc = row.kind === "invoice_misc";
+                openLandscapeReceiptWindow({
+                  schoolName: "Cosmonaut International School",
+                  documentSubtitle: isPayment
+                    ? "Fee Payment Receipt"
+                    : isConc
+                      ? "Fee Concession Receipt"
+                      : isMisc
+                        ? "Miscellaneous Fee Receipt"
+                        : "Fee Ledger Receipt",
+                  receiptNumber: row.ref,
+                  invoiceNumber: row.ref !== row.invoiceNumber ? row.invoiceNumber : undefined,
+                  paidAt: row.paidAtRaw || row.date,
+                  studentName: targetInv.student_name,
+                  admissionNo: targetInv.admission_no,
+                  fatherName: stFatherName,
+                  address: stAddress,
+                  className: targetInv.class_name,
+                  sectionName: targetInv.section_name,
+                  description: row.particulars,
+                  paymentMode: isPayment
+                    ? row.mode
+                    : isConc
+                      ? "CONCESSION"
+                      : "FEE LEDGER",
+                  totalFee: inr(totNet),
+                  totalPaid: inr(totPaid),
+                  pendingFee: inr(totBal),
+                  amountLabel: isPayment
+                    ? "Receipt Amount"
+                    : isConc
+                      ? "Concession Amount"
+                      : isMisc
+                        ? "Miscellaneous Amount"
+                        : "Fee Amount",
+                  amountFormatted: inr(isPayment || isConc ? row.credit : row.debit),
+                });
+              };
 
               const toEditableTarget = (row: LedgerEntry): EditableLedgerTarget => ({
                 entryId: row.entryId,
@@ -1570,6 +1627,15 @@ export function AdminReportsSection() {
                             </td>
                             <td className="px-3 py-2 text-right whitespace-nowrap print:hidden">
                               <div className="inline-flex items-center justify-end gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => printLedgerEntryReceipt(row)}
+                                  aria-label={`Receipt ${row.ref}`}
+                                  className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-emerald-200 bg-white px-2 py-1 text-[11px] font-semibold text-emerald-700 transition hover:border-emerald-300 hover:bg-emerald-50"
+                                >
+                                  <Receipt className="h-3 w-3" />
+                                  <span>Receipt</span>
+                                </button>
                                 <button
                                   type="button"
                                   onClick={() => openEditLedgerEntry(toEditableTarget(row))}

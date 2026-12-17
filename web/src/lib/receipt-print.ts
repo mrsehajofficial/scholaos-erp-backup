@@ -5,6 +5,7 @@ const esc = (s: string) =>
 
 export interface PrintableReceiptData {
   schoolName?: string;
+  documentSubtitle?: string;
   logoUrl?: string;
   receiptNumber: string;
   invoiceNumber?: string;
@@ -25,9 +26,19 @@ export interface PrintableReceiptData {
   amountFormatted: string;
 }
 
+function formatReceiptDate(raw: string): string {
+  const trimmed = (raw || "").trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    return new Date(`${trimmed}T12:00:00`).toLocaleDateString("en-IN");
+  }
+  const parsed = new Date(trimmed);
+  return Number.isNaN(parsed.getTime()) ? trimmed : parsed.toLocaleString("en-IN");
+}
+
 function renderCopy(d: PrintableReceiptData, copyLabel: string): string {
   const classSection = [d.className, d.sectionName].filter(Boolean).join(" - ") || "—";
   const schoolTitle = d.schoolName || "Cosmonaut International School";
+  const docSubtitle = d.documentSubtitle || "Fee Payment Receipt";
   const logoSrc = d.logoUrl || SCHOOL_LOGO_DATA_URI;
 
   return `<div class="copy">
@@ -37,7 +48,7 @@ function renderCopy(d: PrintableReceiptData, copyLabel: string): string {
         <img class="logo" src="${esc(logoSrc)}" alt="${esc(schoolTitle)} Logo" />
         <div class="brand-text">
           <h1>${esc(schoolTitle)}</h1>
-          <p>Fee Payment Receipt</p>
+          <p>${esc(docSubtitle)}</p>
         </div>
       </div>
       <span class="badge">${esc(copyLabel)}</span>
@@ -47,7 +58,7 @@ function renderCopy(d: PrintableReceiptData, copyLabel: string): string {
     <tr><td class="k">Receipt No.</td><td>${esc(d.receiptNumber)}</td></tr>
     ${d.invoiceNumber ? `<tr><td class="k">Invoice Ref.</td><td>${esc(d.invoiceNumber)}</td></tr>` : ""}
     ${d.sessionName ? `<tr><td class="k">Session</td><td>${esc(d.sessionName)}</td></tr>` : ""}
-    <tr><td class="k">Date</td><td>${esc(new Date(d.paidAt).toLocaleString("en-IN"))}</td></tr>
+    <tr><td class="k">Date</td><td>${esc(formatReceiptDate(d.paidAt))}</td></tr>
     <tr><td class="k">Student</td><td>${esc(d.studentName)} (Adm. ${esc(d.admissionNo)})</td></tr>
     <tr><td class="k">Father Name</td><td>${esc(d.fatherName || "—")}</td></tr>
     <tr><td class="k">Address</td><td>${esc(d.address || "—")}</td></tr>

@@ -4,18 +4,24 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AdminReportsSection } from "@/components/admin/AdminReportsSection";
 
 const apiRequestMock = vi.fn();
+const openReceiptMock = vi.fn();
 
 vi.mock("@/lib/api-client", () => ({
   apiRequest: (...args: unknown[]) => apiRequestMock(...args),
+}));
+
+vi.mock("@/lib/receipt-print", () => ({
+  openLandscapeReceiptWindow: (...args: unknown[]) => openReceiptMock(...args),
 }));
 
 vi.mock("@/components/workspaces/principal-workspace", () => ({
   PrincipalWorkspace: () => <div>PrincipalWorkspaceMock</div>,
 }));
 
-describe("Student Fee Ledger per-entry Edit and Delete actions", () => {
+describe("Student Fee Ledger per-entry Receipt, Edit, and Delete actions", () => {
   beforeEach(() => {
     apiRequestMock.mockReset();
+    openReceiptMock.mockReset();
   });
 
   it("edits and deletes individual fee ledger entries and refreshes live totals", async () => {
@@ -117,10 +123,19 @@ describe("Student Fee Ledger per-entry Edit and Delete actions", () => {
     // Open Student Fee Ledger report card
     fireEvent.click(await screen.findByText("Student Fee Ledger"));
     expect(await screen.findByText("LED-2627-0586")).toBeInTheDocument();
+    expect(screen.getByLabelText("Receipt LED-2627-0586")).toBeInTheDocument();
     expect(screen.getByLabelText("Edit LED-2627-0586")).toBeInTheDocument();
     expect(screen.getByLabelText("Delete LED-2627-0586")).toBeInTheDocument();
+    expect(screen.getByLabelText("Receipt 23")).toBeInTheDocument();
     expect(screen.getByLabelText("Edit 23")).toBeInTheDocument();
     expect(screen.getByLabelText("Delete 23")).toBeInTheDocument();
+
+    // Print receipt for both fee entry and payment entry
+    fireEvent.click(screen.getByLabelText("Receipt LED-2627-0586"));
+    fireEvent.click(screen.getByLabelText("Receipt 23"));
+    expect(openReceiptMock).toHaveBeenCalledTimes(2);
+    expect(openReceiptMock.mock.calls[0]?.[0]?.receiptNumber).toBe("LED-2627-0586");
+    expect(openReceiptMock.mock.calls[1]?.[0]?.receiptNumber).toBe("23");
 
     // Edit payment receipt 23 from ₹15,000 -> ₹18,000
     fireEvent.click(screen.getByLabelText("Edit 23"));
