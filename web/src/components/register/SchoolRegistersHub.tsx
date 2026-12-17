@@ -65,7 +65,7 @@ export function SchoolRegistersHub() {
   }, []);
 
   return (
-    <div className="space-y-3 sm:space-y-4">
+    <div className="min-w-0 max-w-full space-y-3 sm:space-y-4">
       {/* Mobile: Compact 1-Row Segmented Pill Bar (saves vertical phone screen space) */}
       <div className="flex gap-1.5 overflow-x-auto rounded-xl border border-slate-200 bg-white p-1.5 sm:hidden print:hidden">
         {SCHOOL_REGISTER_BOOKS.map((book) => {

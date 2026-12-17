@@ -683,7 +683,7 @@ export function LdpObservationRegisterSection() {
   );
 
   return (
-    <div className="space-y-4">
+    <div className="min-w-0 max-w-full space-y-4">
       {/* Datalists for fast student & task autocomplete */}
       <datalist id={datalistId}>
         <option value="All" />
@@ -957,7 +957,7 @@ export function LdpObservationRegisterSection() {
           </Card>
 
           {/* Physical Register Paper Sheet: Monthly Duty Roster */}
-          <div className="rounded-xl border-2 border-slate-800 bg-white p-4 shadow-xs">
+          <div className="min-w-0 max-w-full overflow-hidden rounded-xl border-2 border-slate-800 bg-white p-4 shadow-xs">
             {/* Authentic Paper Header: Class:- ... Month:- ... */}
             <div className="mb-3 flex flex-wrap items-baseline justify-between gap-4 border-b-2 border-slate-800 pb-2">
               <div className="text-sm font-extrabold tracking-wide text-slate-900">
@@ -980,28 +980,41 @@ export function LdpObservationRegisterSection() {
               </div>
             </div>
 
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[1060px] border-collapse border border-slate-800 text-xs">
+            <div className="w-full overflow-x-auto pb-1">
+              <table
+                style={{
+                  width: `${228 + dutyColumns.length * 144}px`,
+                  minWidth: "100%",
+                }}
+                className="table-fixed border-separate border-spacing-0 border-t border-l border-slate-800 text-xs"
+              >
+                <colgroup>
+                  <col style={{ width: "228px" }} />
+                  {dutyColumns.map((col) => (
+                    <col key={col.id} style={{ width: "144px" }} />
+                  ))}
+                </colgroup>
                 <thead>
                   {/* Row 1: Subject | Eng. | Sci. | Maths | S.St. ... */}
                   <tr className="bg-slate-100">
-                    <th className="w-44 border border-slate-800 px-2.5 py-1.5 text-left font-extrabold text-slate-900">
+                    <th className="w-[228px] border-r-2 border-b border-slate-800 bg-slate-100 px-3 py-2 text-left text-xs font-extrabold normal-case tracking-normal text-slate-900 sm:sticky sm:left-0 sm:z-10">
                       Subject
                     </th>
                     {dutyColumns.map((col) => (
                       <th
                         key={col.id}
-                        className="min-w-[92px] border border-slate-800 p-1 text-center font-bold text-slate-900"
+                        className="w-[144px] border-r border-b border-slate-800 bg-slate-100 p-1.5 text-center text-xs font-bold normal-case tracking-normal text-slate-900"
                       >
                         <input
                           type="text"
+                          size={1}
                           value={col.subject}
                           disabled={!canEdit}
                           onChange={(e) =>
                             handleUpdateDutyColumn(col.id, "subject", e.target.value)
                           }
                           aria-label={`Subject ${col.id}`}
-                          className="w-full bg-transparent text-center text-xs font-extrabold text-slate-900 focus:bg-blue-50 focus:outline-none"
+                          className="block w-full min-w-0 rounded bg-transparent px-1.5 py-0.5 text-center text-xs font-extrabold text-slate-900 focus:bg-white focus:outline-none"
                         />
                       </th>
                     ))}
@@ -1009,32 +1022,35 @@ export function LdpObservationRegisterSection() {
 
                   {/* Row 2: Duties / Date | 24/4 | 25/4 ... + Observe -> trigger */}
                   <tr className="bg-slate-50">
-                    <th className="border border-slate-800 px-2.5 py-1.5 text-left font-extrabold text-slate-900">
+                    <th className="w-[228px] border-r-2 border-b border-slate-800 bg-slate-50 px-3 py-2 text-left align-middle text-xs font-extrabold normal-case tracking-normal text-slate-900 sm:sticky sm:left-0 sm:z-10">
                       Duties / Date
                     </th>
                     {dutyColumns.map((col, idx) => (
                       <th
                         key={col.id}
-                        className="border border-slate-800 p-1 text-center align-top"
+                        className="w-[144px] border-r border-b border-slate-800 bg-slate-50 p-1.5 text-center align-top normal-case tracking-normal"
                       >
-                        <input
-                          type="text"
-                          value={col.date}
-                          disabled={!canEdit}
-                          onChange={(e) => handleUpdateDutyColumn(col.id, "date", e.target.value)}
-                          placeholder={`dd/mm`}
-                          aria-label={`Date column ${idx + 1}`}
-                          className="w-full rounded border border-transparent bg-transparent px-1 py-0.5 text-center text-xs font-bold text-blue-900 placeholder:font-normal placeholder:text-slate-400 focus:border-blue-400 focus:bg-white focus:outline-none"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => handleOpenObservationFromColumn(col, idx)}
-                          className="mt-1 inline-flex w-full cursor-pointer items-center justify-center gap-0.5 rounded bg-blue-50 px-1 py-0.5 text-[10px] font-bold text-blue-700 hover:bg-blue-100 print:hidden"
-                          title="Open 15-Mark LDP Observation sheet for this date & subject"
-                        >
-                          <span>Observe</span>
-                          <ArrowRight className="h-2.5 w-2.5" />
-                        </button>
+                        <div className="flex flex-col items-stretch gap-1.5">
+                          <input
+                            type="text"
+                            size={1}
+                            value={col.date}
+                            disabled={!canEdit}
+                            onChange={(e) => handleUpdateDutyColumn(col.id, "date", e.target.value)}
+                            placeholder="dd/mm"
+                            aria-label={`Date column ${idx + 1}`}
+                            className="block h-7 w-full min-w-0 rounded border border-slate-300 bg-white px-2 text-center text-xs font-bold text-blue-900 placeholder:font-normal placeholder:text-slate-400 focus:border-blue-600 focus:outline-none"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => handleOpenObservationFromColumn(col, idx)}
+                            className="inline-flex h-6 w-full cursor-pointer items-center justify-center gap-1 rounded border border-blue-200 bg-blue-50 px-2 text-[11px] font-bold text-blue-700 transition hover:border-blue-300 hover:bg-blue-100 print:hidden"
+                            title="Open 15-Mark LDP Observation sheet for this date & subject"
+                          >
+                            <span>Observe</span>
+                            <ArrowRight className="h-3 w-3 shrink-0" />
+                          </button>
+                        </div>
                       </th>
                     ))}
                   </tr>
@@ -1044,13 +1060,17 @@ export function LdpObservationRegisterSection() {
                   {LDP_DUTY_ROWS.map((row) => (
                     <tr
                       key={row.duty}
-                      className={row.defaultAll ? "bg-slate-50/80" : "hover:bg-blue-50/30"}
+                      className={row.defaultAll ? "bg-slate-50" : "group bg-white hover:bg-blue-50/40"}
                     >
-                      <td className="border border-slate-800 px-2.5 py-1.5 font-bold text-slate-900">
-                        <div className="flex items-center justify-between gap-1">
-                          <span>{row.duty}</span>
+                      <td
+                        className={`w-[228px] border-r-2 border-b border-slate-800 px-3 py-1.5 font-bold text-slate-900 sm:sticky sm:left-0 sm:z-10 ${
+                          row.defaultAll ? "bg-slate-50" : "bg-white group-hover:bg-blue-50"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="whitespace-nowrap">{row.duty}</span>
                           {row.pairedHint ? (
-                            <span className="rounded bg-amber-100 px-1 text-[9px] font-semibold text-amber-800 print:hidden">
+                            <span className="shrink-0 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 print:hidden">
                               Pair
                             </span>
                           ) : null}
@@ -1058,20 +1078,29 @@ export function LdpObservationRegisterSection() {
                       </td>
                       {dutyColumns.map((col, idx) => {
                         const cellVal = dutyCells[row.duty]?.[col.id] ?? "";
+                        const isDefaultAllValue =
+                          Boolean(row.defaultAll) && cellVal.trim().toLowerCase() === "all";
                         return (
-                          <td key={col.id} className="border border-slate-800 p-0.5">
+                          <td
+                            key={col.id}
+                            className="w-[144px] border-r border-b border-slate-800 p-1"
+                          >
                             <input
                               type="text"
-                              list={row.pairedHint ? undefined : datalistId}
+                              size={1}
+                              list={
+                                row.pairedHint || isDefaultAllValue ? undefined : datalistId
+                              }
                               value={cellVal}
+                              title={cellVal || undefined}
                               disabled={!canEdit}
                               onChange={(e) =>
                                 handleUpdateDutyCell(row.duty, col.id, e.target.value)
                               }
                               placeholder={row.pairedHint ? "Name 1, Name 2" : ""}
                               aria-label={`${row.duty} column ${idx + 1}`}
-                              className={`w-full px-1.5 py-1 text-center text-xs focus:bg-blue-50 focus:outline-none ${
-                                row.defaultAll && cellVal.toLowerCase() === "all"
+                              className={`hide-datalist-arrow block w-full min-w-0 truncate rounded bg-transparent px-2 py-1 text-center text-xs focus:bg-blue-50 focus:text-clip focus:outline-none ${
+                                isDefaultAllValue
                                   ? "font-extrabold tracking-wide text-slate-700"
                                   : "font-medium text-slate-900"
                               }`}
@@ -1194,7 +1223,7 @@ export function LdpObservationRegisterSection() {
           </Card>
 
           {/* Physical Register Paper Sheet: LDP Observation (15 Marks) */}
-          <div className="rounded-xl border-2 border-slate-800 bg-white p-4 shadow-xs">
+          <div className="min-w-0 max-w-full overflow-hidden rounded-xl border-2 border-slate-800 bg-white p-4 shadow-xs">
             {/* Paper Header: Date top-left, LDP Observation centered, Subject top-right */}
             <div className="mb-3 grid grid-cols-1 items-end gap-2 border-b-2 border-slate-800 pb-2.5 sm:grid-cols-3">
               <div className="flex items-center gap-2 text-xs font-bold text-slate-800">
@@ -1239,23 +1268,33 @@ export function LdpObservationRegisterSection() {
             </div>
 
             {/* 11-Column Stage Rubric Table */}
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[1040px] border-collapse border border-slate-800 text-xs">
+            <div className="w-full overflow-x-auto pb-1">
+              <table className="w-full min-w-[1210px] table-fixed border-collapse border border-slate-800 text-xs">
+                <colgroup>
+                  <col style={{ width: "64px" }} />
+                  <col style={{ width: "196px" }} />
+                  <col style={{ width: "184px" }} />
+                  {LDP_RUBRIC_COLUMNS.map((col) => (
+                    <col key={col.key} style={{ width: "92px" }} />
+                  ))}
+                  <col style={{ width: "92px" }} />
+                  {canEdit ? <col className="print:hidden" style={{ width: "36px" }} /> : null}
+                </colgroup>
                 <thead>
                   <tr className="bg-slate-100 text-slate-900">
-                    <th className="w-16 border border-slate-800 px-1.5 py-2 text-center font-extrabold">
+                    <th className="border border-slate-800 px-1.5 py-2 text-center text-xs font-extrabold whitespace-normal normal-case tracking-normal text-slate-900">
                       Roll No.
                     </th>
-                    <th className="min-w-[165px] border border-slate-800 px-2 py-2 text-left font-extrabold">
+                    <th className="border border-slate-800 px-2.5 py-2 text-left text-xs font-extrabold whitespace-normal normal-case tracking-normal text-slate-900">
                       Name
                     </th>
-                    <th className="min-w-[155px] border border-slate-800 px-2 py-2 text-left font-extrabold">
+                    <th className="border border-slate-800 px-2.5 py-2 text-left text-xs font-extrabold whitespace-normal normal-case tracking-normal text-slate-900">
                       LDP Task
                     </th>
                     {LDP_RUBRIC_COLUMNS.map((col) => (
                       <th
                         key={col.key}
-                        className="w-24 border border-slate-800 px-1.5 py-2 text-center font-extrabold leading-tight"
+                        className="border border-slate-800 px-1.5 py-2 text-center text-xs font-extrabold leading-tight whitespace-normal normal-case tracking-normal text-slate-900"
                       >
                         <div>{col.shortLabel}</div>
                         <div className="mt-0.5 text-[11px] font-bold text-slate-700">
@@ -1263,12 +1302,12 @@ export function LdpObservationRegisterSection() {
                         </div>
                       </th>
                     ))}
-                    <th className="w-24 border border-slate-800 bg-amber-50 px-1.5 py-2 text-center font-black leading-tight text-slate-900">
+                    <th className="border border-slate-800 bg-amber-50 px-1.5 py-2 text-center text-xs font-black leading-tight whitespace-normal normal-case tracking-normal text-slate-900">
                       <div>Total Marks</div>
                       <div className="mt-0.5 text-[11px]">(15)</div>
                     </th>
                     {canEdit ? (
-                      <th className="w-8 border border-slate-800 p-1 text-center print:hidden">
+                      <th className="border border-slate-800 p-1 text-center text-xs normal-case tracking-normal print:hidden">
                         ×
                       </th>
                     ) : null}
@@ -1280,9 +1319,10 @@ export function LdpObservationRegisterSection() {
                     const rowTotal = computeLdpRowTotal(row);
                     return (
                       <tr key={row.id} className="hover:bg-blue-50/30">
-                        <td className="border border-slate-800 p-0.5">
+                        <td className="border border-slate-800 p-1">
                           <input
                             type="text"
+                            size={1}
                             value={row.roll_no}
                             disabled={!canEdit}
                             onChange={(e) =>
@@ -1290,38 +1330,42 @@ export function LdpObservationRegisterSection() {
                             }
                             placeholder={String(idx + 1)}
                             aria-label={`Row ${idx + 1} Roll No`}
-                            className="w-full bg-transparent px-1 py-1 text-center text-xs font-semibold text-slate-800 focus:bg-blue-50 focus:outline-none"
+                            className="block w-full min-w-0 bg-transparent px-1 py-1 text-center text-xs font-semibold text-slate-800 focus:bg-blue-50 focus:outline-none"
                           />
                         </td>
 
-                        <td className="border border-slate-800 p-0.5">
+                        <td className="border border-slate-800 p-1">
                           <input
                             type="text"
+                            size={1}
                             list={datalistId}
                             value={row.name}
+                            title={row.name || undefined}
                             disabled={!canEdit}
                             onChange={(e) => handleUpdateObsRow(row.id, "name", e.target.value)}
                             placeholder="Select or type student..."
                             aria-label={`Row ${idx + 1} Student Name`}
-                            className="w-full bg-transparent px-2 py-1 text-xs font-bold text-slate-900 focus:bg-blue-50 focus:outline-none"
+                            className="hide-datalist-arrow block w-full min-w-0 truncate bg-transparent px-2 py-1 text-xs font-bold text-slate-900 focus:bg-blue-50 focus:text-clip focus:outline-none"
                           />
                         </td>
 
-                        <td className="border border-slate-800 p-0.5">
+                        <td className="border border-slate-800 p-1">
                           <input
                             type="text"
+                            size={1}
                             list={taskDatalistId}
                             value={row.task}
+                            title={row.task || undefined}
                             disabled={!canEdit}
                             onChange={(e) => handleUpdateObsRow(row.id, "task", e.target.value)}
                             placeholder="LDP Task..."
                             aria-label={`Row ${idx + 1} LDP Task`}
-                            className="w-full bg-transparent px-2 py-1 text-xs font-semibold text-slate-800 focus:bg-blue-50 focus:outline-none"
+                            className="hide-datalist-arrow block w-full min-w-0 truncate bg-transparent px-2 py-1 text-xs font-semibold text-slate-800 focus:bg-blue-50 focus:text-clip focus:outline-none"
                           />
                         </td>
 
                         {LDP_RUBRIC_COLUMNS.map((col) => (
-                          <td key={col.key} className="border border-slate-800 p-0.5">
+                          <td key={col.key} className="border border-slate-800 p-1">
                             <input
                               type="number"
                               min={0}
@@ -1338,7 +1382,7 @@ export function LdpObservationRegisterSection() {
                                 )
                               }
                               aria-label={`Row ${idx + 1} ${col.label}`}
-                              className="w-full bg-transparent px-1 py-1 text-center text-xs font-semibold text-slate-900 focus:bg-blue-50 focus:outline-none"
+                              className="block w-full min-w-0 bg-transparent px-1 py-1 text-center text-xs font-semibold text-slate-900 focus:bg-blue-50 focus:outline-none"
                             />
                           </td>
                         ))}

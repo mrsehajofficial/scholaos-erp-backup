@@ -169,3 +169,9 @@ select:not([multiple]):not([size]) {
 select:not([multiple]):not([size])::-ms-expand {
   display: none;
 }
+
+/* Suppress Chromium/Android native datalist dropdown triangle inside compact register grid cells */
+input.hide-datalist-arrow::-webkit-calendar-picker-indicator {
+  display: none !important;
+  opacity: 0 !important;
+}
