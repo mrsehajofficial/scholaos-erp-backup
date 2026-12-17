@@ -1,0 +1,1868 @@
+"use client";
+
+import {
+  ArrowLeft,
+  ArrowRight,
+  BookOpenCheck,
+  Check,
+  ListOrdered,
+  Plus,
+  Printer,
+  Save,
+  Search,
+  Sparkles,
+  Trash2,
+} from "lucide-react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { Alert, Badge, Button, Card } from "@/components/ui/primitives";
+import {
+  evaluateSplitMarks,
+  getSubjectDiaryWorkspace,
+  isAbsentMark,
+  listSubjectDiaryAllocations,
+  saveSubjectDiarySheet,
+  SUBJECT_DIARY_INDEX_PAGES,
+  type SubjectDiaryAllocationSummary,
+  type SubjectDiaryPageId,
+  type SubjectDiarySheetRecord,
+  type SubjectDiaryWorkspaceResponse,
+} from "@/lib/subject-diary-api";
+
+const WEEK_DAYS = [
+  { key: "1", label: "Monday" },
+  { key: "2", label: "Tuesday" },
+  { key: "3", label: "Wednesday" },
+  { key: "4", label: "Thursday" },
+  { key: "5", label: "Friday" },
+  { key: "6", label: "Saturday" },
+] as const;
+
+const PERIOD_ROMANS = ["I", "II", "III", "IV", "V", "VI", "VII"] as const;
+
+const SYLLABUS_MONTH_PAIRS: Array<[string, string]> = [
+  ["April", "May"],
+  ["July", "August"],
+  ["September", "October"],
+  ["November", "December"],
+  ["January", "February"],
+];
+
+const RESULT_COLUMNS = [
+  { key: "ut1", label: "UT-I", defaultMax: "40" },
+  { key: "ut2", label: "UT-II", defaultMax: "30" },
+  { key: "term1", label: "TERM-I", defaultMax: "60+20" },
+  { key: "ut3", label: "UT-III", defaultMax: "40" },
+  { key: "ut4", label: "UT-IV", defaultMax: "30" },
+  { key: "term2", label: "TERM-II", defaultMax: "60+20" },
+] as const;
+
+interface NbColumnDef {
+  id: string;
+  chapter: string;
+  month: string;
+}
+
+interface TestColumnDef {
+  id: string;
+  chapter: string;
+  date: string;
+  max_marks: string;
+}
+
+interface MeetingMinuteEntry {
+  id: string;
+  date: string;
+  agenda: string;
+  chaired_by: string;
+  minutes: string;
+  signature: string;
+}
+
+const CHECK_CYCLE = ["", "✓", "—", "✗", "Ab"] as const;
+
+function nextCheckSymbol(cur: string | undefined): string {
+  const clean = (cur || "").trim();
+  const idx = CHECK_CYCLE.indexOf(clean as (typeof CHECK_CYCLE)[number]);
+  return CHECK_CYCLE[(idx + 1) % CHECK_CYCLE.length];
+}
+
+function buildDefaultDraftForPage(
+  pageId: SubjectDiaryPageId,
+  ws: SubjectDiaryWorkspaceResponse,
+): SubjectDiarySheetRecord {
+  const existing = ws.sheets_by_page[pageId];
+  if (existing) {
+    return {
+      ...existing,
+      columns_json: JSON.parse(JSON.stringify(existing.columns_json ?? [])),
+      entries_json: JSON.parse(JSON.stringify(existing.entries_json ?? {})),
+      meta_json: JSON.parse(JSON.stringify(existing.meta_json ?? {})),
+    };
+  }
+
+  const alloc = ws.allocation;
+  switch (pageId) {
+    case "timetable":
+      return {
+        page_type: pageId,
+        sheet_key: "default",
+        title: "Time Table",
+        columns_json: [...PERIOD_ROMANS],
+        entries_json: {
+          grid1: {},
+          grid2: {},
+        },
+        meta_json: {
+          grid1_label: alloc.section_label,
+          grid2_label: `${alloc.teacher_name} — Teaching Schedule`,
+        },
+      };
+    case "class_wise_syllabus":
+      return {
+        page_type: pageId,
+        sheet_key: "default",
+        title: "Class Wise Syllabus",
+        columns_json: [],
+        entries_json: {},
+        meta_json: {
+          term1_verified_note: "",
+          term2_verified_note: "",
+        },
+      };
+    case "notebook_book_term1":
+    case "notebook_book_term2": {
+      const startCh = pageId === "notebook_book_term1" ? 1 : 11;
+      const cols: NbColumnDef[] = Array.from({ length: 6 }, (_, i) => ({
+        id: `ch_${startCh + i}`,
+        chapter: `Ch-${startCh + i}`,
+        month: "",
+      }));
+      return {
+        page_type: pageId,
+        sheet_key: "default",
+        title:
+          pageId === "notebook_book_term1"
+            ? "Notebook & Book Checking Record ( Term-I )"
+            : "Notebook & Book Checking Record ( Term-II )",
+        columns_json: cols,
+        entries_json: {},
+        meta_json: {},
+      };
+    }
+    case "class_test_term1":
+    case "class_test_term2": {
+      const startCh = pageId === "class_test_term1" ? 1 : 11;
+      const defaultMax = pageId === "class_test_term1" ? "15" : "20";
+      const cols: TestColumnDef[] = Array.from({ length: 6 }, (_, i) => ({
+        id: `test_${startCh + i}`,
+        chapter: `Ch-${startCh + i}`,
+        date: "",
+        max_marks: defaultMax,
+      }));
+      return {
+        page_type: pageId,
+        sheet_key: "default",
+        title:
+          pageId === "class_test_term1"
+            ? "Class Test Record ( Term-I )"
+            : "Class Test Record ( Term-II )",
+        columns_json: cols,
+        entries_json: {},
+        meta_json: {},
+      };
+    }
+    case "result":
+      return {
+        page_type: pageId,
+        sheet_key: "default",
+        title: "Result",
+        columns_json: RESULT_COLUMNS.map((c) => c.key),
+        entries_json: {},
+        meta_json: {
+          max_marks: Object.fromEntries(RESULT_COLUMNS.map((c) => [c.key, c.defaultMax])),
+        },
+      };
+    case "minutes_of_meeting":
+      return {
+        page_type: pageId,
+        sheet_key: "default",
+        title: "Minutes of Meeting",
+        columns_json: [],
+        entries_json: {
+          meetings: [
+            {
+              id: "m_1",
+              date: new Date().toISOString().slice(0, 10),
+              agenda: "",
+              chaired_by: "Principal / Academic Coordinator",
+              minutes: "",
+              signature: alloc.teacher_name,
+            },
+          ],
+        },
+        meta_json: {},
+      };
+  }
+}
+
+export function SubjectTeacherDiarySection() {
+  const [allocations, setAllocations] = useState<SubjectDiaryAllocationSummary[]>([]);
+  const [isInspector, setIsInspector] = useState(false);
+  const [sessionName, setSessionName] = useState("");
+  const [selectedCsId, setSelectedCsId] = useState<string>("");
+  const [workspace, setWorkspace] = useState<SubjectDiaryWorkspaceResponse | null>(null);
+
+  const [activeView, setActiveView] = useState<"index" | SubjectDiaryPageId>("index");
+  const [draft, setDraft] = useState<SubjectDiarySheetRecord | null>(null);
+  const [dirty, setDirty] = useState(false);
+
+  const [loadingList, setLoadingList] = useState(true);
+  const [loadingWs, setLoadingWs] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  // Filters
+  const [allocClassFilter, setAllocClassFilter] = useState("all");
+  const [allocSearch, setAllocSearch] = useState("");
+  const [studentSearch, setStudentSearch] = useState("");
+
+  const loadAllocations = useCallback(async () => {
+    setLoadingList(true);
+    setError(null);
+    try {
+      const res = await listSubjectDiaryAllocations();
+      setAllocations(res.allocations);
+      setIsInspector(res.is_inspector);
+      setSessionName(res.active_session.name);
+      if (res.allocations.length > 0) {
+        setSelectedCsId((prev) =>
+          res.allocations.some((a) => a.class_subject_id === prev)
+            ? prev
+            : res.allocations[0].class_subject_id,
+        );
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load Subject Teacher Diaries.");
+    } finally {
+      setLoadingList(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadAllocations();
+  }, [loadAllocations]);
+
+  const loadWorkspace = useCallback(async (csId: string) => {
+    if (!csId) return;
+    setLoadingWs(true);
+    setError(null);
+    try {
+      const ws = await getSubjectDiaryWorkspace(csId);
+      setWorkspace(ws);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load Subject Diary workspace.");
+    } finally {
+      setLoadingWs(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (selectedCsId) {
+      void loadWorkspace(selectedCsId);
+    }
+  }, [selectedCsId, loadWorkspace]);
+
+  // Rebuild draft whenever activeView or workspace changes
+  useEffect(() => {
+    if (!workspace || activeView === "index") {
+      setDraft(null);
+      setDirty(false);
+      return;
+    }
+    setDraft(buildDefaultDraftForPage(activeView, workspace));
+    setDirty(false);
+  }, [workspace, activeView]);
+
+  const canEdit = Boolean(workspace?.allocation.can_edit);
+
+  const filteredAllocations = useMemo(() => {
+    const q = allocSearch.trim().toLowerCase();
+    return allocations.filter((a) => {
+      if (allocClassFilter !== "all" && a.class_name !== allocClassFilter) return false;
+      if (!q) return true;
+      return (
+        a.section_label.toLowerCase().includes(q) ||
+        a.subject_name.toLowerCase().includes(q) ||
+        a.teacher_name.toLowerCase().includes(q)
+      );
+    });
+  }, [allocations, allocClassFilter, allocSearch]);
+
+  const allocClassOptions = useMemo(
+    () => Array.from(new Set(allocations.map((a) => a.class_name))),
+    [allocations],
+  );
+
+  const filteredStudents = useMemo(() => {
+    const list = workspace?.students ?? [];
+    const q = studentSearch.trim().toLowerCase();
+    if (!q) return list;
+    return list.filter(
+      (st) =>
+        st.display_name.toLowerCase().includes(q) ||
+        st.admission_no.toLowerCase().includes(q) ||
+        st.father_name.toLowerCase().includes(q),
+    );
+  }, [workspace?.students, studentSearch]);
+
+  const currentPageMeta = useMemo(
+    () => SUBJECT_DIARY_INDEX_PAGES.find((p) => p.id === activeView) ?? null,
+    [activeView],
+  );
+
+  async function handleSaveCurrentPage() {
+    if (!workspace || !draft || activeView === "index") return;
+    setSaving(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const saved = await saveSubjectDiarySheet(
+        workspace.allocation.class_subject_id,
+        activeView,
+        draft.sheet_key || "default",
+        {
+          title: draft.title,
+          columns_json: draft.columns_json,
+          entries_json: draft.entries_json,
+          meta_json: draft.meta_json,
+        },
+      );
+      setWorkspace((prev) =>
+        prev
+          ? {
+              ...prev,
+              sheets_by_page: {
+                ...prev.sheets_by_page,
+                [activeView]: saved,
+              },
+            }
+          : prev,
+      );
+      setDirty(false);
+      setNotice(`Saved "${currentPageMeta?.title ?? activeView}" in Subject Teacher Diary.`);
+      void loadAllocations();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to save Subject Teacher Diary page.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function stepPage(delta: -1 | 1) {
+    if (activeView === "index") {
+      setActiveView(SUBJECT_DIARY_INDEX_PAGES[0].id);
+      return;
+    }
+    const idx = SUBJECT_DIARY_INDEX_PAGES.findIndex((p) => p.id === activeView);
+    const nextIdx = idx + delta;
+    if (nextIdx < 0) {
+      setActiveView("index");
+    } else if (nextIdx < SUBJECT_DIARY_INDEX_PAGES.length) {
+      setActiveView(SUBJECT_DIARY_INDEX_PAGES[nextIdx].id);
+    }
+  }
+
+  // --- Auto-fill helpers from ERP data ---
+  function handleAutofillTimetableFromErp() {
+    if (!workspace || !draft) return;
+    const secTt = workspace.erp_autofill.section_timetable_by_day;
+    const tchTt = workspace.erp_autofill.teacher_timetable_by_day;
+    const g1: Record<string, Record<string, string>> = {};
+    const g2: Record<string, Record<string, string>> = {};
+    for (const d of WEEK_DAYS) {
+      g1[d.key] = {};
+      g2[d.key] = {};
+      const sArr = secTt[d.key] ?? [];
+      const tArr = tchTt[d.key] ?? [];
+      PERIOD_ROMANS.forEach((rom, idx) => {
+        if (sArr[idx]) g1[d.key][rom] = sArr[idx];
+        if (tArr[idx]) g2[d.key][rom] = tArr[idx];
+      });
+    }
+    setDraft({
+      ...draft,
+      entries_json: { grid1: g1, grid2: g2 },
+    });
+    setDirty(true);
+    setNotice("Loaded available timetable slots from ERP Timetable. Review and click Save.");
+  }
+
+  function handleAutofillSyllabusFromErp() {
+    if (!workspace || !draft) return;
+    const chs = workspace.erp_autofill.syllabus_chapters;
+    if (chs.length === 0) {
+      setError("No ERP Syllabus chapters configured yet for this Class & Subject.");
+      return;
+    }
+    const sem1 = chs.filter((c) => c.semester === 1);
+    const sem2 = chs.filter((c) => c.semester === 2);
+    const term1Months = ["April", "May", "July", "August", "September"];
+    const term2Months = ["October", "November", "December", "January", "February"];
+    const nextEntries: Record<string, string> = {
+      ...(draft.entries_json as Record<string, string>),
+    };
+
+    const distribute = (list: typeof chs, months: string[]) => {
+      if (list.length === 0) return;
+      const buckets: Record<string, string[]> = Object.fromEntries(months.map((m) => [m, []]));
+      list.forEach((c, idx) => {
+        const mIdx = Math.min(months.length - 1, Math.floor((idx * months.length) / list.length));
+        buckets[months[mIdx]].push(`${c.unit_code} - ${c.title}`);
+      });
+      for (const m of months) {
+        if (buckets[m].length > 0) {
+          nextEntries[m] = buckets[m].join("\n");
+        }
+      }
+    };
+
+    distribute(sem1, term1Months);
+    distribute(sem2, term2Months);
+    setDraft({ ...draft, entries_json: nextEntries });
+    setDirty(true);
+    setNotice(`Imported ${chs.length} chapter(s) from ERP Syllabus across monthly boxes.`);
+  }
+
+  function handleImportChaptersIntoNbColumns(term: 1 | 2) {
+    if (!workspace || !draft) return;
+    // Try ERP syllabus chapters first; otherwise parse lines from saved Class Wise Syllabus!
+    const erpSem = workspace.erp_autofill.syllabus_chapters.filter((c) => c.semester === term);
+    let cols: NbColumnDef[] = [];
+    if (erpSem.length > 0) {
+      cols = erpSem.map((c, idx) => ({
+        id: `ch_${term}_${idx + 1}_${c.chapter_number}`,
+        chapter: c.unit_code || `Ch-${c.chapter_number}`,
+        month: "",
+      }));
+    } else {
+      const sylSheet = workspace.sheets_by_page.class_wise_syllabus;
+      const months =
+        term === 1
+          ? ["April", "May", "July", "August", "September"]
+          : ["October", "November", "December", "January", "February"];
+      const extracted: NbColumnDef[] = [];
+      for (const m of months) {
+        const raw = String((sylSheet?.entries_json as Record<string, unknown> | undefined)?.[m] ?? "");
+        for (const line of raw.split("\n").map((l) => l.trim()).filter(Boolean)) {
+          const shortMatch = line.match(/^(ch[-\s.]*\d+|unit[-\s.]*\d+|l[-\s.]*\d+)/i);
+          extracted.push({
+            id: `ch_${term}_${extracted.length + 1}`,
+            chapter: shortMatch ? shortMatch[0].replace(/\s+/g, "") : line.slice(0, 12),
+            month: m.slice(0, 4),
+          });
+        }
+      }
+      cols = extracted;
+    }
+    if (cols.length === 0) {
+      setError("Add chapters in Class Wise Syllabus (Page 2) or ERP Syllabus first.");
+      return;
+    }
+    setDraft({ ...draft, columns_json: cols });
+    setDirty(true);
+    setNotice(`Loaded ${cols.length} chapter column(s) into Book & Notebook Checking.`);
+  }
+
+  function handleAutofillResultFromErp() {
+    if (!workspace || !draft) return;
+    const list = workspace.erp_autofill.assessments;
+    if (list.length === 0) {
+      setError("No recorded ERP assessments found yet for this subject.");
+      return;
+    }
+    const nextEntries = {
+      ...(draft.entries_json as Record<string, Record<string, string>>),
+    };
+    const nextMax: Record<string, string> = {
+      ...((draft.meta_json.max_marks as Record<string, string> | undefined) ?? {}),
+    };
+
+    for (const a of list) {
+      const low = a.name.toLowerCase();
+      let colKey: string | null = null;
+      if (low.includes("ut-4") || low.includes("ut 4") || low.includes("unit test 4")) {
+        colKey = "ut4";
+      } else if (low.includes("ut-3") || low.includes("ut 3") || low.includes("unit test 3")) {
+        colKey = "ut3";
+      } else if (low.includes("ut-2") || low.includes("ut 2") || low.includes("unit test 2")) {
+        colKey = "ut2";
+      } else if (low.includes("ut-1") || low.includes("ut 1") || low.includes("unit test 1")) {
+        colKey = "ut1";
+      } else if (
+        low.includes("term 2") ||
+        low.includes("term-2") ||
+        low.includes("2nd sem") ||
+        low.includes("annual") ||
+        low.includes("sa-2")
+      ) {
+        colKey = "term2";
+      } else if (
+        low.includes("term 1") ||
+        low.includes("term-1") ||
+        low.includes("1st sem") ||
+        low.includes("midterm") ||
+        low.includes("sa-1")
+      ) {
+        colKey = "term1";
+      }
+      if (!colKey) continue;
+      nextMax[colKey] = a.max_marks;
+      for (const [stuId, sc] of Object.entries(a.scores_by_student)) {
+        nextEntries[stuId] = { ...(nextEntries[stuId] ?? {}), [colKey]: sc };
+      }
+    }
+
+    setDraft({
+      ...draft,
+      entries_json: nextEntries,
+      meta_json: { ...draft.meta_json, max_marks: nextMax },
+    });
+    setDirty(true);
+    setNotice("Auto-filled matched UT / Term assessment scores from ERP Examinations.");
+  }
+
+  if (loadingList) {
+    return (
+      <Card>
+        <p className="py-10 text-center text-xs text-slate-500">
+          Loading Subject Teacher Diaries...
+        </p>
+      </Card>
+    );
+  }
+
+  if (allocations.length === 0) {
+    return (
+      <Card className="py-10 text-center space-y-2">
+        <BookOpenCheck className="mx-auto h-7 w-7 text-slate-400" />
+        <h3 className="text-sm font-bold text-slate-900">No Subject Teacher Diaries Assigned</h3>
+        <p className="mx-auto max-w-md text-xs text-slate-500">
+          {isInspector
+            ? "Allocate subjects to teachers under Academic Configuration to open Subject Teacher Diaries."
+            : "No class subjects are currently allocated to your teacher profile in the active academic session."}
+        </p>
+      </Card>
+    );
+  }
+
+  const alloc = workspace?.allocation;
+
+  return (
+    <div className="space-y-4">
+      {/* Subject Allocation Selector Bar */}
+      <Card className="space-y-3 print:hidden">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-sm font-extrabold text-slate-900">
+                Subject Teacher Diary — Session {sessionName}
+              </h2>
+              {alloc ? (
+                <Badge tone={alloc.can_edit ? "green" : "neutral"}>
+                  {alloc.can_edit ? "Editable Subject Diary" : "Read-Only Inspection"}
+                </Badge>
+              ) : null}
+            </div>
+            <p className="text-xs text-slate-500">
+              Official 8-section Subject Teacher Diary: Timetable, Class Wise Syllabus, Book &amp;
+              Notebook Checking (Term-I &amp; II), Class Tests (Term-I &amp; II), Result &amp;
+              Minutes of Meeting
+            </p>
+          </div>
+
+          {activeView !== "index" ? (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Button size="sm" variant="secondary" onClick={() => setActiveView("index")}>
+                <ListOrdered className="h-3.5 w-3.5" />
+                <span>Diary Index</span>
+              </Button>
+              <Button size="sm" variant="secondary" onClick={() => window.print()}>
+                <Printer className="h-3.5 w-3.5" />
+                <span>Print Page</span>
+              </Button>
+              {canEdit ? (
+                <Button
+                  size="sm"
+                  disabled={saving}
+                  onClick={() => void handleSaveCurrentPage()}
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  <span>{saving ? "Saving..." : dirty ? "Save Changes *" : "Save Page"}</span>
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+
+        {isInspector && allocations.length > 6 ? (
+          <div className="grid gap-2 sm:grid-cols-3">
+            <select
+              value={allocClassFilter}
+              onChange={(e) => setAllocClassFilter(e.target.value)}
+              className="h-9 rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900"
+            >
+              <option value="all">All Classes ({allocations.length} Diaries)</option>
+              {allocClassOptions.map((c) => (
+                <option key={c} value={c}>
+                  Class {c}
+                </option>
+              ))}
+            </select>
+            <input
+              type="text"
+              value={allocSearch}
+              onChange={(e) => setAllocSearch(e.target.value)}
+              placeholder="Filter by teacher, subject, or section..."
+              className="h-9 rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900"
+            />
+            <select
+              aria-label="Select Subject Teacher Diary"
+              value={selectedCsId}
+              onChange={(e) => setSelectedCsId(e.target.value)}
+              className="h-9 rounded-lg border border-blue-300 bg-blue-50/40 px-3 text-xs font-semibold text-slate-900"
+            >
+              {filteredAllocations.map((a) => (
+                <option key={a.class_subject_id} value={a.class_subject_id}>
+                  {a.section_label} • {a.subject_name} — {a.teacher_name} ({a.completed_pages_count}
+                  /8)
+                </option>
+              ))}
+            </select>
+          </div>
+        ) : (
+          <div className="flex flex-wrap gap-2">
+            {allocations.map((a) => {
+              const active = a.class_subject_id === selectedCsId;
+              return (
+                <button
+                  key={a.class_subject_id}
+                  type="button"
+                  onClick={() => setSelectedCsId(a.class_subject_id)}
+                  className={`flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-left text-xs transition ${
+                    active
+                      ? "border-blue-600 bg-blue-600 text-white shadow-xs"
+                      : "border-slate-200 bg-slate-50 text-slate-800 hover:border-slate-300 hover:bg-white"
+                  }`}
+                >
+                  <div>
+                    <div className="font-bold">
+                      {a.section_label} • {a.subject_name}
+                    </div>
+                    <div
+                      className={`text-[11px] ${active ? "text-blue-100" : "text-slate-500"}`}
+                    >
+                      Sub. Teacher: {a.teacher_name} • {a.completed_pages_count}/8 pages
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Quick 8-Page Strip */}
+        <div className="flex gap-1.5 overflow-x-auto border-t border-slate-200 pt-2.5">
+          <button
+            type="button"
+            onClick={() => setActiveView("index")}
+            className={`shrink-0 cursor-pointer rounded-md px-2.5 py-1.5 text-xs font-bold transition ${
+              activeView === "index"
+                ? "bg-slate-900 text-white"
+                : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+            }`}
+          >
+            Index
+          </button>
+          {SUBJECT_DIARY_INDEX_PAGES.map((pg) => {
+            const isSaved = Boolean(workspace?.sheets_by_page[pg.id]);
+            const isCurrent = activeView === pg.id;
+            return (
+              <button
+                key={pg.id}
+                type="button"
+                onClick={() => setActiveView(pg.id)}
+                className={`inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs font-semibold transition ${
+                  isCurrent
+                    ? "border-blue-600 bg-blue-600 text-white"
+                    : isSaved
+                      ? "border-emerald-200 bg-emerald-50/70 text-emerald-900 hover:bg-emerald-100/70"
+                      : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                }`}
+              >
+                <span>
+                  {pg.srNo}. {pg.shortTitle}
+                </span>
+                {isSaved ? (
+                  <Check className={`h-3 w-3 ${isCurrent ? "text-white" : "text-emerald-600"}`} />
+                ) : null}
+              </button>
+            );
+          })}
+        </div>
+      </Card>
+
+      {error ? <Alert title="Subject Teacher Diary Error">{error}</Alert> : null}
+      {notice ? (
+        <Alert title="Subject Teacher Diary" tone="success">
+          {notice}
+        </Alert>
+      ) : null}
+
+      {loadingWs || !workspace || !alloc ? (
+        <Card>
+          <p className="py-10 text-center text-xs text-slate-500">
+            Opening Subject Teacher Diary pages...
+          </p>
+        </Card>
+      ) : activeView === "index" ? (
+        /* ==================================================================
+         * COVER PAGE: INDEX (Matches Image 2)
+         * ================================================================== */
+        <Card className="mx-auto max-w-4xl border-2 border-slate-300 bg-white p-6 shadow-sm">
+          <div className="mb-5 text-center">
+            <p className="text-[11px] font-bold uppercase tracking-widest text-slate-500">
+              Cosmonaut International School • Subject Teacher Diary
+            </p>
+            <h2 className="mt-1 font-serif text-2xl font-black tracking-wide text-slate-900">
+              Index
+            </h2>
+            <div className="mt-2 flex flex-wrap items-center justify-center gap-4 text-xs text-slate-700">
+              <span>
+                Class &amp; Section: <strong className="underline">{alloc.section_label}</strong>
+              </span>
+              <span>
+                Subject: <strong className="underline">{alloc.subject_name}</strong>
+              </span>
+              <span>
+                Sub. Teacher: <strong className="underline">{alloc.teacher_name}</strong>
+              </span>
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse border border-slate-800 text-sm">
+              <thead>
+                <tr className="bg-slate-100 text-slate-900">
+                  <th className="w-20 border border-slate-800 px-3 py-2.5 text-center font-bold">
+                    Sr. No.
+                  </th>
+                  <th className="border border-slate-800 px-4 py-2.5 text-center font-bold">
+                    Content
+                  </th>
+                  <th className="w-28 border border-slate-800 px-3 py-2.5 text-center font-bold">
+                    Page No.
+                  </th>
+                  <th className="w-32 border border-slate-800 px-3 py-2.5 text-center font-bold print:hidden">
+                    Status
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {SUBJECT_DIARY_INDEX_PAGES.map((pg) => {
+                  const saved = Boolean(workspace.sheets_by_page[pg.id]);
+                  return (
+                    <tr
+                      key={pg.id}
+                      onClick={() => setActiveView(pg.id)}
+                      className="cursor-pointer transition hover:bg-blue-50/60"
+                    >
+                      <td className="border border-slate-800 px-3 py-3 text-center font-semibold">
+                        {pg.srNo}.
+                      </td>
+                      <td className="border border-slate-800 px-4 py-3 text-center">
+                        <div className="font-bold text-slate-900">{pg.title}</div>
+                        <div className="text-[11px] text-slate-500 print:hidden">
+                          {pg.description}
+                        </div>
+                      </td>
+                      <td className="border border-slate-800 px-3 py-3 text-center font-mono text-xs font-semibold text-slate-700">
+                        {pg.pageRange}
+                      </td>
+                      <td className="border border-slate-800 px-3 py-3 text-center print:hidden">
+                        <Badge tone={saved ? "green" : "neutral"}>
+                          {saved ? "Saved ✓" : "Open →"}
+                        </Badge>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      ) : draft ? (
+        /* ==================================================================
+         * ACTIVE DIARY SHEET (PAGES 1 TO 8)
+         * ================================================================== */
+        <Card className="border-2 border-slate-300 bg-white p-4 sm:p-6 shadow-sm space-y-4">
+          {/* Paper Sheet Top Navigation & Header */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3 print:hidden">
+            <div className="flex items-center gap-2">
+              <Button size="sm" variant="secondary" onClick={() => stepPage(-1)}>
+                <ArrowLeft className="h-3.5 w-3.5" />
+                <span>Prev</span>
+              </Button>
+              <Badge tone="blue">
+                Section {currentPageMeta?.srNo} of 8 • Pages {currentPageMeta?.pageRange}
+              </Badge>
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={currentPageMeta?.srNo === 8}
+                onClick={() => stepPage(1)}
+              >
+                <span>Next</span>
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Button>
+            </div>
+
+            {canEdit ? (
+              <div className="flex flex-wrap items-center gap-2">
+                {activeView === "timetable" ? (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={handleAutofillTimetableFromErp}
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    <span>Auto-Fill from ERP Timetable</span>
+                  </Button>
+                ) : null}
+                {activeView === "class_wise_syllabus" ? (
+                  <Button size="sm" variant="secondary" onClick={handleAutofillSyllabusFromErp}>
+                    <Sparkles className="h-3.5 w-3.5" />
+                    <span>Import from ERP Syllabus</span>
+                  </Button>
+                ) : null}
+                {activeView === "notebook_book_term1" ? (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => handleImportChaptersIntoNbColumns(1)}
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    <span>Load Term-I Chapters</span>
+                  </Button>
+                ) : null}
+                {activeView === "notebook_book_term2" ? (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => handleImportChaptersIntoNbColumns(2)}
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    <span>Load Term-II Chapters</span>
+                  </Button>
+                ) : null}
+                {activeView === "result" ? (
+                  <Button size="sm" variant="secondary" onClick={handleAutofillResultFromErp}>
+                    <Sparkles className="h-3.5 w-3.5" />
+                    <span>Auto-Fill from ERP Exams</span>
+                  </Button>
+                ) : null}
+                <Button size="sm" disabled={saving} onClick={() => void handleSaveCurrentPage()}>
+                  <Save className="h-3.5 w-3.5" />
+                  <span>{saving ? "Saving..." : "Save Diary Page"}</span>
+                </Button>
+              </div>
+            ) : null}
+          </div>
+
+          {/* Authentic Printed Diary Page Title & Class / Subject / Teacher Line */}
+          <div className="space-y-2 text-center">
+            <div className="inline-block border-2 border-slate-800 px-6 py-1.5">
+              <h2 className="font-serif text-lg sm:text-xl font-black tracking-wide text-slate-900">
+                {currentPageMeta?.title}
+              </h2>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-slate-800 pb-2 pt-1 text-xs sm:text-sm text-slate-900">
+              <span>
+                Class:{" "}
+                <strong className="font-bold underline decoration-dotted underline-offset-4">
+                  {alloc.section_label}
+                </strong>
+              </span>
+              <span>
+                Subject:{" "}
+                <strong className="font-bold uppercase underline decoration-dotted underline-offset-4">
+                  {alloc.subject_name}
+                </strong>
+              </span>
+              <span>
+                Sub. Teacher:{" "}
+                <strong className="font-bold underline decoration-dotted underline-offset-4">
+                  {alloc.teacher_name}
+                </strong>
+              </span>
+            </div>
+          </div>
+
+          {/* ==============================================================
+           * PAGE 1: TIME TABLE (Two 6x7 Grids — Matches Image 5)
+           * ============================================================== */}
+          {activeView === "timetable" ? (
+            <div className="space-y-6">
+              {(["grid1", "grid2"] as const).map((gridKey, gIdx) => {
+                const labelKey = gIdx === 0 ? "grid1_label" : "grid2_label";
+                const gridLabel = String(
+                  draft.meta_json[labelKey] ??
+                    (gIdx === 0 ? alloc.section_label : "Subject Teacher Schedule"),
+                );
+                const gridData =
+                  (draft.entries_json[gridKey] as Record<string, Record<string, string>>) ?? {};
+                return (
+                  <div key={gridKey} className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                        {gIdx === 0 ? "Class / Section Time Table" : "Teacher / Second Time Table"}
+                      </span>
+                      <input
+                        type="text"
+                        disabled={!canEdit}
+                        value={gridLabel}
+                        onChange={(e) => {
+                          setDraft({
+                            ...draft,
+                            meta_json: { ...draft.meta_json, [labelKey]: e.target.value },
+                          });
+                          setDirty(true);
+                        }}
+                        placeholder="Section / Label (e.g. Uranus)"
+                        className="w-56 border-b border-slate-400 bg-transparent px-2 py-0.5 text-right text-xs font-bold text-slate-900 focus:border-blue-600 focus:outline-none"
+                      />
+                    </div>
+                    <div className="overflow-x-auto">
+                      <table className="w-full border-collapse border border-slate-800 text-xs">
+                        <thead>
+                          <tr className="bg-slate-100">
+                            <th className="w-28 border border-slate-800 px-2.5 py-2 text-center font-bold">
+                              Days/Periods
+                            </th>
+                            {PERIOD_ROMANS.map((rom) => (
+                              <th
+                                key={rom}
+                                className="border border-slate-800 px-2 py-2 text-center font-serif font-bold"
+                              >
+                                {rom}
+                              </th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {WEEK_DAYS.map((day) => (
+                            <tr key={day.key}>
+                              <td className="border border-slate-800 bg-slate-50 px-2.5 py-2 text-center font-semibold text-slate-900">
+                                {day.label}
+                              </td>
+                              {PERIOD_ROMANS.map((rom) => {
+                                const val = gridData[day.key]?.[rom] ?? "";
+                                return (
+                                  <td key={rom} className="border border-slate-800 p-0">
+                                    <input
+                                      type="text"
+                                      disabled={!canEdit}
+                                      value={val}
+                                      onChange={(e) => {
+                                        const nextGrid = {
+                                          ...gridData,
+                                          [day.key]: {
+                                            ...(gridData[day.key] ?? {}),
+                                            [rom]: e.target.value,
+                                          },
+                                        };
+                                        setDraft({
+                                          ...draft,
+                                          entries_json: {
+                                            ...draft.entries_json,
+                                            [gridKey]: nextGrid,
+                                          },
+                                        });
+                                        setDirty(true);
+                                      }}
+                                      placeholder="—"
+                                      className="h-9 w-full bg-transparent px-2 text-center text-xs font-medium text-slate-900 focus:bg-blue-50/50 focus:outline-none"
+                                    />
+                                  </td>
+                                );
+                              })}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : null}
+
+          {/* ==============================================================
+           * PAGE 2: CLASS WISE SYLLABUS (2-Column Month Boxes — Matches Image 1)
+           * ============================================================== */}
+          {activeView === "class_wise_syllabus" ? (
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 border-2 border-slate-800 md:grid-cols-2">
+                {SYLLABUS_MONTH_PAIRS.flat().map((monthName, idx) => {
+                  const val = String(
+                    (draft.entries_json as Record<string, string>)[monthName] ?? "",
+                  );
+                  return (
+                    <div
+                      key={monthName}
+                      className={`border-slate-800 p-3 ${
+                        idx % 2 === 0 ? "md:border-r" : ""
+                      } ${idx < 8 ? "border-b" : ""}`}
+                    >
+                      <div className="mb-1.5 flex items-center justify-between">
+                        <span className="font-serif text-sm font-black text-slate-900">
+                          {monthName} &rarr;
+                        </span>
+                        <span className="text-[11px] font-semibold uppercase text-slate-500">
+                          {alloc.subject_name}
+                        </span>
+                      </div>
+                      <textarea
+                        rows={4}
+                        disabled={!canEdit}
+                        value={val}
+                        onChange={(e) => {
+                          setDraft({
+                            ...draft,
+                            entries_json: {
+                              ...draft.entries_json,
+                              [monthName]: e.target.value,
+                            },
+                          });
+                          setDirty(true);
+                        }}
+                        placeholder={`Ch-1 - Chapter Title\nCh-2 - Chapter Title`}
+                        className="w-full resize-y rounded border border-slate-200 bg-slate-50/40 p-2 text-xs leading-relaxed text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none"
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-bold text-slate-700">
+                    Term-I Syllabus Verification / Incharge Sign &amp; Date
+                  </label>
+                  <input
+                    type="text"
+                    disabled={!canEdit}
+                    value={String(draft.meta_json.term1_verified_note ?? "")}
+                    onChange={(e) => {
+                      setDraft({
+                        ...draft,
+                        meta_json: { ...draft.meta_json, term1_verified_note: e.target.value },
+                      });
+                      setDirty(true);
+                    }}
+                    placeholder="e.g. Verified 01/10 — Principal / HOD"
+                    className="h-9 w-full rounded-lg border border-slate-300 px-3 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-bold text-slate-700">
+                    Term-II Syllabus Verification / Incharge Sign &amp; Date
+                  </label>
+                  <input
+                    type="text"
+                    disabled={!canEdit}
+                    value={String(draft.meta_json.term2_verified_note ?? "")}
+                    onChange={(e) => {
+                      setDraft({
+                        ...draft,
+                        meta_json: { ...draft.meta_json, term2_verified_note: e.target.value },
+                      });
+                      setDirty(true);
+                    }}
+                    placeholder="e.g. Verified — Principal / HOD"
+                    className="h-9 w-full rounded-lg border border-slate-300 px-3 text-xs"
+                  />
+                </div>
+              </div>
+            </div>
+          ) : null}
+
+          {/* ==============================================================
+           * PAGES 3 & 4: NOTEBOOK & BOOK CHECKING RECORD (B / NB per Chapter — Images 3 & 4)
+           * ============================================================== */}
+          {activeView === "notebook_book_term1" || activeView === "notebook_book_term2" ? (
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
+                <div className="relative w-64">
+                  <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400" />
+                  <input
+                    type="text"
+                    value={studentSearch}
+                    onChange={(e) => setStudentSearch(e.target.value)}
+                    placeholder="Search student..."
+                    className="h-8 w-full rounded-lg border border-slate-300 pl-8 pr-3 text-xs"
+                  />
+                </div>
+                <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-600">
+                  <span>
+                    Tap cell: <strong className="text-emerald-700">✓</strong> Checked •{" "}
+                    <strong className="text-slate-700">—</strong> Incomplete •{" "}
+                    <strong className="text-rose-700">✗</strong> Not Done •{" "}
+                    <strong className="text-amber-700">Ab</strong> Absent
+                  </span>
+                  {canEdit ? (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => {
+                        const cols = (draft.columns_json as NbColumnDef[]) ?? [];
+                        const nextNum = cols.length + (activeView === "notebook_book_term1" ? 1 : 11);
+                        const nextCol: NbColumnDef = {
+                          id: `ch_${Date.now()}`,
+                          chapter: `Ch-${nextNum}`,
+                          month: "",
+                        };
+                        setDraft({ ...draft, columns_json: [...cols, nextCol] });
+                        setDirty(true);
+                      }}
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      <span>Add Chapter Column</span>
+                    </Button>
+                  ) : null}
+                </div>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full border-collapse border border-slate-800 text-xs">
+                  <thead>
+                    <tr className="bg-slate-100">
+                      <th
+                        rowSpan={2}
+                        className="w-10 border border-slate-800 px-1.5 py-2 text-center font-bold"
+                      >
+                        Sr. No.
+                      </th>
+                      <th
+                        rowSpan={2}
+                        className="min-w-44 border border-slate-800 px-2.5 py-2 text-left font-bold"
+                      >
+                        Student Name
+                      </th>
+                      {((draft.columns_json as NbColumnDef[]) ?? []).map((col, cIdx) => (
+                        <th
+                          key={col.id}
+                          colSpan={2}
+                          className="min-w-24 border border-slate-800 px-1.5 py-1 text-center"
+                        >
+                          <div className="flex items-center justify-between gap-1">
+                            <input
+                              type="text"
+                              disabled={!canEdit}
+                              value={col.chapter}
+                              onChange={(e) => {
+                                const cols = [...(draft.columns_json as NbColumnDef[])];
+                                cols[cIdx] = { ...col, chapter: e.target.value };
+                                setDraft({ ...draft, columns_json: cols });
+                                setDirty(true);
+                              }}
+                              className="w-full bg-transparent text-center text-xs font-extrabold text-slate-900 focus:bg-white focus:outline-none"
+                              aria-label={`Chapter header ${cIdx + 1}`}
+                            />
+                            {canEdit && (draft.columns_json as NbColumnDef[]).length > 1 ? (
+                              <button
+                                type="button"
+                                title="Remove column"
+                                onClick={() => {
+                                  const cols = (draft.columns_json as NbColumnDef[]).filter(
+                                    (x) => x.id !== col.id,
+                                  );
+                                  setDraft({ ...draft, columns_json: cols });
+                                  setDirty(true);
+                                }}
+                                className="text-slate-400 hover:text-rose-600 print:hidden"
+                              >
+                                ×
+                              </button>
+                            ) : null}
+                          </div>
+                          <input
+                            type="text"
+                            disabled={!canEdit}
+                            value={col.month}
+                            onChange={(e) => {
+                              const cols = [...(draft.columns_json as NbColumnDef[])];
+                              cols[cIdx] = { ...col, month: e.target.value };
+                              setDraft({ ...draft, columns_json: cols });
+                              setDirty(true);
+                            }}
+                            placeholder="Month"
+                            className="w-full bg-transparent text-center text-[10px] text-slate-500 focus:bg-white focus:outline-none"
+                          />
+                        </th>
+                      ))}
+                    </tr>
+                    <tr className="bg-slate-50">
+                      {((draft.columns_json as NbColumnDef[]) ?? []).map((col) => (
+                        <React.Fragment key={`${col.id}_sub`}>
+                          {(["b", "nb"] as const).map((subKey) => (
+                            <th
+                              key={`${col.id}_${subKey}`}
+                              className="w-12 border border-slate-800 px-1 py-1 text-center font-bold text-slate-800"
+                            >
+                              <div>{subKey === "b" ? "B" : "NB"}</div>
+                              {canEdit ? (
+                                <button
+                                  type="button"
+                                  title={`Mark all ${subKey.toUpperCase()} as ✓`}
+                                  onClick={() => {
+                                    const entries = {
+                                      ...(draft.entries_json as Record<
+                                        string,
+                                        Record<string, { b?: string; nb?: string }>
+                                      >),
+                                    };
+                                    for (const st of workspace.students) {
+                                      const curSt = { ...(entries[st.student_id] ?? {}) };
+                                      curSt[col.id] = {
+                                        ...(curSt[col.id] ?? {}),
+                                        [subKey]: "✓",
+                                      };
+                                      entries[st.student_id] = curSt;
+                                    }
+                                    setDraft({ ...draft, entries_json: entries });
+                                    setDirty(true);
+                                  }}
+                                  className="mt-0.5 rounded bg-emerald-100 px-1 text-[9px] font-bold text-emerald-800 hover:bg-emerald-200 print:hidden"
+                                >
+                                  All ✓
+                                </button>
+                              ) : null}
+                            </th>
+                          ))}
+                        </React.Fragment>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredStudents.map((st) => {
+                      const stRow =
+                        (
+                          draft.entries_json as Record<
+                            string,
+                            Record<string, { b?: string; nb?: string }>
+                          >
+                        )[st.student_id] ?? {};
+                      return (
+                        <tr key={st.student_id} className="hover:bg-blue-50/30">
+                          <td className="border border-slate-800 px-1.5 py-1.5 text-center tabular-nums text-slate-700">
+                            {st.sr_no}.
+                          </td>
+                          <td className="border border-slate-800 px-2.5 py-1.5 font-semibold text-slate-900">
+                            {st.display_name}
+                          </td>
+                          {((draft.columns_json as NbColumnDef[]) ?? []).map((col) => {
+                            const cell = stRow[col.id] ?? {};
+                            return (
+                              <React.Fragment key={`${st.student_id}_${col.id}`}>
+                                {(["b", "nb"] as const).map((subKey) => {
+                                  const sym = cell[subKey] ?? "";
+                                  const colorCls =
+                                    sym === "✓"
+                                      ? "font-extrabold text-emerald-700 bg-emerald-50/40"
+                                      : sym === "✗"
+                                        ? "font-extrabold text-rose-600 bg-rose-50/50"
+                                        : sym === "Ab"
+                                          ? "font-bold text-amber-700 bg-amber-50/50"
+                                          : sym === "—"
+                                            ? "font-bold text-slate-600"
+                                            : "text-slate-300";
+                                  return (
+                                    <td
+                                      key={`${st.student_id}_${col.id}_${subKey}`}
+                                      onClick={() => {
+                                        if (!canEdit) return;
+                                        const nextSym = nextCheckSymbol(sym);
+                                        const entries = {
+                                          ...(draft.entries_json as Record<
+                                            string,
+                                            Record<string, { b?: string; nb?: string }>
+                                          >),
+                                        };
+                                        const curSt = { ...(entries[st.student_id] ?? {}) };
+                                        curSt[col.id] = {
+                                          ...(curSt[col.id] ?? {}),
+                                          [subKey]: nextSym,
+                                        };
+                                        entries[st.student_id] = curSt;
+                                        setDraft({ ...draft, entries_json: entries });
+                                        setDirty(true);
+                                      }}
+                                      className={`border border-slate-800 px-1 py-1.5 text-center select-none ${
+                                        canEdit ? "cursor-pointer hover:bg-blue-50" : ""
+                                      } ${colorCls}`}
+                                    >
+                                      {sym || "·"}
+                                    </td>
+                                  );
+                                })}
+                              </React.Fragment>
+                            );
+                          })}
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ) : null}
+
+          {/* ==============================================================
+           * PAGES 5 & 6: CLASS TEST RECORD (Term-I & Term-II — Images 6 & 7)
+           * ============================================================== */}
+          {activeView === "class_test_term1" || activeView === "class_test_term2" ? (
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
+                <div className="relative w-64">
+                  <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400" />
+                  <input
+                    type="text"
+                    value={studentSearch}
+                    onChange={(e) => setStudentSearch(e.target.value)}
+                    placeholder="Search student..."
+                    className="h-8 w-full rounded-lg border border-slate-300 pl-8 pr-3 text-xs"
+                  />
+                </div>
+                <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
+                  <span>
+                    Enter marks (supports decimals like <code>18.5</code>) or type{" "}
+                    <strong className="text-rose-600">Ab</strong> for Absent
+                  </span>
+                  {canEdit ? (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => {
+                        const cols = (draft.columns_json as TestColumnDef[]) ?? [];
+                        const nextNum =
+                          cols.length + (activeView === "class_test_term1" ? 1 : 11);
+                        const nextCol: TestColumnDef = {
+                          id: `test_${Date.now()}`,
+                          chapter: `Ch-${nextNum}`,
+                          date: "",
+                          max_marks: activeView === "class_test_term1" ? "15" : "20",
+                        };
+                        setDraft({ ...draft, columns_json: [...cols, nextCol] });
+                        setDirty(true);
+                      }}
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      <span>Add Test Column</span>
+                    </Button>
+                  ) : null}
+                </div>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full border-collapse border border-slate-800 text-xs">
+                  <thead>
+                    <tr className="bg-slate-100">
+                      <th className="w-10 border border-slate-800 px-1.5 py-2 text-center font-bold">
+                        Sr. No.
+                      </th>
+                      <th className="min-w-44 border border-slate-800 px-2.5 py-2 text-left font-bold">
+                        Student Name
+                      </th>
+                      {((draft.columns_json as TestColumnDef[]) ?? []).map((col, cIdx) => (
+                        <th
+                          key={col.id}
+                          className="min-w-22 border border-slate-800 p-1.5 text-center align-top"
+                        >
+                          <div className="flex items-center justify-between gap-1">
+                            <input
+                              type="text"
+                              disabled={!canEdit}
+                              value={col.chapter}
+                              onChange={(e) => {
+                                const cols = [...(draft.columns_json as TestColumnDef[])];
+                                cols[cIdx] = { ...col, chapter: e.target.value };
+                                setDraft({ ...draft, columns_json: cols });
+                                setDirty(true);
+                              }}
+                              placeholder="Ch-1"
+                              className="w-full bg-transparent text-center text-xs font-extrabold text-slate-900 focus:bg-white focus:outline-none"
+                            />
+                            {canEdit && (draft.columns_json as TestColumnDef[]).length > 1 ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const cols = (draft.columns_json as TestColumnDef[]).filter(
+                                    (x) => x.id !== col.id,
+                                  );
+                                  setDraft({ ...draft, columns_json: cols });
+                                  setDirty(true);
+                                }}
+                                className="text-slate-400 hover:text-rose-600 print:hidden"
+                              >
+                                ×
+                              </button>
+                            ) : null}
+                          </div>
+                          <input
+                            type="text"
+                            disabled={!canEdit}
+                            value={col.date}
+                            onChange={(e) => {
+                              const cols = [...(draft.columns_json as TestColumnDef[])];
+                              cols[cIdx] = { ...col, date: e.target.value };
+                              setDraft({ ...draft, columns_json: cols });
+                              setDirty(true);
+                            }}
+                            placeholder="DD/MM/YY"
+                            className="mt-0.5 w-full bg-transparent text-center text-[10px] text-slate-600 focus:bg-white focus:outline-none"
+                          />
+                          <div className="mt-0.5 flex items-center justify-center gap-0.5 border-t border-slate-300 pt-0.5 text-[10px] font-bold text-blue-800">
+                            <span>Max:</span>
+                            <input
+                              type="text"
+                              disabled={!canEdit}
+                              value={col.max_marks}
+                              onChange={(e) => {
+                                const cols = [...(draft.columns_json as TestColumnDef[])];
+                                cols[cIdx] = { ...col, max_marks: e.target.value };
+                                setDraft({ ...draft, columns_json: cols });
+                                setDirty(true);
+                              }}
+                              className="w-9 bg-transparent text-center font-bold text-blue-800 focus:bg-white focus:outline-none"
+                            />
+                          </div>
+                        </th>
+                      ))}
+                      <th className="w-20 border border-slate-800 px-2 py-2 text-center font-bold print:hidden">
+                        Avg %
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredStudents.map((st) => {
+                      const stScores =
+                        (draft.entries_json as Record<string, Record<string, string>>)[
+                          st.student_id
+                        ] ?? {};
+                      let gotSum = 0;
+                      let maxSum = 0;
+                      for (const col of (draft.columns_json as TestColumnDef[]) ?? []) {
+                        const rawVal = stScores[col.id];
+                        const got = evaluateSplitMarks(rawVal);
+                        const mx = evaluateSplitMarks(col.max_marks);
+                        if (got !== null && mx !== null && mx > 0) {
+                          gotSum += got;
+                          maxSum += mx;
+                        }
+                      }
+                      const pct = maxSum > 0 ? `${Math.round((gotSum / maxSum) * 100)}%` : "—";
+
+                      return (
+                        <tr key={st.student_id} className="hover:bg-blue-50/30">
+                          <td className="border border-slate-800 px-1.5 py-1 text-center tabular-nums text-slate-700">
+                            {st.sr_no}.
+                          </td>
+                          <td className="border border-slate-800 px-2.5 py-1 font-semibold text-slate-900">
+                            {st.display_name}
+                          </td>
+                          {((draft.columns_json as TestColumnDef[]) ?? []).map((col) => {
+                            const val = stScores[col.id] ?? "";
+                            const absent = isAbsentMark(val);
+                            return (
+                              <td key={col.id} className="border border-slate-800 p-0">
+                                <input
+                                  type="text"
+                                  disabled={!canEdit}
+                                  value={val}
+                                  onChange={(e) => {
+                                    const entries = {
+                                      ...(draft.entries_json as Record<
+                                        string,
+                                        Record<string, string>
+                                      >),
+                                    };
+                                    entries[st.student_id] = {
+                                      ...(entries[st.student_id] ?? {}),
+                                      [col.id]: e.target.value,
+                                    };
+                                    setDraft({ ...draft, entries_json: entries });
+                                    setDirty(true);
+                                  }}
+                                  placeholder="—"
+                                  className={`h-8 w-full px-1.5 text-center text-xs tabular-nums focus:bg-blue-50/60 focus:outline-none ${
+                                    absent
+                                      ? "bg-rose-50/70 font-extrabold text-rose-600"
+                                      : "bg-transparent font-medium text-slate-900"
+                                  }`}
+                                />
+                              </td>
+                            );
+                          })}
+                          <td className="border border-slate-800 px-2 py-1 text-center font-bold tabular-nums text-slate-700 print:hidden">
+                            {pct}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ) : null}
+
+          {/* ==============================================================
+           * PAGE 7: RESULT (UT-I, UT-II, TERM-I 60+20, UT-III, UT-IV, TERM-II — Image 8)
+           * ============================================================== */}
+          {activeView === "result" ? (
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
+                <div className="relative w-64">
+                  <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400" />
+                  <input
+                    type="text"
+                    value={studentSearch}
+                    onChange={(e) => setStudentSearch(e.target.value)}
+                    placeholder="Search student..."
+                    className="h-8 w-full rounded-lg border border-slate-300 pl-8 pr-3 text-xs"
+                  />
+                </div>
+                <span className="text-xs text-slate-600">
+                  Supports split Theory+Oral marks like <code>58+20</code> (auto-totals{" "}
+                  <code>=78</code>), decimals like <code>35.5</code>, or{" "}
+                  <strong className="text-rose-600">Ab</strong>
+                </span>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full border-collapse border border-slate-800 text-xs">
+                  <thead>
+                    <tr className="bg-slate-100">
+                      <th
+                        rowSpan={2}
+                        className="w-10 border border-slate-800 px-1.5 py-2 text-center font-bold"
+                      >
+                        Sr. No.
+                      </th>
+                      <th
+                        rowSpan={2}
+                        className="min-w-44 border border-slate-800 px-2.5 py-2 text-left font-bold"
+                      >
+                        Student Name
+                      </th>
+                      {RESULT_COLUMNS.map((col) => (
+                        <th
+                          key={col.key}
+                          className="w-24 border border-slate-800 px-2 py-1.5 text-center font-extrabold text-slate-900"
+                        >
+                          {col.label}
+                        </th>
+                      ))}
+                      <th
+                        rowSpan={2}
+                        className="w-24 border border-slate-800 px-2 py-2 text-center font-bold print:hidden"
+                      >
+                        Total / %
+                      </th>
+                    </tr>
+                    <tr className="bg-slate-50">
+                      {RESULT_COLUMNS.map((col) => {
+                        const maxMap =
+                          (draft.meta_json.max_marks as Record<string, string> | undefined) ?? {};
+                        const maxVal = maxMap[col.key] ?? col.defaultMax;
+                        return (
+                          <th key={`${col.key}_max`} className="border border-slate-800 p-1">
+                            <input
+                              type="text"
+                              disabled={!canEdit}
+                              value={maxVal}
+                              onChange={(e) => {
+                                const curMax =
+                                  (draft.meta_json.max_marks as
+                                    | Record<string, string>
+                                    | undefined) ?? {};
+                                setDraft({
+                                  ...draft,
+                                  meta_json: {
+                                    ...draft.meta_json,
+                                    max_marks: { ...curMax, [col.key]: e.target.value },
+                                  },
+                                });
+                                setDirty(true);
+                              }}
+                              aria-label={`${col.label} max marks`}
+                              className="w-full bg-transparent text-center text-xs font-bold text-blue-800 focus:bg-white focus:outline-none"
+                            />
+                          </th>
+                        );
+                      })}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredStudents.map((st) => {
+                      const stScores =
+                        (draft.entries_json as Record<string, Record<string, string>>)[
+                          st.student_id
+                        ] ?? {};
+                      const maxMap =
+                        (draft.meta_json.max_marks as Record<string, string> | undefined) ?? {};
+                      let gotTotal = 0;
+                      let maxTotal = 0;
+                      for (const col of RESULT_COLUMNS) {
+                        const rawVal = stScores[col.key];
+                        const got = evaluateSplitMarks(rawVal);
+                        const mx = evaluateSplitMarks(maxMap[col.key] ?? col.defaultMax);
+                        if (got !== null && mx !== null && mx > 0) {
+                          gotTotal += got;
+                          maxTotal += mx;
+                        }
+                      }
+
+                      return (
+                        <tr key={st.student_id} className="hover:bg-blue-50/30">
+                          <td className="border border-slate-800 px-1.5 py-1 text-center tabular-nums text-slate-700">
+                            {st.sr_no}.
+                          </td>
+                          <td className="border border-slate-800 px-2.5 py-1 font-semibold text-slate-900">
+                            {st.display_name}
+                          </td>
+                          {RESULT_COLUMNS.map((col) => {
+                            const val = stScores[col.key] ?? "";
+                            const absent = isAbsentMark(val);
+                            const splitSum =
+                              val.includes("+") && !absent ? evaluateSplitMarks(val) : null;
+                            return (
+                              <td key={col.key} className="border border-slate-800 p-0">
+                                <div className="relative flex items-center">
+                                  <input
+                                    type="text"
+                                    disabled={!canEdit}
+                                    value={val}
+                                    onChange={(e) => {
+                                      const entries = {
+                                        ...(draft.entries_json as Record<
+                                          string,
+                                          Record<string, string>
+                                        >),
+                                      };
+                                      entries[st.student_id] = {
+                                        ...(entries[st.student_id] ?? {}),
+                                        [col.key]: e.target.value,
+                                      };
+                                      setDraft({ ...draft, entries_json: entries });
+                                      setDirty(true);
+                                    }}
+                                    placeholder="—"
+                                    className={`h-8 w-full px-1.5 text-center text-xs tabular-nums focus:bg-blue-50/60 focus:outline-none ${
+                                      absent
+                                        ? "bg-rose-50/70 font-extrabold text-rose-600"
+                                        : "bg-transparent font-medium text-slate-900"
+                                    }`}
+                                  />
+                                  {splitSum !== null ? (
+                                    <span className="pointer-events-none pr-1 text-[10px] font-bold text-emerald-700">
+                                      ={splitSum}
+                                    </span>
+                                  ) : null}
+                                </div>
+                              </td>
+                            );
+                          })}
+                          <td className="border border-slate-800 px-2 py-1 text-center font-bold tabular-nums text-slate-800 print:hidden">
+                            {maxTotal > 0
+                              ? `${gotTotal}/${maxTotal} (${Math.round((gotTotal / maxTotal) * 100)}%)`
+                              : "—"}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ) : null}
+
+          {/* ==============================================================
+           * PAGE 8: MINUTES OF MEETING (Index #8 — Pages 191–248)
+           * ============================================================== */}
+          {activeView === "minutes_of_meeting" ? (
+            <div className="space-y-3">
+              {canEdit ? (
+                <div className="flex justify-end print:hidden">
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => {
+                      const list =
+                        (draft.entries_json.meetings as MeetingMinuteEntry[] | undefined) ?? [];
+                      const nextItem: MeetingMinuteEntry = {
+                        id: `m_${Date.now()}`,
+                        date: new Date().toISOString().slice(0, 10),
+                        agenda: "",
+                        chaired_by: "Principal / Academic Coordinator",
+                        minutes: "",
+                        signature: alloc.teacher_name,
+                      };
+                      setDraft({
+                        ...draft,
+                        entries_json: { ...draft.entries_json, meetings: [...list, nextItem] },
+                      });
+                      setDirty(true);
+                    }}
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>Add Meeting Record</span>
+                  </Button>
+                </div>
+              ) : null}
+
+              <div className="space-y-3">
+                {((draft.entries_json.meetings as MeetingMinuteEntry[] | undefined) ?? []).map(
+                  (m, mIdx) => (
+                    <div
+                      key={m.id}
+                      className="rounded-lg border-2 border-slate-800 bg-slate-50/30 p-3.5 space-y-2.5"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-300 pb-2">
+                        <span className="font-serif text-xs font-black text-slate-900">
+                          Meeting #{mIdx + 1}
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="date"
+                            disabled={!canEdit}
+                            value={m.date}
+                            onChange={(e) => {
+                              const list = [
+                                ...((draft.entries_json.meetings as MeetingMinuteEntry[]) ?? []),
+                              ];
+                              list[mIdx] = { ...m, date: e.target.value };
+                              setDraft({
+                                ...draft,
+                                entries_json: { ...draft.entries_json, meetings: list },
+                              });
+                              setDirty(true);
+                            }}
+                            className="rounded border border-slate-300 bg-white px-2 py-1 text-xs"
+                          />
+                          {canEdit &&
+                          ((draft.entries_json.meetings as MeetingMinuteEntry[]) ?? []).length >
+                            1 ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const list = (
+                                  (draft.entries_json.meetings as MeetingMinuteEntry[]) ?? []
+                                ).filter((x) => x.id !== m.id);
+                                setDraft({
+                                  ...draft,
+                                  entries_json: { ...draft.entries_json, meetings: list },
+                                });
+                                setDirty(true);
+                              }}
+                              className="text-rose-600 hover:text-rose-800 print:hidden"
+                              title="Delete meeting entry"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          ) : null}
+                        </div>
+                      </div>
+
+                      <div className="grid gap-2.5 sm:grid-cols-3">
+                        <div className="sm:col-span-2">
+                          <label className="mb-0.5 block text-[11px] font-bold text-slate-700">
+                            Meeting Subject / Agenda
+                          </label>
+                          <input
+                            type="text"
+                            disabled={!canEdit}
+                            value={m.agenda}
+                            onChange={(e) => {
+                              const list = [
+                                ...((draft.entries_json.meetings as MeetingMinuteEntry[]) ?? []),
+                              ];
+                              list[mIdx] = { ...m, agenda: e.target.value };
+                              setDraft({
+                                ...draft,
+                                entries_json: { ...draft.entries_json, meetings: list },
+                              });
+                              setDirty(true);
+                            }}
+                            placeholder="e.g. Term-I Syllabus Review & Notebook Checking Standards"
+                            className="h-8 w-full rounded border border-slate-300 bg-white px-2.5 text-xs"
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-0.5 block text-[11px] font-bold text-slate-700">
+                            Chaired By
+                          </label>
+                          <input
+                            type="text"
+                            disabled={!canEdit}
+                            value={m.chaired_by}
+                            onChange={(e) => {
+                              const list = [
+                                ...((draft.entries_json.meetings as MeetingMinuteEntry[]) ?? []),
+                              ];
+                              list[mIdx] = { ...m, chaired_by: e.target.value };
+                              setDraft({
+                                ...draft,
+                                entries_json: { ...draft.entries_json, meetings: list },
+                              });
+                              setDirty(true);
+                            }}
+                            className="h-8 w-full rounded border border-slate-300 bg-white px-2.5 text-xs"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="mb-0.5 block text-[11px] font-bold text-slate-700">
+                          Minutes of Meeting &amp; Action Points
+                        </label>
+                        <textarea
+                          rows={3}
+                          disabled={!canEdit}
+                          value={m.minutes}
+                          onChange={(e) => {
+                            const list = [
+                              ...((draft.entries_json.meetings as MeetingMinuteEntry[]) ?? []),
+                            ];
+                            list[mIdx] = { ...m, minutes: e.target.value };
+                            setDraft({
+                              ...draft,
+                              entries_json: { ...draft.entries_json, meetings: list },
+                            });
+                            setDirty(true);
+                          }}
+                          placeholder="Record key discussion points, exam preparation targets, and follow-up actions..."
+                          className="w-full rounded border border-slate-300 bg-white p-2 text-xs leading-relaxed"
+                        />
+                      </div>
+                    </div>
+                  ),
+                )}
+              </div>
+            </div>
+          ) : null}
+        </Card>
+      ) : null}
+    </div>
+  );
+}

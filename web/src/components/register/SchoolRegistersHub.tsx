@@ -3,6 +3,7 @@
 import { BookMarked, BookOpenCheck, Clock, Sparkles } from "lucide-react";
 import React, { useEffect, useState } from "react";
 import { ClassRecordRegisterSection } from "@/components/register/ClassRecordRegisterSection";
+import { SubjectTeacherDiarySection } from "@/components/register/SubjectTeacherDiarySection";
 import { Badge, Button, Card } from "@/components/ui/primitives";
 import { REGISTER_INDEX_PAGES, type RegisterPageId } from "@/lib/register-api";
 
@@ -31,8 +32,8 @@ const SCHOOL_REGISTER_BOOKS: Array<{
     id: "subject_teacher_diary",
     title: "Subject Teacher Diary",
     mobileTitle: "Subject Diary",
-    subtitle: "Subject-wise Daily Teaching & Lesson Plan Diary",
-    ready: false,
+    subtitle: "Subject-wise Timetable, Syllabus, B/NB Checking, Class Tests & Result (8 Sections)",
+    ready: true,
     icon: BookOpenCheck,
   },
   {
@@ -147,6 +148,8 @@ export function SchoolRegistersHub() {
       {/* Active Register Body */}
       {activeBook === "record_register" ? (
         <ClassRecordRegisterSection initialPageId={initialPageId} />
+      ) : activeBook === "subject_teacher_diary" ? (
+        <SubjectTeacherDiarySection />
       ) : (
         <Card className="py-10 text-center space-y-3">
           <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 text-slate-500">
@@ -156,13 +159,21 @@ export function SchoolRegistersHub() {
             <h2 className="text-base font-extrabold text-slate-900">{selectedBookMeta.title}</h2>
             <p className="mx-auto max-w-md text-xs text-slate-600">
               {selectedBookMeta.subtitle} will be configured in the next phase. Currently,{" "}
-              <strong>Record Register</strong> (with all 15 Index sections) is active and ready to
-              use.
+              <strong>Record Register</strong> and <strong>Subject Teacher Diary</strong> are active
+              and ready to use.
             </p>
           </div>
-          <div>
+          <div className="flex justify-center gap-2">
             <Button type="button" size="sm" onClick={() => setActiveBook("record_register")}>
               Open Record Register
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              onClick={() => setActiveBook("subject_teacher_diary")}
+            >
+              Open Subject Teacher Diary
             </Button>
           </div>
         </Card>

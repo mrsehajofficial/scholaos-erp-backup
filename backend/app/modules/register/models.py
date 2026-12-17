@@ -37,6 +37,17 @@ REGISTER_SHEET_PAGE_TYPES: tuple[str, ...] = (
     "ptm_record",
 )
 
+SUBJECT_DIARY_PAGE_TYPES: tuple[str, ...] = (
+    "timetable",
+    "class_wise_syllabus",
+    "notebook_book_term1",
+    "notebook_book_term2",
+    "class_test_term1",
+    "class_test_term2",
+    "result",
+    "minutes_of_meeting",
+)
+
 
 class ClassRegisterSheet(Base):
     """Tabular page/sheet inside a Class Section's online Record Register."""
@@ -157,4 +168,73 @@ class ClassRegisterProgressNote(Base):
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class SubjectTeacherDiarySheet(Base):
+    """Digital sheet inside Register #2: Subject Teacher Diary (8 Index Sections)."""
+
+    __tablename__ = "subject_teacher_diary_sheets"
+    __table_args__ = (
+        UniqueConstraint(
+            "school_id",
+            "academic_session_id",
+            "class_subject_id",
+            "page_type",
+            "sheet_key",
+            name="uq_stds_cs_page_sheet",
+        ),
+        CheckConstraint(
+            "page_type IN ("
+            "'timetable', 'class_wise_syllabus', 'notebook_book_term1', "
+            "'notebook_book_term2', 'class_test_term1', 'class_test_term2', "
+            "'result', 'minutes_of_meeting'"
+            ")",
+            name="ck_stds_page_type_valid",
+        ),
+        ForeignKeyConstraint(
+            ["school_id", "academic_session_id"],
+            ["academic_sessions.school_id", "academic_sessions.id"],
+            name="fk_stds_school_session",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["school_id", "class_subject_id"],
+            ["class_subjects.school_id", "class_subjects.id"],
+            name="fk_stds_school_class_subject",
+            ondelete="CASCADE",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    school_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("schools.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    academic_session_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    class_subject_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), nullable=False, index=True
+    )
+    page_type: Mapped[str] = mapped_column(String(40), nullable=False, index=True)
+    sheet_key: Mapped[str] = mapped_column(String(64), nullable=False, default="default")
+    title: Mapped[str] = mapped_column(String(160), nullable=False, default="")
+    columns_json: Mapped[list[Any]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default="[]"
+    )
+    entries_json: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default="{}"
+    )
+    meta_json: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default="{}"
+    )
+    updated_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
     )

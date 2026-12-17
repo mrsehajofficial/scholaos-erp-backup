@@ -13,6 +13,8 @@ from app.modules.register.schemas import (
     ProgressNoteUpdatePayload,
     RegisterSheetPageType,
     RegisterSheetUpsertPayload,
+    SubjectDiaryPageType,
+    SubjectDiarySheetUpsertPayload,
 )
 from app.modules.register.service import (
     create_progress_note,
@@ -24,6 +26,13 @@ from app.modules.register.service import (
     list_progress_notes,
     update_progress_note,
     upsert_register_sheet,
+)
+from app.modules.register.subject_diary_service import (
+    delete_subject_diary_sheet,
+    get_student_subject_diary_records,
+    get_subject_diary_workspace,
+    list_accessible_subject_diaries,
+    upsert_subject_diary_sheet,
 )
 
 router = APIRouter(prefix="/register", tags=["Class Record Register"])
@@ -141,3 +150,70 @@ async def remove_student_progress_note(
     result = await delete_progress_note(session, principal, section_id, note_id)
     await session.commit()
     return result
+
+
+# ==============================================================================
+# Register #2: Subject Teacher Diary (8 Index Sections)
+# ==============================================================================
+
+
+@router.get("/subject-diary/allocations")
+async def get_subject_diary_allocations(
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """List ClassSubject allocations whose Subject Teacher Diary is accessible to user."""
+    return await list_accessible_subject_diaries(session, principal)
+
+
+@router.get("/subject-diary/allocations/{class_subject_id}/workspace")
+async def get_single_subject_diary_workspace(
+    class_subject_id: uuid.UUID,
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Fetch complete Subject Teacher Diary (all 8 sections + ERP auto-fills) for a ClassSubject."""
+    return await get_subject_diary_workspace(session, principal, class_subject_id)
+
+
+@router.put("/subject-diary/allocations/{class_subject_id}/sheets/{page_type}/{sheet_key}")
+async def save_subject_diary_page_sheet(
+    class_subject_id: uuid.UUID,
+    page_type: SubjectDiaryPageType,
+    sheet_key: str,
+    payload: SubjectDiarySheetUpsertPayload,
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Create or update one of the 8 pages in the Subject Teacher Diary."""
+    result = await upsert_subject_diary_sheet(
+        session, principal, class_subject_id, page_type, sheet_key, payload
+    )
+    await session.commit()
+    return result
+
+
+@router.delete("/subject-diary/allocations/{class_subject_id}/sheets/{page_type}/{sheet_key}")
+async def remove_subject_diary_page_sheet(
+    class_subject_id: uuid.UUID,
+    page_type: SubjectDiaryPageType,
+    sheet_key: str,
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Clear/delete a saved page sheet in the Subject Teacher Diary."""
+    result = await delete_subject_diary_sheet(
+        session, principal, class_subject_id, page_type, sheet_key
+    )
+    await session.commit()
+    return result
+
+
+@router.get("/subject-diary/students/{student_id}")
+async def get_single_student_subject_diary_records(
+    student_id: uuid.UUID,
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Return subject-by-subject Subject Teacher Diary checks, tests, and results for 1 student."""
+    return await get_student_subject_diary_records(session, principal, student_id)

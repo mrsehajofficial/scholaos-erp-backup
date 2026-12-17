@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, BookMarked, CheckCircle2 } from "lucide-react";
+import { ArrowRight, BookMarked, BookOpenCheck, CheckCircle2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import React, { useEffect, useState } from "react";
 import { Alert, Badge, Button, Card } from "@/components/ui/primitives";
@@ -10,6 +10,19 @@ import {
   type RegisterPageId,
   type StudentRegisterOverviewResponse,
 } from "@/lib/register-api";
+import {
+  getStudentSubjectDiaryRecords,
+  type StudentSubjectDiarySummaryResponse,
+} from "@/lib/subject-diary-api";
+
+const RESULT_COLS = [
+  { key: "ut1", label: "UT-I" },
+  { key: "ut2", label: "UT-II" },
+  { key: "term1", label: "TERM-I" },
+  { key: "ut3", label: "UT-III" },
+  { key: "ut4", label: "UT-IV" },
+  { key: "term2", label: "TERM-II" },
+] as const;
 
 export function StudentProfileRegistersCard({
   studentId,
@@ -19,7 +32,11 @@ export function StudentProfileRegistersCard({
   routeSlug: string;
 }) {
   const router = useRouter();
+  const [activeBook, setActiveBook] = useState<"record_register" | "subject_diary">(
+    "record_register",
+  );
   const [data, setData] = useState<StudentRegisterOverviewResponse | null>(null);
+  const [diaryData, setDiaryData] = useState<StudentSubjectDiarySummaryResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -27,9 +44,15 @@ export function StudentProfileRegistersCard({
     let cancelled = false;
     setLoading(true);
     setError(null);
-    getStudentRegisterRecords(studentId)
-      .then((res) => {
-        if (!cancelled) setData(res);
+    Promise.all([
+      getStudentRegisterRecords(studentId),
+      getStudentSubjectDiaryRecords(studentId).catch(() => null),
+    ])
+      .then(([res, dRes]) => {
+        if (!cancelled) {
+          setData(res);
+          setDiaryData(dRes);
+        }
       })
       .catch((err) => {
         if (!cancelled) {
@@ -74,8 +97,8 @@ export function StudentProfileRegistersCard({
           <h2 className="text-sm font-bold text-slate-900">Class Record Registers</h2>
         </div>
         <p className="text-xs text-slate-500">
-          This student is not enrolled in an active class section yet. Once enrolled, all 14 Class
-          Record Registers will appear here.
+          This student is not enrolled in an active class section yet. Once enrolled, Class Record
+          Registers and Subject Teacher Diaries will appear here.
         </p>
       </Card>
     );
@@ -84,97 +107,238 @@ export function StudentProfileRegistersCard({
   const filledCount = REGISTER_INDEX_PAGES.filter(
     (pg) => data.register_summaries[pg.id]?.has_data,
   ).length;
+  const diarySubjectsCount = (diaryData?.subjects ?? []).filter((s) => s.has_data).length;
 
   return (
     <Card className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-3">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <BookMarked className="h-4 w-4 text-blue-600" />
+            {activeBook === "record_register" ? (
+              <BookMarked className="h-4 w-4 text-blue-600" />
+            ) : (
+              <BookOpenCheck className="h-4 w-4 text-blue-600" />
+            )}
             <h2 className="text-sm font-extrabold text-slate-900">
               Student Registers — {data.student.full_name}
             </h2>
             <Badge tone="blue">{data.section.label}</Badge>
-            <Badge tone={filledCount > 0 ? "green" : "neutral"}>
-              {filledCount} / {REGISTER_INDEX_PAGES.length} Record Register Pages Active
-            </Badge>
+            {activeBook === "record_register" ? (
+              <Badge tone={filledCount > 0 ? "green" : "neutral"}>
+                {filledCount} / {REGISTER_INDEX_PAGES.length} Record Register Pages Active
+              </Badge>
+            ) : (
+              <Badge tone={diarySubjectsCount > 0 ? "green" : "neutral"}>
+                {diarySubjectsCount} / {diaryData?.subjects.length ?? 0} Subject Diaries Active
+              </Badge>
+            )}
           </div>
           <p className="mt-1 text-xs text-slate-500">
-            Maintained by Class Incharge: <strong>{data.section.incharge_name}</strong> • Session{" "}
-            {data.section.session_name} • Click any index item below to open the full-page register
-            record for {data.student.full_name}.
+            {activeBook === "record_register" ? (
+              <>
+                Maintained by Class Incharge: <strong>{data.section.incharge_name}</strong> •
+                Session {data.section.session_name} • Click any index item below to open the
+                full-page register record for {data.student.full_name}.
+              </>
+            ) : (
+              <>
+                Subject-wise Book &amp; Notebook Checking, Class Tests (Term-I &amp; II), and
+                Subject Results recorded by respective Subject Teachers for{" "}
+                <strong>{data.student.full_name}</strong>.
+              </>
+            )}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="rounded-lg border border-blue-600 bg-blue-600 px-2.5 py-1 text-xs font-bold text-white">
+          <button
+            type="button"
+            onClick={() => setActiveBook("record_register")}
+            className={`cursor-pointer rounded-lg border px-2.5 py-1 text-xs font-bold transition ${
+              activeBook === "record_register"
+                ? "border-blue-600 bg-blue-600 text-white"
+                : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+            }`}
+          >
             1. Record Register
-          </span>
-          <span className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-400">
-            2. Subject Teacher Diary (Later)
-          </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveBook("subject_diary")}
+            className={`cursor-pointer rounded-lg border px-2.5 py-1 text-xs font-bold transition ${
+              activeBook === "subject_diary"
+                ? "border-blue-600 bg-blue-600 text-white"
+                : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+            }`}
+          >
+            2. Subject Teacher Diary
+          </button>
           <span className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-400">
             3. LDP Observation (Later)
           </span>
         </div>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {REGISTER_INDEX_PAGES.map((reg) => {
-          const sum = data.register_summaries[reg.id] ?? {
-            has_data: false,
-            badge: "No Entry",
-            summary: "No record saved yet.",
-            entries_count: 0,
-          };
-          return (
-            <div
-              key={reg.id}
-              className={`flex flex-col justify-between rounded-xl border p-3.5 transition-all ${
-                sum.has_data
-                  ? "border-slate-200 bg-white shadow-2xs hover:border-blue-300"
-                  : "border-slate-200/75 bg-slate-50/60 hover:border-slate-300"
-              }`}
-            >
-              <div className="space-y-2">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-slate-900 text-[11px] font-extrabold text-white">
-                      {reg.indexNo}
-                    </span>
-                    <h3 className="truncate text-xs font-bold text-slate-900">{reg.title}</h3>
+      {activeBook === "record_register" ? (
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {REGISTER_INDEX_PAGES.map((reg) => {
+            const sum = data.register_summaries[reg.id] ?? {
+              has_data: false,
+              badge: "No Entry",
+              summary: "No record saved yet.",
+              entries_count: 0,
+            };
+            return (
+              <div
+                key={reg.id}
+                className={`flex flex-col justify-between rounded-xl border p-3.5 transition-all ${
+                  sum.has_data
+                    ? "border-slate-200 bg-white shadow-2xs hover:border-blue-300"
+                    : "border-slate-200/75 bg-slate-50/60 hover:border-slate-300"
+                }`}
+              >
+                <div className="space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-slate-900 text-[11px] font-extrabold text-white">
+                        {reg.indexNo}
+                      </span>
+                      <h3 className="truncate text-xs font-bold text-slate-900">{reg.title}</h3>
+                    </div>
+                    <Badge tone={sum.has_data ? "green" : "neutral"}>{sum.badge}</Badge>
                   </div>
-                  <Badge tone={sum.has_data ? "green" : "neutral"}>{sum.badge}</Badge>
+
+                  <p className="line-clamp-2 text-xs leading-relaxed text-slate-600">
+                    {sum.has_data ? (
+                      <span className="inline-flex items-start gap-1 font-medium text-slate-800">
+                        <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                        <span>{sum.summary}</span>
+                      </span>
+                    ) : (
+                      sum.summary
+                    )}
+                  </p>
                 </div>
 
-                <p className="line-clamp-2 text-xs leading-relaxed text-slate-600">
-                  {sum.has_data ? (
-                    <span className="inline-flex items-start gap-1 text-slate-800 font-medium">
-                      <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
-                      <span>{sum.summary}</span>
+                <div className="mt-3 flex justify-end border-t border-slate-100 pt-2.5">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={sum.has_data ? "primary" : "secondary"}
+                    onClick={() => openStudentRegister(reg.id)}
+                    className="w-full justify-between"
+                  >
+                    <span>Open {reg.shortTitle}</span>
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </Button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {!diaryData || diaryData.subjects.length === 0 ? (
+            <p className="py-6 text-center text-xs text-slate-500">
+              No subjects are allocated to {data.section.label} yet.
+            </p>
+          ) : (
+            diaryData.subjects.map((sub) => (
+              <div
+                key={sub.class_subject_id}
+                className="rounded-xl border border-slate-200 bg-slate-50/40 p-3.5 space-y-3"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <span className="text-sm font-extrabold text-slate-900">
+                      {sub.subject_name}
                     </span>
-                  ) : (
-                    sum.summary
-                  )}
-                </p>
-              </div>
+                    <span className="ml-2 text-xs text-slate-500">
+                      Sub. Teacher: <strong>{sub.teacher_name}</strong>
+                    </span>
+                  </div>
+                  <Badge tone={sub.has_data ? "green" : "neutral"}>
+                    {sub.has_data ? "Diary Recorded" : "No Diary Entries Yet"}
+                  </Badge>
+                </div>
 
-              <div className="mt-3 pt-2.5 border-t border-slate-100 flex justify-end">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={sum.has_data ? "primary" : "secondary"}
-                  onClick={() => openStudentRegister(reg.id)}
-                  className="w-full justify-between"
-                >
-                  <span>Open {reg.shortTitle}</span>
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </Button>
+                {sub.has_data ? (
+                  <div className="grid gap-3 md:grid-cols-3 text-xs">
+                    {/* Book & Notebook Checks */}
+                    <div className="rounded-lg border border-slate-200 bg-white p-2.5 space-y-1.5">
+                      <div className="font-bold text-slate-800">
+                        Book (B) &amp; Notebook (NB) Checks
+                      </div>
+                      {[...sub.notebook_term1, ...sub.notebook_term2].length === 0 ? (
+                        <p className="text-slate-400">No B/NB checks recorded yet.</p>
+                      ) : (
+                        <div className="flex flex-wrap gap-1.5">
+                          {[...sub.notebook_term1, ...sub.notebook_term2].map((c, idx) => (
+                            <span
+                              key={idx}
+                              className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px]"
+                            >
+                              <strong>{c.chapter}:</strong> B {c.book} / NB {c.notebook}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Class Tests */}
+                    <div className="rounded-lg border border-slate-200 bg-white p-2.5 space-y-1.5">
+                      <div className="font-bold text-slate-800">Class Tests (Term-I &amp; II)</div>
+                      {[...sub.class_tests_term1, ...sub.class_tests_term2].length === 0 ? (
+                        <p className="text-slate-400">No Class Test scores recorded yet.</p>
+                      ) : (
+                        <div className="flex flex-wrap gap-1.5">
+                          {[...sub.class_tests_term1, ...sub.class_tests_term2].map((t, idx) => (
+                            <span
+                              key={idx}
+                              className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px]"
+                            >
+                              <strong>{t.chapter}:</strong> {t.score}/{t.max_marks}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Subject Result */}
+                    <div className="rounded-lg border border-slate-200 bg-white p-2.5 space-y-1.5">
+                      <div className="font-bold text-slate-800">Subject Result Register</div>
+                      <div className="grid grid-cols-3 gap-1">
+                        {RESULT_COLS.map((rc) => {
+                          const val = sub.result_scores[rc.key];
+                          const mx = sub.result_max_marks[rc.key];
+                          return (
+                            <div
+                              key={rc.key}
+                              className="rounded border border-slate-100 bg-slate-50 px-1.5 py-1 text-center"
+                            >
+                              <div className="text-[10px] font-semibold text-slate-500">
+                                {rc.label}
+                              </div>
+                              <div className="font-bold text-slate-900">
+                                {val || "—"}
+                                {val && mx ? (
+                                  <span className="text-[10px] font-normal text-slate-400">
+                                    /{mx}
+                                  </span>
+                                ) : null}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                ) : null}
               </div>
-            </div>
-          );
-        })}
-      </div>
+            ))
+          )}
+        </div>
+      )}
     </Card>
   );
 }

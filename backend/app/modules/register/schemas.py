@@ -23,7 +23,25 @@ RegisterSheetPageType = Literal[
     "ptm_record",
 ]
 
+SubjectDiaryPageType = Literal[
+    "timetable",
+    "class_wise_syllabus",
+    "notebook_book_term1",
+    "notebook_book_term2",
+    "class_test_term1",
+    "class_test_term2",
+    "result",
+    "minutes_of_meeting",
+]
+
 ProgressTone = Literal["good", "improving", "attention"]
+
+
+class SubjectDiarySheetUpsertPayload(BaseModel):
+    title: str = Field(default="", max_length=160)
+    columns_json: list[Any] = Field(default_factory=list)
+    entries_json: dict[str, Any] = Field(default_factory=dict)
+    meta_json: dict[str, Any] = Field(default_factory=dict)
 
 
 class RegisterSheetUpsertPayload(BaseModel):
