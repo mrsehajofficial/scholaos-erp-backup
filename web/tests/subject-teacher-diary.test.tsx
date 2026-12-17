@@ -140,7 +140,7 @@ describe("SubjectTeacherDiarySection (Register #2 — 8 Index Sections)", () => 
     const scoreInputs = screen.getAllByPlaceholderText("—");
     // Column index 2 on row 1 (Aarvi) is TERM-I (ut1=0, ut2=1, term1=2)
     fireEvent.change(scoreInputs[2], { target: { value: "58+20" } });
-    expect(await screen.findByText("=78")).toBeInTheDocument();
+    expect((await screen.findAllByText("=78")).length).toBeGreaterThanOrEqual(2);
     expect(screen.getByText("78/80 (98%)")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /Save Changes \*/i }));
