@@ -34,7 +34,18 @@ SubjectDiaryPageType = Literal[
     "minutes_of_meeting",
 ]
 
+LdpRegisterPageType = Literal["duty_roster", "observation"]
+
 ProgressTone = Literal["good", "improving", "attention"]
+
+
+class LdpSheetUpsertPayload(BaseModel):
+    title: str = Field(default="", max_length=160)
+    sheet_date: date | None = None
+    month_label: str = Field(default="", max_length=64)
+    columns_json: list[Any] = Field(default_factory=list)
+    entries_json: dict[str, Any] = Field(default_factory=dict)
+    meta_json: dict[str, Any] = Field(default_factory=dict)
 
 
 class SubjectDiarySheetUpsertPayload(BaseModel):

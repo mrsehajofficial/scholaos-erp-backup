@@ -8,7 +8,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.modules.auth.dependencies import AuthPrincipal, get_current_principal
+from app.modules.register.ldp_register_service import (
+    delete_ldp_sheet,
+    get_ldp_section_workspace,
+    get_student_ldp_records,
+    list_accessible_ldp_sections,
+    upsert_ldp_sheet,
+)
 from app.modules.register.schemas import (
+    LdpRegisterPageType,
+    LdpSheetUpsertPayload,
     ProgressNoteCreatePayload,
     ProgressNoteUpdatePayload,
     RegisterSheetPageType,
@@ -217,3 +226,66 @@ async def get_single_student_subject_diary_records(
 ) -> dict[str, Any]:
     """Return subject-by-subject Subject Teacher Diary checks, tests, and results for 1 student."""
     return await get_student_subject_diary_records(session, principal, student_id)
+
+
+# ==============================================================================
+# Register #3: LDP Observation Register (Monthly Duty Roster & 15-Mark Sheet)
+# ==============================================================================
+
+
+@router.get("/ldp/sections")
+async def get_ldp_register_sections(
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """List Class Sections whose LDP Observation Register is accessible to user."""
+    return await list_accessible_ldp_sections(session, principal)
+
+
+@router.get("/ldp/sections/{section_id}/workspace")
+async def get_single_ldp_section_workspace(
+    section_id: uuid.UUID,
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Fetch complete LDP Duty Roster & Observation sheets for a Class Section."""
+    return await get_ldp_section_workspace(session, principal, section_id)
+
+
+@router.put("/ldp/sections/{section_id}/sheets/{page_type}/{sheet_key}")
+async def save_ldp_register_sheet(
+    section_id: uuid.UUID,
+    page_type: LdpRegisterPageType,
+    sheet_key: str,
+    payload: LdpSheetUpsertPayload,
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Create or update a Monthly Duty Roster or Dated 15-Mark LDP Observation sheet."""
+    result = await upsert_ldp_sheet(session, principal, section_id, page_type, sheet_key, payload)
+    await session.commit()
+    return result
+
+
+@router.delete("/ldp/sections/{section_id}/sheets/{page_type}/{sheet_key}")
+async def remove_ldp_register_sheet(
+    section_id: uuid.UUID,
+    page_type: LdpRegisterPageType,
+    sheet_key: str,
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Delete a saved Monthly Duty Roster or Dated Observation sheet from the LDP Register."""
+    result = await delete_ldp_sheet(session, principal, section_id, page_type, sheet_key)
+    await session.commit()
+    return result
+
+
+@router.get("/ldp/students/{student_id}")
+async def get_single_student_ldp_records(
+    student_id: uuid.UUID,
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Return an individual student's LDP stage observations (/15) and duty allotments."""
+    return await get_student_ldp_records(session, principal, student_id)

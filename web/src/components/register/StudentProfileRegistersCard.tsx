@@ -1,9 +1,13 @@
 "use client";
 
-import { ArrowRight, BookMarked, BookOpenCheck, CheckCircle2 } from "lucide-react";
+import { ArrowRight, Award, BookMarked, BookOpenCheck, CheckCircle2, Sparkles } from "lucide-react";
 import { useRouter } from "next/navigation";
 import React, { useEffect, useState } from "react";
 import { Alert, Badge, Button, Card } from "@/components/ui/primitives";
+import {
+  getStudentLdpRecords,
+  type StudentLdpSummaryResponse,
+} from "@/lib/ldp-register-api";
 import {
   getStudentRegisterRecords,
   REGISTER_INDEX_PAGES,
@@ -32,11 +36,12 @@ export function StudentProfileRegistersCard({
   routeSlug: string;
 }) {
   const router = useRouter();
-  const [activeBook, setActiveBook] = useState<"record_register" | "subject_diary">(
-    "record_register",
-  );
+  const [activeBook, setActiveBook] = useState<
+    "record_register" | "subject_diary" | "ldp_register"
+  >("record_register");
   const [data, setData] = useState<StudentRegisterOverviewResponse | null>(null);
   const [diaryData, setDiaryData] = useState<StudentSubjectDiarySummaryResponse | null>(null);
+  const [ldpData, setLdpData] = useState<StudentLdpSummaryResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -47,11 +52,13 @@ export function StudentProfileRegistersCard({
     Promise.all([
       getStudentRegisterRecords(studentId),
       getStudentSubjectDiaryRecords(studentId).catch(() => null),
+      getStudentLdpRecords(studentId).catch(() => null),
     ])
-      .then(([res, dRes]) => {
+      .then(([res, dRes, lRes]) => {
         if (!cancelled) {
           setData(res);
           setDiaryData(dRes);
+          setLdpData(lRes);
         }
       })
       .catch((err) => {
@@ -116,8 +123,10 @@ export function StudentProfileRegistersCard({
           <div className="flex flex-wrap items-center gap-2">
             {activeBook === "record_register" ? (
               <BookMarked className="h-4 w-4 text-blue-600" />
-            ) : (
+            ) : activeBook === "subject_diary" ? (
               <BookOpenCheck className="h-4 w-4 text-blue-600" />
+            ) : (
+              <Sparkles className="h-4 w-4 text-amber-600" />
             )}
             <h2 className="text-sm font-extrabold text-slate-900">
               Student Registers — {data.student.full_name}
@@ -127,9 +136,20 @@ export function StudentProfileRegistersCard({
               <Badge tone={filledCount > 0 ? "green" : "neutral"}>
                 {filledCount} / {REGISTER_INDEX_PAGES.length} Record Register Pages Active
               </Badge>
-            ) : (
+            ) : activeBook === "subject_diary" ? (
               <Badge tone={diarySubjectsCount > 0 ? "green" : "neutral"}>
                 {diarySubjectsCount} / {diaryData?.subjects.length ?? 0} Subject Diaries Active
+              </Badge>
+            ) : (
+              <Badge
+                tone={
+                  (ldpData?.observations.length ?? 0) + (ldpData?.duties.length ?? 0) > 0
+                    ? "green"
+                    : "neutral"
+                }
+              >
+                {ldpData?.observations.length ?? 0} Observations • {ldpData?.duties.length ?? 0}{" "}
+                Duties
               </Badge>
             )}
           </div>
@@ -140,10 +160,16 @@ export function StudentProfileRegistersCard({
                 Session {data.section.session_name} • Click any index item below to open the
                 full-page register record for {data.student.full_name}.
               </>
-            ) : (
+            ) : activeBook === "subject_diary" ? (
               <>
                 Subject-wise Book &amp; Notebook Checking, Class Tests (Term-I &amp; II), and
                 Subject Results recorded by respective Subject Teachers for{" "}
+                <strong>{data.student.full_name}</strong>.
+              </>
+            ) : (
+              <>
+                Monthly LDP Duty Allotments and 15-Mark Stage Observation scores (Entry, Intro,
+                Topical Statement, Speech Body, Stage Presence, Eloquence &amp; Delivery) for{" "}
                 <strong>{data.student.full_name}</strong>.
               </>
             )}
@@ -173,9 +199,17 @@ export function StudentProfileRegistersCard({
           >
             2. Subject Teacher Diary
           </button>
-          <span className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-400">
-            3. LDP Observation (Later)
-          </span>
+          <button
+            type="button"
+            onClick={() => setActiveBook("ldp_register")}
+            className={`cursor-pointer rounded-lg border px-2.5 py-1 text-xs font-bold transition ${
+              activeBook === "ldp_register"
+                ? "border-blue-600 bg-blue-600 text-white"
+                : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+            }`}
+          >
+            3. LDP Observation
+          </button>
         </div>
       </div>
 
@@ -236,7 +270,7 @@ export function StudentProfileRegistersCard({
             );
           })}
         </div>
-      ) : (
+      ) : activeBook === "subject_diary" ? (
         <div className="space-y-3">
           {!diaryData || diaryData.subjects.length === 0 ? (
             <p className="py-6 text-center text-xs text-slate-500">
@@ -337,6 +371,130 @@ export function StudentProfileRegistersCard({
               </div>
             ))
           )}
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {/* Summary strip */}
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3">
+              <div className="text-[11px] font-semibold text-slate-500">
+                Stage Observations Recorded
+              </div>
+              <div className="mt-1 text-lg font-black text-slate-900">
+                {ldpData?.observations.length ?? 0}
+              </div>
+            </div>
+            <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3">
+              <div className="text-[11px] font-semibold text-slate-500">
+                Average LDP Score (Out of 15)
+              </div>
+              <div className="mt-1 text-lg font-black text-blue-700">
+                {ldpData?.average_score_out_of_15 != null
+                  ? `${ldpData.average_score_out_of_15} / 15`
+                  : "—"}
+              </div>
+            </div>
+            <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3">
+              <div className="text-[11px] font-semibold text-slate-500">
+                Star Performer Recognitions
+              </div>
+              <div className="mt-1 flex items-center gap-1.5 text-lg font-black text-amber-700">
+                <Award className="h-4 w-4" />
+                <span>{ldpData?.star_performer_count ?? 0}</span>
+              </div>
+            </div>
+          </div>
+
+          {/* 15-Mark Observations Table */}
+          <div className="space-y-2">
+            <h3 className="text-xs font-extrabold text-slate-900">
+              15-Mark Stage Observation History
+            </h3>
+            {!ldpData || ldpData.observations.length === 0 ? (
+              <p className="rounded-xl border border-slate-200 bg-slate-50/50 py-5 text-center text-xs text-slate-500">
+                No 15-mark LDP Observation entries recorded for {data.student.full_name} yet.
+              </p>
+            ) : (
+              <div className="overflow-x-auto rounded-xl border border-slate-200">
+                <table className="w-full min-w-[780px] border-collapse text-xs">
+                  <thead>
+                    <tr className="border-b border-slate-200 bg-slate-100 text-left font-bold text-slate-800">
+                      <th className="px-2.5 py-2">Date</th>
+                      <th className="px-2.5 py-2">Subj</th>
+                      <th className="px-2.5 py-2">LDP Task</th>
+                      <th className="px-2 py-2 text-center">Entry (2)</th>
+                      <th className="px-2 py-2 text-center">Intro (2)</th>
+                      <th className="px-2 py-2 text-center">Topical (2)</th>
+                      <th className="px-2 py-2 text-center">Body (2)</th>
+                      <th className="px-2 py-2 text-center">Presence (2)</th>
+                      <th className="px-2 py-2 text-center">Eloquence (2)</th>
+                      <th className="px-2 py-2 text-center">Delivery (3)</th>
+                      <th className="px-2.5 py-2 text-center">Total (15)</th>
+                      <th className="px-2.5 py-2">Recognition</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 bg-white">
+                    {ldpData.observations.map((obs, idx) => (
+                      <tr key={`${obs.sheet_key}-${idx}`}>
+                        <td className="px-2.5 py-2 font-semibold text-slate-800">{obs.date}</td>
+                        <td className="px-2.5 py-2 text-slate-600">{obs.subject || "—"}</td>
+                        <td className="px-2.5 py-2 font-bold text-slate-900">{obs.task}</td>
+                        <td className="px-2 py-2 text-center">{obs.entry_on_stage}</td>
+                        <td className="px-2 py-2 text-center">{obs.intro}</td>
+                        <td className="px-2 py-2 text-center">{obs.topical_statement}</td>
+                        <td className="px-2 py-2 text-center">{obs.body_of_talk}</td>
+                        <td className="px-2 py-2 text-center">{obs.stage_presence}</td>
+                        <td className="px-2 py-2 text-center">{obs.eloquence}</td>
+                        <td className="px-2 py-2 text-center">{obs.delivery}</td>
+                        <td className="px-2.5 py-2 text-center font-black text-blue-800">
+                          {obs.total_marks} / 15
+                        </td>
+                        <td className="px-2.5 py-2">
+                          <div className="flex flex-wrap gap-1">
+                            {obs.is_star_performer ? (
+                              <Badge tone="amber">Star Performer</Badge>
+                            ) : null}
+                            {obs.is_improving_student ? (
+                              <Badge tone="green">Improving</Badge>
+                            ) : null}
+                            {!obs.is_star_performer && !obs.is_improving_student ? "—" : null}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          {/* Allotted Monthly Duties */}
+          <div className="space-y-2">
+            <h3 className="text-xs font-extrabold text-slate-900">
+              Allotted Monthly LDP Roster Duties
+            </h3>
+            {!ldpData || ldpData.duties.length === 0 ? (
+              <p className="rounded-xl border border-slate-200 bg-slate-50/50 py-4 text-center text-xs text-slate-500">
+                No individual LDP duties allotted on the Monthly Roster yet.
+              </p>
+            ) : (
+              <div className="flex flex-wrap gap-2">
+                {ldpData.duties.map((d, idx) => (
+                  <span
+                    key={`${d.month}-${d.date}-${d.duty}-${idx}`}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs text-slate-800"
+                  >
+                    <strong>{d.duty}</strong>
+                    <span className="text-slate-400">•</span>
+                    <span>
+                      {d.date} ({d.month}
+                      {d.subject ? ` • ${d.subject}` : ""})
+                    </span>
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       )}
     </Card>

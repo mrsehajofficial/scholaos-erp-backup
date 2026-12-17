@@ -71,9 +71,7 @@ def normalize_sheet_key(raw_key: str) -> str:
 
 
 def is_register_inspector(principal: AuthPrincipal) -> bool:
-    return bool(
-        principal.user.is_platform_admin or principal.user.primary_role in INSPECTOR_ROLES
-    )
+    return bool(principal.user.is_platform_admin or principal.user.primary_role in INSPECTOR_ROLES)
 
 
 def require_school_id(principal: AuthPrincipal) -> uuid.UUID:
@@ -86,9 +84,7 @@ def require_school_id(principal: AuthPrincipal) -> uuid.UUID:
     return principal.school_id
 
 
-async def resolve_active_session(
-    session: AsyncSession, school_id: uuid.UUID
-) -> AcademicSession:
+async def resolve_active_session(session: AsyncSession, school_id: uuid.UUID) -> AcademicSession:
     active = (
         await session.execute(
             select(AcademicSession)
@@ -449,31 +445,39 @@ async def _load_class_subject_names(
     section_id: uuid.UUID,
 ) -> list[str]:
     alloc_names = (
-        await session.execute(
-            select(Subject.name)
-            .join(ClassSubject, ClassSubject.subject_id == Subject.id)
-            .where(
-                ClassSubject.school_id == school_id,
-                ClassSubject.academic_session_id == acad_session_id,
-                ClassSubject.section_id == section_id,
+        (
+            await session.execute(
+                select(Subject.name)
+                .join(ClassSubject, ClassSubject.subject_id == Subject.id)
+                .where(
+                    ClassSubject.school_id == school_id,
+                    ClassSubject.academic_session_id == acad_session_id,
+                    ClassSubject.section_id == section_id,
+                )
+                .order_by(Subject.name.asc())
             )
-            .order_by(Subject.name.asc())
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     if alloc_names:
         return list(dict.fromkeys(alloc_names))
 
     curr_names = (
-        await session.execute(
-            select(Subject.name)
-            .join(ClassCurriculumSubject, ClassCurriculumSubject.subject_id == Subject.id)
-            .where(
-                ClassCurriculumSubject.school_id == school_id,
-                ClassCurriculumSubject.class_id == class_id,
+        (
+            await session.execute(
+                select(Subject.name)
+                .join(ClassCurriculumSubject, ClassCurriculumSubject.subject_id == Subject.id)
+                .where(
+                    ClassCurriculumSubject.school_id == school_id,
+                    ClassCurriculumSubject.class_id == class_id,
+                )
+                .order_by(Subject.name.asc())
             )
-            .order_by(Subject.name.asc())
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     if curr_names:
         return list(dict.fromkeys(curr_names))
 
@@ -562,13 +566,17 @@ async def _load_erp_exam_snapshots(
 
     assessment_ids = [a.id for a, _, _ in assess_rows]
     mark_rows = (
-        await session.execute(
-            select(Mark).where(
-                Mark.school_id == school_id,
-                Mark.assessment_id.in_(assessment_ids),
+        (
+            await session.execute(
+                select(Mark).where(
+                    Mark.school_id == school_id,
+                    Mark.assessment_id.in_(assessment_ids),
+                )
             )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
 
     marks_by_assess: dict[uuid.UUID, dict[str, str]] = {}
     for mk in mark_rows:
@@ -586,9 +594,7 @@ async def _load_erp_exam_snapshots(
     grouped: dict[str, dict[str, Any]] = {}
     for assess, subj_name, exam_name in assess_rows:
         group_key = (
-            str(assess.examination_id)
-            if assess.examination_id
-            else f"standalone-{assess.name}"
+            str(assess.examination_id) if assess.examination_id else f"standalone-{assess.name}"
         )
         group_title = exam_name or assess.name
         bucket = grouped.setdefault(
@@ -715,19 +721,23 @@ async def get_section_register_workspace(
         )
 
     note_rows = (
-        await session.execute(
-            select(ClassRegisterProgressNote)
-            .where(
-                ClassRegisterProgressNote.school_id == school_id,
-                ClassRegisterProgressNote.academic_session_id == acad_session.id,
-                ClassRegisterProgressNote.section_id == section_id,
-            )
-            .order_by(
-                ClassRegisterProgressNote.entry_date.desc(),
-                ClassRegisterProgressNote.created_at.desc(),
+        (
+            await session.execute(
+                select(ClassRegisterProgressNote)
+                .where(
+                    ClassRegisterProgressNote.school_id == school_id,
+                    ClassRegisterProgressNote.academic_session_id == acad_session.id,
+                    ClassRegisterProgressNote.section_id == section_id,
+                )
+                .order_by(
+                    ClassRegisterProgressNote.entry_date.desc(),
+                    ClassRegisterProgressNote.created_at.desc(),
+                )
             )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
 
     notes_summary: dict[str, dict[str, Any]] = {}
     for nt in note_rows:
@@ -741,9 +751,7 @@ async def get_section_register_workspace(
         else:
             notes_summary[sid_str]["count"] += 1
 
-    erp_attendance = await _load_erp_monthly_attendance(
-        session, school_id, acad_session.id, sec.id
-    )
+    erp_attendance = await _load_erp_monthly_attendance(session, school_id, acad_session.id, sec.id)
     erp_exams = await _load_erp_exam_snapshots(session, school_id, acad_session.id, sec.id)
 
     page_status: dict[str, dict[str, Any]] = {}
@@ -875,13 +883,17 @@ async def upsert_register_sheet(
         )
         if enrolled_ids:
             st_rows = (
-                await session.execute(
-                    select(Student).where(
-                        Student.school_id == school_id,
-                        Student.id.in_(enrolled_ids),
+                (
+                    await session.execute(
+                        select(Student).where(
+                            Student.school_id == school_id,
+                            Student.id.in_(enrolled_ids),
+                        )
                     )
                 )
-            ).scalars().all()
+                .scalars()
+                .all()
+            )
             for st in st_rows:
                 ov = payload.entries_json.get(str(st.id))
                 if not isinstance(ov, dict):
@@ -1183,9 +1195,7 @@ def _compute_student_rank_in_exam(
     target_sid: str,
 ) -> tuple[float | None, float, int | None]:
     layout = (
-        meta_json.get("exam_layout", "unit_test")
-        if isinstance(meta_json, dict)
-        else "unit_test"
+        meta_json.get("exam_layout", "unit_test") if isinstance(meta_json, dict) else "unit_test"
     )
     max_possible = (
         sum(float(c.get("max_marks", 0) or 0) for c in columns_json if isinstance(c, dict))
@@ -1316,18 +1326,22 @@ async def get_student_register_records(
 
     # Determine student's Sr. No. in section roster
     roster_ids = (
-        await session.execute(
-            select(Student.id)
-            .join(Enrollment, Enrollment.student_id == Student.id)
-            .where(
-                Enrollment.school_id == school_id,
-                Enrollment.academic_session_id == acad_session.id,
-                Enrollment.section_id == sec.id,
-                Enrollment.status == "active",
+        (
+            await session.execute(
+                select(Student.id)
+                .join(Enrollment, Enrollment.student_id == Student.id)
+                .where(
+                    Enrollment.school_id == school_id,
+                    Enrollment.academic_session_id == acad_session.id,
+                    Enrollment.section_id == sec.id,
+                    Enrollment.status == "active",
+                )
+                .order_by(Enrollment.roll_number.asc().nulls_last(), Student.full_name.asc())
             )
-            .order_by(Enrollment.roll_number.asc().nulls_last(), Student.full_name.asc())
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     sr_no = (list(roster_ids).index(st.id) + 1) if st.id in roster_ids else (enr.roll_number or 1)
 
     sibling_labels = await _load_sibling_records(session, school_id, acad_session.id, [st])
@@ -1443,9 +1457,7 @@ async def get_student_register_records(
         for nt, uname in note_rows
     ]
 
-    full_erp_att = await _load_erp_monthly_attendance(
-        session, school_id, acad_session.id, sec.id
-    )
+    full_erp_att = await _load_erp_monthly_attendance(session, school_id, acad_session.id, sec.id)
     student_erp_days = full_erp_att["student_present_days"].get(sid_str, {})
 
     full_erp_exams = await _load_erp_exam_snapshots(session, school_id, acad_session.id, sec.id)
@@ -1727,11 +1739,7 @@ def _build_student_register_summaries(
         }
     else:
         latest_nt = progress_notes[0]
-        first_line = (
-            latest_nt["highlights"][0]
-            if latest_nt["highlights"]
-            else latest_nt["remarks"]
-        )
+        first_line = latest_nt["highlights"][0] if latest_nt["highlights"] else latest_nt["remarks"]
         out["individual_progress"] = {
             "has_data": True,
             "badge": f"{len(progress_notes)} note(s)",

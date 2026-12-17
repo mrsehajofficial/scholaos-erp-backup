@@ -1,10 +1,11 @@
 "use client";
 
-import { BookMarked, BookOpenCheck, Clock, Sparkles } from "lucide-react";
+import { BookMarked, BookOpenCheck, Sparkles } from "lucide-react";
 import React, { useEffect, useState } from "react";
 import { ClassRecordRegisterSection } from "@/components/register/ClassRecordRegisterSection";
+import { LdpObservationRegisterSection } from "@/components/register/LdpObservationRegisterSection";
 import { SubjectTeacherDiarySection } from "@/components/register/SubjectTeacherDiarySection";
-import { Badge, Button, Card } from "@/components/ui/primitives";
+import { Badge } from "@/components/ui/primitives";
 import { REGISTER_INDEX_PAGES, type RegisterPageId } from "@/lib/register-api";
 
 export type SchoolRegisterBookId =
@@ -40,8 +41,8 @@ const SCHOOL_REGISTER_BOOKS: Array<{
     id: "ldp_observation",
     title: "LDP Observation",
     mobileTitle: "LDP Observation",
-    subtitle: "Leadership Development Observation Register",
-    ready: false,
+    subtitle: "Monthly 19-Duty Allotment Roster & 15-Mark Stage Observation Register",
+    ready: true,
     icon: Sparkles,
   },
 ];
@@ -62,9 +63,6 @@ export function SchoolRegistersHub() {
       setInitialPageId(pageParam);
     }
   }, []);
-
-  const selectedBookMeta =
-    SCHOOL_REGISTER_BOOKS.find((b) => b.id === activeBook) ?? SCHOOL_REGISTER_BOOKS[0];
 
   return (
     <div className="space-y-3 sm:space-y-4">
@@ -151,32 +149,7 @@ export function SchoolRegistersHub() {
       ) : activeBook === "subject_teacher_diary" ? (
         <SubjectTeacherDiarySection />
       ) : (
-        <Card className="py-10 text-center space-y-3">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 text-slate-500">
-            <Clock className="h-6 w-6" />
-          </div>
-          <div className="space-y-1">
-            <h2 className="text-base font-extrabold text-slate-900">{selectedBookMeta.title}</h2>
-            <p className="mx-auto max-w-md text-xs text-slate-600">
-              {selectedBookMeta.subtitle} will be configured in the next phase. Currently,{" "}
-              <strong>Record Register</strong> and <strong>Subject Teacher Diary</strong> are active
-              and ready to use.
-            </p>
-          </div>
-          <div className="flex justify-center gap-2">
-            <Button type="button" size="sm" onClick={() => setActiveBook("record_register")}>
-              Open Record Register
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="secondary"
-              onClick={() => setActiveBook("subject_teacher_diary")}
-            >
-              Open Subject Teacher Diary
-            </Button>
-          </div>
-        </Card>
+        <LdpObservationRegisterSection />
       )}
     </div>
   );

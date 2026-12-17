@@ -1,0 +1,1456 @@
+"use client";
+
+import {
+  ArrowRight,
+  Award,
+  Calendar,
+  CheckCircle2,
+  ClipboardList,
+  Plus,
+  Printer,
+  RefreshCw,
+  Save,
+  Sparkles,
+  Trash2,
+  Wand2,
+} from "lucide-react";
+import React, { useCallback, useEffect, useId, useMemo, useState } from "react";
+import { Alert, Badge, Button, Card, Input } from "@/components/ui/primitives";
+import {
+  buildDefaultDutyCells,
+  buildDefaultDutyColumns,
+  computeLdpRowTotal,
+  deleteLdpSheet,
+  getLdpSectionWorkspace,
+  LDP_DUTY_ROWS,
+  LDP_MONTH_PRESETS,
+  LDP_RUBRIC_COLUMNS,
+  LDP_SUBJECT_CYCLE,
+  type LdpDutyColumn,
+  type LdpObservationRow,
+  type LdpPageType,
+  type LdpRubricKey,
+  type LdpSavedSheet,
+  type LdpSectionSummary,
+  type LdpStudentItem,
+  type LdpWorkspaceResponse,
+  listLdpSections,
+  saveLdpSheet,
+  slugifyLdpSheetKey,
+} from "@/lib/ldp-register-api";
+
+const STAGE_OBSERVATION_TASKS = LDP_DUTY_ROWS.filter((r) => !r.defaultAll).map((r) => r.duty);
+
+function makeEmptyObservationRow(index: number, task = ""): LdpObservationRow {
+  return {
+    id: `obs-row-${index}-${Math.random().toString(36).slice(2, 7)}`,
+    roll_no: "",
+    student_id: "",
+    name: "",
+    task,
+    entry_on_stage: "",
+    intro: "",
+    topical_statement: "",
+    body_of_talk: "",
+    stage_presence: "",
+    eloquence: "",
+    delivery: "",
+  };
+}
+
+function buildDefaultObservationRows(): LdpObservationRow[] {
+  return STAGE_OBSERVATION_TASKS.map((task, idx) => makeEmptyObservationRow(idx + 1, task));
+}
+
+function formatShortPaperDate(isoOrRaw: string): string {
+  const trimmed = isoOrRaw.trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    const [yyyy, mm, dd] = trimmed.split("-");
+    return `${Number(dd)}/${Number(mm)}/${yyyy.slice(2)}`;
+  }
+  return trimmed;
+}
+
+function normalizeDutyColumnsFromSaved(rawCols: unknown[]): LdpDutyColumn[] {
+  if (!Array.isArray(rawCols) || rawCols.length === 0) {
+    return buildDefaultDutyColumns(12);
+  }
+  return rawCols.map((c, idx) => {
+    const obj = (c && typeof c === "object" ? c : {}) as Record<string, unknown>;
+    return {
+      id: String(obj.id || `col-${idx + 1}`),
+      subject: String(obj.subject ?? LDP_SUBJECT_CYCLE[idx % LDP_SUBJECT_CYCLE.length]),
+      date: String(obj.date ?? ""),
+    };
+  });
+}
+
+function normalizeDutyCellsFromSaved(
+  entriesJson: Record<string, unknown>,
+  columns: LdpDutyColumn[],
+): Record<string, Record<string, string>> {
+  const defaults = buildDefaultDutyCells(columns);
+  const savedCells =
+    entriesJson && typeof entriesJson.cells === "object" && entriesJson.cells !== null
+      ? (entriesJson.cells as Record<string, unknown>)
+      : {};
+
+  for (const row of LDP_DUTY_ROWS) {
+    const savedRow = savedCells[row.duty];
+    if (savedRow && typeof savedRow === "object") {
+      for (const col of columns) {
+        const val = (savedRow as Record<string, unknown>)[col.id];
+        if (typeof val === "string") {
+          defaults[row.duty][col.id] = val;
+        }
+      }
+    }
+  }
+  return defaults;
+}
+
+function normalizeObservationRowsFromSaved(entriesJson: Record<string, unknown>): LdpObservationRow[] {
+  const rawRows = Array.isArray(entriesJson?.rows) ? entriesJson.rows : [];
+  if (rawRows.length === 0) return buildDefaultObservationRows();
+  return rawRows.map((item, idx) => {
+    const r = (item && typeof item === "object" ? item : {}) as Record<string, unknown>;
+    return {
+      id: String(r.id || `obs-row-${idx + 1}`),
+      roll_no: String(r.roll_no ?? ""),
+      student_id: String(r.student_id ?? ""),
+      name: String(r.name ?? ""),
+      task: String(r.task ?? ""),
+      entry_on_stage: String(r.entry_on_stage ?? ""),
+      intro: String(r.intro ?? ""),
+      topical_statement: String(r.topical_statement ?? ""),
+      body_of_talk: String(r.body_of_talk ?? ""),
+      stage_presence: String(r.stage_presence ?? ""),
+      eloquence: String(r.eloquence ?? ""),
+      delivery: String(r.delivery ?? ""),
+    };
+  });
+}
+
+export function LdpObservationRegisterSection() {
+  const datalistId = useId();
+  const taskDatalistId = useId();
+
+  const [sectionsLoading, setSectionsLoading] = useState(true);
+  const [sectionsError, setSectionsError] = useState<string | null>(null);
+  const [sections, setSections] = useState<LdpSectionSummary[]>([]);
+  const [isInspector, setIsInspector] = useState(false);
+  const [sessionName, setSessionName] = useState("");
+
+  const [classFilter, setClassFilter] = useState("ALL");
+  const [selectedSectionId, setSelectedSectionId] = useState("");
+
+  const [workspaceLoading, setWorkspaceLoading] = useState(false);
+  const [workspaceError, setWorkspaceError] = useState<string | null>(null);
+  const [workspace, setWorkspace] = useState<LdpWorkspaceResponse | null>(null);
+
+  const [activeTab, setActiveTab] = useState<LdpPageType>("duty_roster");
+  const [saving, setSaving] = useState(false);
+  const [saveNotice, setSaveNotice] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  // --- Sheet Type 1: Monthly Duty Roster state ---
+  const [activeDutyKey, setActiveDutyKey] = useState<string>("april-may");
+  const [dutyMonthLabel, setDutyMonthLabel] = useState<string>("April / May");
+  const [dutyColumns, setDutyColumns] = useState<LdpDutyColumn[]>(() => buildDefaultDutyColumns(12));
+  const [dutyCells, setDutyCells] = useState<Record<string, Record<string, string>>>(() =>
+    buildDefaultDutyCells(buildDefaultDutyColumns(12)),
+  );
+  const [newMonthPreset, setNewMonthPreset] = useState<string>("July");
+
+  // --- Sheet Type 2: Dated 15-Mark LDP Observation state ---
+  const todayIso = useMemo(() => new Date().toISOString().slice(0, 10), []);
+  const [activeObsKey, setActiveObsKey] = useState<string>(() => `obs-${todayIso}`);
+  const [obsIsoDate, setObsIsoDate] = useState<string>(todayIso);
+  const [obsDateDisplay, setObsDateDisplay] = useState<string>(() => formatShortPaperDate(todayIso));
+  const [obsSubject, setObsSubject] = useState<string>("Eng.");
+  const [obsRows, setObsRows] = useState<LdpObservationRow[]>(() => buildDefaultObservationRows());
+  const [starPerformer, setStarPerformer] = useState<string>("");
+  const [improvingStudent, setImprovingStudent] = useState<string>("");
+  const [classInchargeSign, setClassInchargeSign] = useState<string>("");
+  const [coordinatorSign, setCoordinatorSign] = useState<string>("");
+  const [principalSign, setPrincipalSign] = useState<string>("");
+  const [newObsDateInput, setNewObsDateInput] = useState<string>(todayIso);
+
+  const hydrateDutySheet = useCallback((sheet: LdpSavedSheet | undefined, fallbackMonth = "April / May") => {
+    if (!sheet) {
+      const cols = buildDefaultDutyColumns(12);
+      setActiveDutyKey(slugifyLdpSheetKey(fallbackMonth));
+      setDutyMonthLabel(fallbackMonth);
+      setDutyColumns(cols);
+      setDutyCells(buildDefaultDutyCells(cols));
+      return;
+    }
+    const cols = normalizeDutyColumnsFromSaved(sheet.columns_json);
+    setActiveDutyKey(sheet.sheet_key);
+    setDutyMonthLabel(sheet.month_label || sheet.title || fallbackMonth);
+    setDutyColumns(cols);
+    setDutyCells(normalizeDutyCellsFromSaved(sheet.entries_json, cols));
+  }, []);
+
+  const hydrateObservationSheet = useCallback(
+    (sheet: LdpSavedSheet | undefined, defaultIncharge: string, fallbackIso: string) => {
+      if (!sheet) {
+        setActiveObsKey(`obs-${slugifyLdpSheetKey(fallbackIso)}`);
+        setObsIsoDate(/^\d{4}-\d{2}-\d{2}$/.test(fallbackIso) ? fallbackIso : "");
+        setObsDateDisplay(formatShortPaperDate(fallbackIso));
+        setObsSubject("Eng.");
+        setObsRows(buildDefaultObservationRows());
+        setStarPerformer("");
+        setImprovingStudent("");
+        setClassInchargeSign(defaultIncharge !== "—" ? defaultIncharge : "");
+        setCoordinatorSign("");
+        setPrincipalSign("");
+        return;
+      }
+      const meta = (sheet.meta_json || {}) as Record<string, unknown>;
+      const iso = sheet.sheet_date || "";
+      setActiveObsKey(sheet.sheet_key);
+      setObsIsoDate(iso);
+      setObsDateDisplay(
+        String(meta.date_label || (iso ? formatShortPaperDate(iso) : sheet.title || "")),
+      );
+      setObsSubject(String(meta.subject_label || "Eng."));
+      setObsRows(normalizeObservationRowsFromSaved(sheet.entries_json));
+      setStarPerformer(String(meta.star_performer ?? ""));
+      setImprovingStudent(String(meta.improving_student ?? ""));
+      setClassInchargeSign(
+        String(meta.class_incharge ?? (defaultIncharge !== "—" ? defaultIncharge : "")),
+      );
+      setCoordinatorSign(String(meta.coordinator ?? ""));
+      setPrincipalSign(String(meta.principal ?? ""));
+    },
+    [],
+  );
+
+  // Load accessible sections on mount
+  useEffect(() => {
+    let cancelled = false;
+    setSectionsLoading(true);
+    setSectionsError(null);
+    listLdpSections()
+      .then((res) => {
+        if (cancelled) return;
+        setSections(res.sections);
+        setIsInspector(res.is_inspector);
+        setSessionName(res.active_session.name);
+        if (res.sections.length > 0) {
+          setSelectedSectionId(res.sections[0].section_id);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setSectionsError(
+            err instanceof Error ? err.message : "Could not load LDP Register sections.",
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setSectionsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const loadWorkspace = useCallback(
+    async (secId: string) => {
+      if (!secId) return;
+      setWorkspaceLoading(true);
+      setWorkspaceError(null);
+      setSaveNotice(null);
+      setActionError(null);
+      try {
+        const ws = await getLdpSectionWorkspace(secId);
+        setWorkspace(ws);
+        hydrateDutySheet(ws.duty_sheets[0], "April / May");
+        hydrateObservationSheet(ws.observation_sheets[0], ws.section.incharge_name, todayIso);
+      } catch (err) {
+        setWorkspaceError(
+          err instanceof Error ? err.message : "Could not load section LDP Register workspace.",
+        );
+      } finally {
+        setWorkspaceLoading(false);
+      }
+    },
+    [hydrateDutySheet, hydrateObservationSheet, todayIso],
+  );
+
+  useEffect(() => {
+    if (selectedSectionId) {
+      void loadWorkspace(selectedSectionId);
+    }
+  }, [selectedSectionId, loadWorkspace]);
+
+  const classOptions = useMemo(() => {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const s of sections) {
+      if (!seen.has(s.class_name)) {
+        seen.add(s.class_name);
+        out.push(s.class_name);
+      }
+    }
+    return out;
+  }, [sections]);
+
+  const filteredSections = useMemo(() => {
+    if (classFilter === "ALL") return sections;
+    return sections.filter((s) => s.class_name === classFilter);
+  }, [sections, classFilter]);
+
+  const studentByDisplayLower = useMemo(() => {
+    const map = new Map<string, LdpStudentItem>();
+    for (const st of workspace?.students ?? []) {
+      map.set(st.display_name.toLowerCase(), st);
+      if (!map.has(st.full_name.toLowerCase())) {
+        map.set(st.full_name.toLowerCase(), st);
+      }
+    }
+    return map;
+  }, [workspace?.students]);
+
+  const canEdit = Boolean(workspace?.section.can_edit);
+
+  // --- Duty Roster handlers ---
+  const handleSelectSavedDutySheet = (sheetKey: string) => {
+    const found = workspace?.duty_sheets.find((s) => s.sheet_key === sheetKey);
+    if (found) {
+      hydrateDutySheet(found);
+      setSaveNotice(null);
+      setActionError(null);
+    }
+  };
+
+  const handleCreateNewMonthSheet = () => {
+    const label = newMonthPreset.trim() || "New Month";
+    const key = slugifyLdpSheetKey(label);
+    const existing = workspace?.duty_sheets.find((s) => s.sheet_key === key);
+    if (existing) {
+      hydrateDutySheet(existing);
+      return;
+    }
+    const cols = buildDefaultDutyColumns(12);
+    setActiveDutyKey(key);
+    setDutyMonthLabel(label);
+    setDutyColumns(cols);
+    setDutyCells(buildDefaultDutyCells(cols));
+    setSaveNotice(null);
+  };
+
+  const handleAddDutyColumn = () => {
+    const nextIdx = dutyColumns.length;
+    const newCol: LdpDutyColumn = {
+      id: `col-${nextIdx + 1}-${Date.now().toString(36).slice(-3)}`,
+      subject: LDP_SUBJECT_CYCLE[nextIdx % LDP_SUBJECT_CYCLE.length],
+      date: "",
+    };
+    setDutyColumns((prev) => [...prev, newCol]);
+    setDutyCells((prev) => {
+      const next: Record<string, Record<string, string>> = {};
+      for (const row of LDP_DUTY_ROWS) {
+        next[row.duty] = {
+          ...(prev[row.duty] || {}),
+          [newCol.id]: row.defaultAll ? "All" : "",
+        };
+      }
+      return next;
+    });
+  };
+
+  const handleUpdateDutyColumn = (colId: string, field: "subject" | "date", value: string) => {
+    setDutyColumns((prev) =>
+      prev.map((c) => (c.id === colId ? { ...c, [field]: value } : c)),
+    );
+  };
+
+  const handleUpdateDutyCell = (duty: string, colId: string, value: string) => {
+    setDutyCells((prev) => ({
+      ...prev,
+      [duty]: {
+        ...(prev[duty] || {}),
+        [colId]: value,
+      },
+    }));
+  };
+
+  const handleAutoRotateDutyRoster = () => {
+    const roster = workspace?.students ?? [];
+    if (roster.length === 0) return;
+    let cursor = 0;
+    const nextStudentName = () => {
+      const st = roster[cursor % roster.length];
+      cursor += 1;
+      return st.display_name;
+    };
+
+    setDutyCells((prev) => {
+      const next: Record<string, Record<string, string>> = {};
+      for (const r of LDP_DUTY_ROWS) {
+        next[r.duty] = { ...(prev[r.duty] || {}) };
+      }
+      // Fill columns that have a date entered, or the first 4 columns if no dates entered yet
+      const targetCols = dutyColumns.some((c) => c.date.trim())
+        ? dutyColumns.filter((c) => c.date.trim())
+        : dutyColumns.slice(0, 4);
+
+      for (const col of targetCols) {
+        for (const r of LDP_DUTY_ROWS) {
+          if (r.defaultAll) {
+            next[r.duty][col.id] = "All";
+          } else if (!next[r.duty][col.id]?.trim()) {
+            next[r.duty][col.id] = r.pairedHint
+              ? `${nextStudentName()}, ${nextStudentName()}`
+              : nextStudentName();
+          }
+        }
+      }
+      return next;
+    });
+  };
+
+  const resolveStudentMetaFromCell = useCallback(
+    (cellValue: string): { roll_no: string; student_id: string } => {
+      const raw = cellValue.trim();
+      if (!raw) return { roll_no: "", student_id: "" };
+      const exact = studentByDisplayLower.get(raw.toLowerCase());
+      if (exact) {
+        return {
+          roll_no: String(exact.roll_number ?? exact.sr_no),
+          student_id: exact.student_id,
+        };
+      }
+      // Handle paired students like "Divya, Evva"
+      const parts = raw
+        .split(",")
+        .map((p) => p.trim())
+        .filter(Boolean);
+      if (parts.length > 1) {
+        const rolls: string[] = [];
+        for (const p of parts) {
+          const st = studentByDisplayLower.get(p.toLowerCase());
+          if (st) rolls.push(String(st.roll_number ?? st.sr_no));
+        }
+        return { roll_no: rolls.join(", "), student_id: "" };
+      }
+      return { roll_no: "", student_id: "" };
+    },
+    [studentByDisplayLower],
+  );
+
+  // Transfer a dated column from Monthly Duty Roster directly into the 15-mark Observation Sheet!
+  const handleOpenObservationFromColumn = (col: LdpDutyColumn, colIndex: number) => {
+    const dateLabel = col.date.trim() || `Col-${colIndex + 1}`;
+    const key = `obs-${slugifyLdpSheetKey(`${dutyMonthLabel}-${dateLabel}-${col.subject}`)}`;
+    const existingSaved = workspace?.observation_sheets.find((s) => s.sheet_key === key);
+    if (existingSaved) {
+      hydrateObservationSheet(existingSaved, workspace?.section.incharge_name ?? "—", todayIso);
+      setActiveTab("observation");
+      return;
+    }
+
+    const transferredRows: LdpObservationRow[] = STAGE_OBSERVATION_TASKS.map((duty, idx) => {
+      const assignedName = (dutyCells[duty]?.[col.id] ?? "").trim();
+      const { roll_no, student_id } = resolveStudentMetaFromCell(assignedName);
+      return {
+        ...makeEmptyObservationRow(idx + 1, duty),
+        roll_no: roll_no || String(idx + 1),
+        student_id,
+        name: assignedName,
+      };
+    });
+
+    setActiveObsKey(key);
+    setObsIsoDate("");
+    setObsDateDisplay(dateLabel);
+    setObsSubject(col.subject || "Eng.");
+    setObsRows(transferredRows);
+    setStarPerformer("");
+    setImprovingStudent("");
+    setClassInchargeSign(
+      workspace?.section.incharge_name && workspace.section.incharge_name !== "—"
+        ? workspace.section.incharge_name
+        : "",
+    );
+    setCoordinatorSign("");
+    setPrincipalSign("");
+    setActiveTab("observation");
+    setSaveNotice(
+      `Loaded performers from Duty Roster (${dateLabel} • ${col.subject}) into LDP Observation sheet.`,
+    );
+  };
+
+  // --- Observation Sheet handlers ---
+  const handleSelectSavedObsSheet = (sheetKey: string) => {
+    const found = workspace?.observation_sheets.find((s) => s.sheet_key === sheetKey);
+    if (found) {
+      hydrateObservationSheet(found, workspace?.section.incharge_name ?? "—", todayIso);
+      setSaveNotice(null);
+      setActionError(null);
+    }
+  };
+
+  const handleCreateDatedObservationSheet = () => {
+    const iso = newObsDateInput.trim() || todayIso;
+    const key = `obs-${slugifyLdpSheetKey(iso)}`;
+    const existing = workspace?.observation_sheets.find((s) => s.sheet_key === key);
+    if (existing) {
+      hydrateObservationSheet(existing, workspace?.section.incharge_name ?? "—", iso);
+      return;
+    }
+    hydrateObservationSheet(undefined, workspace?.section.incharge_name ?? "—", iso);
+  };
+
+  const handleUpdateObsRow = (
+    rowId: string,
+    field: keyof LdpObservationRow,
+    value: string,
+  ) => {
+    setObsRows((prev) =>
+      prev.map((r) => {
+        if (r.id !== rowId) return r;
+        const updated: LdpObservationRow = { ...r, [field]: value };
+        if (field === "name") {
+          const meta = resolveStudentMetaFromCell(value);
+          if (meta.student_id) updated.student_id = meta.student_id;
+          if (meta.roll_no && !r.roll_no.trim()) updated.roll_no = meta.roll_no;
+        }
+        return updated;
+      }),
+    );
+  };
+
+  const handleUpdateRubricScore = (rowId: string, key: LdpRubricKey, maxMarks: number, raw: string) => {
+    if (raw !== "") {
+      const n = Number(raw);
+      if (!Number.isFinite(n) || n < 0) return;
+      if (n > maxMarks) raw = String(maxMarks);
+    }
+    handleUpdateObsRow(rowId, key, raw);
+  };
+
+  const handleAutoPickStarPerformer = () => {
+    let bestScore = -1;
+    let winners: string[] = [];
+    for (const r of obsRows) {
+      const nm = r.name.trim();
+      const tot = computeLdpRowTotal(r);
+      if (!nm || tot === null) continue;
+      if (tot > bestScore) {
+        bestScore = tot;
+        winners = [nm];
+      } else if (tot === bestScore && !winners.includes(nm)) {
+        winners.push(nm);
+      }
+    }
+    if (winners.length > 0) {
+      setStarPerformer(winners.join(", "));
+    }
+  };
+
+  // --- Save & Delete ---
+  const handleSaveCurrentSheet = async () => {
+    if (!workspace) return;
+    setSaving(true);
+    setSaveNotice(null);
+    setActionError(null);
+    try {
+      const secId = workspace.section.section_id;
+      if (activeTab === "duty_roster") {
+        const key = slugifyLdpSheetKey(activeDutyKey || dutyMonthLabel);
+        const saved = await saveLdpSheet(secId, "duty_roster", key, {
+          title: `LDP Duty Roster — ${dutyMonthLabel}`,
+          sheet_date: null,
+          month_label: dutyMonthLabel,
+          columns_json: dutyColumns,
+          entries_json: { cells: dutyCells },
+          meta_json: { class_label: workspace.section.label },
+        });
+        setActiveDutyKey(saved.sheet_key);
+        setWorkspace((prev) => {
+          if (!prev) return prev;
+          const others = prev.duty_sheets.filter((s) => s.sheet_key !== saved.sheet_key);
+          return { ...prev, duty_sheets: [saved, ...others] };
+        });
+        setSaveNotice(`Saved Monthly LDP Duty Roster (${dutyMonthLabel}).`);
+      } else {
+        const key = slugifyLdpSheetKey(activeObsKey || `obs-${obsDateDisplay || todayIso}`);
+        const validIso = /^\d{4}-\d{2}-\d{2}$/.test(obsIsoDate) ? obsIsoDate : null;
+        const saved = await saveLdpSheet(secId, "observation", key, {
+          title: `LDP Observation — ${obsDateDisplay || validIso || "Sheet"}`,
+          sheet_date: validIso,
+          month_label: "",
+          columns_json: LDP_RUBRIC_COLUMNS,
+          entries_json: { rows: obsRows },
+          meta_json: {
+            date_label: obsDateDisplay,
+            subject_label: obsSubject,
+            star_performer: starPerformer,
+            improving_student: improvingStudent,
+            class_incharge: classInchargeSign,
+            coordinator: coordinatorSign,
+            principal: principalSign,
+          },
+        });
+        setActiveObsKey(saved.sheet_key);
+        setWorkspace((prev) => {
+          if (!prev) return prev;
+          const others = prev.observation_sheets.filter((s) => s.sheet_key !== saved.sheet_key);
+          return { ...prev, observation_sheets: [saved, ...others] };
+        });
+        setSaveNotice(`Saved LDP Observation Sheet (${obsDateDisplay || validIso}).`);
+      }
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Could not save LDP Register sheet.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDeleteCurrentSheet = async () => {
+    if (!workspace) return;
+    const secId = workspace.section.section_id;
+    const key = activeTab === "duty_roster" ? activeDutyKey : activeObsKey;
+    const isSaved =
+      activeTab === "duty_roster"
+        ? workspace.duty_sheets.some((s) => s.sheet_key === key)
+        : workspace.observation_sheets.some((s) => s.sheet_key === key);
+    if (!isSaved) return;
+
+    setSaving(true);
+    setActionError(null);
+    try {
+      await deleteLdpSheet(secId, activeTab, key);
+      const refreshed = await getLdpSectionWorkspace(secId);
+      setWorkspace(refreshed);
+      if (activeTab === "duty_roster") {
+        hydrateDutySheet(refreshed.duty_sheets[0], "April / May");
+      } else {
+        hydrateObservationSheet(
+          refreshed.observation_sheets[0],
+          refreshed.section.incharge_name,
+          todayIso,
+        );
+      }
+      setSaveNotice("Deleted register sheet.");
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Could not delete sheet.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (sectionsLoading) {
+    return (
+      <Card>
+        <p className="text-xs text-slate-500">Loading LDP Observation Register...</p>
+      </Card>
+    );
+  }
+
+  if (sectionsError) {
+    return (
+      <Alert tone="error" title="Could not load LDP Observation Register">
+        {sectionsError}
+      </Alert>
+    );
+  }
+
+  if (sections.length === 0) {
+    return (
+      <Card className="py-8 text-center space-y-2">
+        <Sparkles className="mx-auto h-7 w-7 text-slate-400" />
+        <h3 className="text-sm font-extrabold text-slate-900">
+          No Class Sections Assigned for LDP Observation
+        </h3>
+        <p className="mx-auto max-w-md text-xs text-slate-500">
+          Once you are assigned as Class Incharge or Subject Teacher for a class section, its
+          Monthly LDP Duty Roster and 15-Mark Stage Observation Register will open here.
+        </p>
+      </Card>
+    );
+  }
+
+  const currentDutySaved = Boolean(
+    workspace?.duty_sheets.some((s) => s.sheet_key === activeDutyKey),
+  );
+  const currentObsSaved = Boolean(
+    workspace?.observation_sheets.some((s) => s.sheet_key === activeObsKey),
+  );
+
+  return (
+    <div className="space-y-4">
+      {/* Datalists for fast student & task autocomplete */}
+      <datalist id={datalistId}>
+        <option value="All" />
+        {(workspace?.students ?? []).map((st) => (
+          <option
+            key={st.student_id}
+            value={st.display_name}
+            label={`${st.display_name} (${st.admission_no})`}
+          />
+        ))}
+      </datalist>
+      <datalist id={taskDatalistId}>
+        {LDP_DUTY_ROWS.map((r) => (
+          <option key={r.duty} value={r.duty} />
+        ))}
+      </datalist>
+
+      {/* Top Section & Register Mode Bar */}
+      <Card className="space-y-3 print:hidden">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-amber-100 text-amber-800">
+              <Sparkles className="h-4 w-4" />
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-sm font-extrabold text-slate-900">
+                  LDP Observation Register
+                </h2>
+                {sessionName ? <Badge tone="blue">Session {sessionName}</Badge> : null}
+                {workspace ? (
+                  <Badge tone="green">{workspace.students.length} Students</Badge>
+                ) : null}
+              </div>
+              {workspace ? (
+                <p className="text-xs text-slate-500">
+                  Class: <strong>{workspace.section.label}</strong> • Class Incharge:{" "}
+                  <strong>{workspace.section.incharge_name}</strong> • LDP Teacher:{" "}
+                  <strong>{workspace.section.ldp_teacher_name}</strong>
+                </p>
+              ) : null}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {isInspector && classOptions.length > 1 ? (
+              <select
+                aria-label="Filter Class"
+                value={classFilter}
+                onChange={(e) => {
+                  const nextCls = e.target.value;
+                  setClassFilter(nextCls);
+                  const list =
+                    nextCls === "ALL"
+                      ? sections
+                      : sections.filter((s) => s.class_name === nextCls);
+                  if (list.length > 0 && !list.some((s) => s.section_id === selectedSectionId)) {
+                    setSelectedSectionId(list[0].section_id);
+                  }
+                }}
+                className="rounded-lg border border-slate-300 bg-white py-1.5 pr-8 pl-2.5 text-xs font-semibold text-slate-800"
+              >
+                <option value="ALL">All Classes ({sections.length})</option>
+                {classOptions.map((clsName) => (
+                  <option key={clsName} value={clsName}>
+                    Class {clsName}
+                  </option>
+                ))}
+              </select>
+            ) : null}
+
+            <select
+              aria-label="Select Section"
+              value={selectedSectionId}
+              onChange={(e) => setSelectedSectionId(e.target.value)}
+              className="rounded-lg border border-slate-300 bg-white py-1.5 pr-8 pl-2.5 text-xs font-bold text-slate-900"
+            >
+              {filteredSections.map((sec) => (
+                <option key={sec.section_id} value={sec.section_id}>
+                  {sec.label} ({sec.student_count} stu)
+                </option>
+              ))}
+            </select>
+
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              onClick={() => window.print()}
+            >
+              <Printer className="mr-1.5 h-3.5 w-3.5" />
+              Print Sheet
+            </Button>
+
+            {canEdit ? (
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => void handleSaveCurrentSheet()}
+                disabled={saving || workspaceLoading}
+              >
+                <Save className="mr-1.5 h-3.5 w-3.5" />
+                {saving ? "Saving..." : "Save Sheet"}
+              </Button>
+            ) : null}
+          </div>
+        </div>
+
+        {/* Two Physical Register Page Tabs */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-3">
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => setActiveTab("duty_roster")}
+              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
+                activeTab === "duty_roster"
+                  ? "border-blue-600 bg-blue-600 text-white shadow-2xs"
+                  : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
+              }`}
+            >
+              <Calendar className="h-3.5 w-3.5" />
+              <span>1. Monthly LDP Duty Roster (19 Duties)</span>
+              <span
+                className={`rounded px-1.5 py-0.5 text-[10px] ${
+                  activeTab === "duty_roster"
+                    ? "bg-white/20 text-white"
+                    : "bg-slate-200 text-slate-700"
+                }`}
+              >
+                {workspace?.duty_sheets.length ?? 0}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab("observation")}
+              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
+                activeTab === "observation"
+                  ? "border-blue-600 bg-blue-600 text-white shadow-2xs"
+                  : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
+              }`}
+            >
+              <ClipboardList className="h-3.5 w-3.5" />
+              <span>2. LDP Observation Sheet (15 Marks)</span>
+              <span
+                className={`rounded px-1.5 py-0.5 text-[10px] ${
+                  activeTab === "observation"
+                    ? "bg-white/20 text-white"
+                    : "bg-slate-200 text-slate-700"
+                }`}
+              >
+                {workspace?.observation_sheets.length ?? 0}
+              </span>
+            </button>
+          </div>
+
+          <p className="text-[11px] text-slate-500">
+            {activeTab === "duty_roster"
+              ? "Tip: Enter dates at top and click 'Observe →' on any column to open its 15-mark Stage Observation sheet."
+              : "Scores auto-sum out of 15 (2+2+2+2+2+2+3). Supports half-marks like 0.5, 1.5, 2.5."}
+          </p>
+        </div>
+      </Card>
+
+      {saveNotice ? (
+        <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-semibold text-emerald-900 print:hidden">
+          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+          <span>{saveNotice}</span>
+        </div>
+      ) : null}
+
+      {actionError ? (
+        <Alert tone="error" title="Action Failed">
+          {actionError}
+        </Alert>
+      ) : null}
+
+      {workspaceError ? (
+        <Alert tone="error" title="Workspace Error">
+          {workspaceError}
+        </Alert>
+      ) : null}
+
+      {workspaceLoading || !workspace ? (
+        <Card>
+          <p className="text-xs text-slate-500">Loading section register pages...</p>
+        </Card>
+      ) : activeTab === "duty_roster" ? (
+        /* =====================================================================
+           SHEET TYPE 1: MONTHLY LDP DUTY ROSTER (19 DUTIES × SUBJECT/DATE COLS)
+           ===================================================================== */
+        <div className="space-y-3">
+          {/* Month Sheet Selector & Smart Controls */}
+          <Card className="flex flex-wrap items-center justify-between gap-2 py-2.5 print:hidden">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-xs font-bold text-slate-600">Month Sheets:</span>
+              {workspace.duty_sheets.map((sh) => (
+                <button
+                  key={sh.sheet_key}
+                  type="button"
+                  onClick={() => handleSelectSavedDutySheet(sh.sheet_key)}
+                  className={`cursor-pointer rounded-lg border px-2.5 py-1 text-xs font-bold transition ${
+                    sh.sheet_key === activeDutyKey
+                      ? "border-slate-900 bg-slate-900 text-white"
+                      : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                  }`}
+                >
+                  {sh.month_label || sh.title}
+                </button>
+              ))}
+              {!currentDutySaved ? (
+                <Badge tone="amber">Draft: {dutyMonthLabel}</Badge>
+              ) : null}
+            </div>
+
+            {canEdit ? (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <select
+                  aria-label="Select Month Preset"
+                  value={newMonthPreset}
+                  onChange={(e) => setNewMonthPreset(e.target.value)}
+                  className="rounded-lg border border-slate-300 bg-white py-1 pr-7 pl-2 text-xs font-semibold text-slate-800"
+                >
+                  {LDP_MONTH_PRESETS.map((m) => (
+                    <option key={m} value={m}>
+                      {m}
+                    </option>
+                  ))}
+                </select>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  onClick={handleCreateNewMonthSheet}
+                >
+                  <Plus className="mr-1 h-3.5 w-3.5" />
+                  New Month Sheet
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  onClick={handleAutoRotateDutyRoster}
+                  title="Automatically rotate enrolled students across empty duty cells"
+                >
+                  <Wand2 className="mr-1 h-3.5 w-3.5" />
+                  Auto-Rotate Roster
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  onClick={handleAddDutyColumn}
+                >
+                  <Plus className="mr-1 h-3.5 w-3.5" />
+                  Add Date Col
+                </Button>
+                {currentDutySaved ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => void handleDeleteCurrentSheet()}
+                    disabled={saving}
+                  >
+                    <Trash2 className="h-3.5 w-3.5 text-rose-600" />
+                  </Button>
+                ) : null}
+              </div>
+            ) : null}
+          </Card>
+
+          {/* Physical Register Paper Sheet: Monthly Duty Roster */}
+          <div className="rounded-xl border-2 border-slate-800 bg-white p-4 shadow-xs">
+            {/* Authentic Paper Header: Class:- ... Month:- ... */}
+            <div className="mb-3 flex flex-wrap items-baseline justify-between gap-4 border-b-2 border-slate-800 pb-2">
+              <div className="text-sm font-extrabold tracking-wide text-slate-900">
+                Class:-{" "}
+                <span className="underline decoration-dotted underline-offset-4">
+                  {workspace.section.label}
+                </span>
+              </div>
+              <div className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
+                <span>Month:-</span>
+                <input
+                  type="text"
+                  aria-label="Month Label"
+                  value={dutyMonthLabel}
+                  disabled={!canEdit}
+                  onChange={(e) => setDutyMonthLabel(e.target.value)}
+                  placeholder="April / May"
+                  className="w-40 border-b border-dashed border-slate-600 bg-transparent px-1 py-0.5 text-sm font-bold text-blue-900 focus:border-blue-600 focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[1060px] border-collapse border border-slate-800 text-xs">
+                <thead>
+                  {/* Row 1: Subject | Eng. | Sci. | Maths | S.St. ... */}
+                  <tr className="bg-slate-100">
+                    <th className="w-44 border border-slate-800 px-2.5 py-1.5 text-left font-extrabold text-slate-900">
+                      Subject
+                    </th>
+                    {dutyColumns.map((col) => (
+                      <th
+                        key={col.id}
+                        className="min-w-[92px] border border-slate-800 p-1 text-center font-bold text-slate-900"
+                      >
+                        <input
+                          type="text"
+                          value={col.subject}
+                          disabled={!canEdit}
+                          onChange={(e) =>
+                            handleUpdateDutyColumn(col.id, "subject", e.target.value)
+                          }
+                          aria-label={`Subject ${col.id}`}
+                          className="w-full bg-transparent text-center text-xs font-extrabold text-slate-900 focus:bg-blue-50 focus:outline-none"
+                        />
+                      </th>
+                    ))}
+                  </tr>
+
+                  {/* Row 2: Duties / Date | 24/4 | 25/4 ... + Observe -> trigger */}
+                  <tr className="bg-slate-50">
+                    <th className="border border-slate-800 px-2.5 py-1.5 text-left font-extrabold text-slate-900">
+                      Duties / Date
+                    </th>
+                    {dutyColumns.map((col, idx) => (
+                      <th
+                        key={col.id}
+                        className="border border-slate-800 p-1 text-center align-top"
+                      >
+                        <input
+                          type="text"
+                          value={col.date}
+                          disabled={!canEdit}
+                          onChange={(e) => handleUpdateDutyColumn(col.id, "date", e.target.value)}
+                          placeholder={`dd/mm`}
+                          aria-label={`Date column ${idx + 1}`}
+                          className="w-full rounded border border-transparent bg-transparent px-1 py-0.5 text-center text-xs font-bold text-blue-900 placeholder:font-normal placeholder:text-slate-400 focus:border-blue-400 focus:bg-white focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleOpenObservationFromColumn(col, idx)}
+                          className="mt-1 inline-flex w-full cursor-pointer items-center justify-center gap-0.5 rounded bg-blue-50 px-1 py-0.5 text-[10px] font-bold text-blue-700 hover:bg-blue-100 print:hidden"
+                          title="Open 15-Mark LDP Observation sheet for this date & subject"
+                        >
+                          <span>Observe</span>
+                          <ArrowRight className="h-2.5 w-2.5" />
+                        </button>
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+
+                <tbody>
+                  {LDP_DUTY_ROWS.map((row) => (
+                    <tr
+                      key={row.duty}
+                      className={row.defaultAll ? "bg-slate-50/80" : "hover:bg-blue-50/30"}
+                    >
+                      <td className="border border-slate-800 px-2.5 py-1.5 font-bold text-slate-900">
+                        <div className="flex items-center justify-between gap-1">
+                          <span>{row.duty}</span>
+                          {row.pairedHint ? (
+                            <span className="rounded bg-amber-100 px-1 text-[9px] font-semibold text-amber-800 print:hidden">
+                              Pair
+                            </span>
+                          ) : null}
+                        </div>
+                      </td>
+                      {dutyColumns.map((col, idx) => {
+                        const cellVal = dutyCells[row.duty]?.[col.id] ?? "";
+                        return (
+                          <td key={col.id} className="border border-slate-800 p-0.5">
+                            <input
+                              type="text"
+                              list={row.pairedHint ? undefined : datalistId}
+                              value={cellVal}
+                              disabled={!canEdit}
+                              onChange={(e) =>
+                                handleUpdateDutyCell(row.duty, col.id, e.target.value)
+                              }
+                              placeholder={row.pairedHint ? "Name 1, Name 2" : ""}
+                              aria-label={`${row.duty} column ${idx + 1}`}
+                              className={`w-full px-1.5 py-1 text-center text-xs focus:bg-blue-50 focus:outline-none ${
+                                row.defaultAll && cellVal.toLowerCase() === "all"
+                                  ? "font-extrabold tracking-wide text-slate-700"
+                                  : "font-medium text-slate-900"
+                              }`}
+                            />
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      ) : (
+        /* =====================================================================
+           SHEET TYPE 2: DATED 15-MARK LDP OBSERVATION RUBRIC SHEET
+           ===================================================================== */
+        <div className="space-y-3">
+          {/* Saved Observation Sheets & Quick Sync Controls */}
+          <Card className="space-y-2.5 py-2.5 print:hidden">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-xs font-bold text-slate-600">Observation Dates:</span>
+                {workspace.observation_sheets.map((sh) => {
+                  const meta = (sh.meta_json || {}) as Record<string, unknown>;
+                  const lbl =
+                    String(meta.date_label || "") ||
+                    (sh.sheet_date ? formatShortPaperDate(sh.sheet_date) : sh.title);
+                  const subj = String(meta.subject_label || "");
+                  return (
+                    <button
+                      key={sh.sheet_key}
+                      type="button"
+                      onClick={() => handleSelectSavedObsSheet(sh.sheet_key)}
+                      className={`cursor-pointer rounded-lg border px-2.5 py-1 text-xs font-bold transition ${
+                        sh.sheet_key === activeObsKey
+                          ? "border-slate-900 bg-slate-900 text-white"
+                          : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                      }`}
+                    >
+                      {lbl}
+                      {subj ? ` (${subj})` : ""}
+                    </button>
+                  );
+                })}
+                {!currentObsSaved ? (
+                  <Badge tone="amber">
+                    Draft: {obsDateDisplay || "Unsaved"} ({obsSubject})
+                  </Badge>
+                ) : null}
+              </div>
+
+              {canEdit ? (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Input
+                    type="date"
+                    aria-label="New Observation Date"
+                    value={newObsDateInput}
+                    onChange={(e) => setNewObsDateInput(e.target.value)}
+                    className="h-8 w-36 text-xs"
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    onClick={handleCreateDatedObservationSheet}
+                  >
+                    <Plus className="mr-1 h-3.5 w-3.5" />
+                    New Date Sheet
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    onClick={() =>
+                      setObsRows((prev) => [...prev, makeEmptyObservationRow(prev.length + 1)])
+                    }
+                  >
+                    <Plus className="mr-1 h-3.5 w-3.5" />
+                    Add Row
+                  </Button>
+                  {currentObsSaved ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => void handleDeleteCurrentSheet()}
+                      disabled={saving}
+                    >
+                      <Trash2 className="h-3.5 w-3.5 text-rose-600" />
+                    </Button>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+
+            {/* Pull directly from any dated column in active Monthly Duty Roster */}
+            {canEdit && dutyColumns.some((c) => c.date.trim()) ? (
+              <div className="flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-2">
+                <RefreshCw className="h-3.5 w-3.5 text-blue-600" />
+                <span className="text-[11px] font-semibold text-slate-600">
+                  Pull Performers from {dutyMonthLabel} Duty Roster:
+                </span>
+                {dutyColumns
+                  .map((col, idx) => ({ col, idx }))
+                  .filter(({ col }) => col.date.trim())
+                  .map(({ col, idx }) => (
+                    <button
+                      key={col.id}
+                      type="button"
+                      onClick={() => handleOpenObservationFromColumn(col, idx)}
+                      className="cursor-pointer rounded border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-bold text-blue-700 hover:bg-blue-100"
+                    >
+                      {col.date} ({col.subject})
+                    </button>
+                  ))}
+              </div>
+            ) : null}
+          </Card>
+
+          {/* Physical Register Paper Sheet: LDP Observation (15 Marks) */}
+          <div className="rounded-xl border-2 border-slate-800 bg-white p-4 shadow-xs">
+            {/* Paper Header: Date top-left, LDP Observation centered, Subject top-right */}
+            <div className="mb-3 grid grid-cols-1 items-end gap-2 border-b-2 border-slate-800 pb-2.5 sm:grid-cols-3">
+              <div className="flex items-center gap-2 text-xs font-bold text-slate-800">
+                <span>Date:</span>
+                <input
+                  type="text"
+                  aria-label="Observation Date Label"
+                  value={obsDateDisplay}
+                  disabled={!canEdit}
+                  onChange={(e) => setObsDateDisplay(e.target.value)}
+                  placeholder="24/4/26"
+                  className="w-28 border-b border-dashed border-slate-600 bg-transparent px-1 py-0.5 text-sm font-extrabold text-blue-900 focus:border-blue-600 focus:outline-none"
+                />
+              </div>
+
+              <div className="text-center">
+                <h3 className="text-lg font-black tracking-wide text-slate-900 uppercase">
+                  LDP Observation
+                </h3>
+                <p className="text-[11px] font-semibold text-slate-600">
+                  Class: {workspace.section.label}
+                </p>
+              </div>
+
+              <div className="flex items-center justify-start gap-2 text-xs font-bold text-slate-800 sm:justify-end">
+                <span>Subject:</span>
+                <select
+                  aria-label="Observation Subject"
+                  value={obsSubject}
+                  disabled={!canEdit}
+                  onChange={(e) => setObsSubject(e.target.value)}
+                  className="rounded border border-slate-400 bg-white py-0.5 pr-7 pl-2 text-xs font-extrabold text-slate-900"
+                >
+                  {LDP_SUBJECT_CYCLE.map((s) => (
+                    <option key={s} value={s}>
+                      {s}
+                    </option>
+                  ))}
+                  <option value="LDP">LDP</option>
+                </select>
+              </div>
+            </div>
+
+            {/* 11-Column Stage Rubric Table */}
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[1040px] border-collapse border border-slate-800 text-xs">
+                <thead>
+                  <tr className="bg-slate-100 text-slate-900">
+                    <th className="w-16 border border-slate-800 px-1.5 py-2 text-center font-extrabold">
+                      Roll No.
+                    </th>
+                    <th className="min-w-[165px] border border-slate-800 px-2 py-2 text-left font-extrabold">
+                      Name
+                    </th>
+                    <th className="min-w-[155px] border border-slate-800 px-2 py-2 text-left font-extrabold">
+                      LDP Task
+                    </th>
+                    {LDP_RUBRIC_COLUMNS.map((col) => (
+                      <th
+                        key={col.key}
+                        className="w-24 border border-slate-800 px-1.5 py-2 text-center font-extrabold leading-tight"
+                      >
+                        <div>{col.shortLabel}</div>
+                        <div className="mt-0.5 text-[11px] font-bold text-slate-700">
+                          ({col.maxMarks})
+                        </div>
+                      </th>
+                    ))}
+                    <th className="w-24 border border-slate-800 bg-amber-50 px-1.5 py-2 text-center font-black leading-tight text-slate-900">
+                      <div>Total Marks</div>
+                      <div className="mt-0.5 text-[11px]">(15)</div>
+                    </th>
+                    {canEdit ? (
+                      <th className="w-8 border border-slate-800 p-1 text-center print:hidden">
+                        ×
+                      </th>
+                    ) : null}
+                  </tr>
+                </thead>
+
+                <tbody>
+                  {obsRows.map((row, idx) => {
+                    const rowTotal = computeLdpRowTotal(row);
+                    return (
+                      <tr key={row.id} className="hover:bg-blue-50/30">
+                        <td className="border border-slate-800 p-0.5">
+                          <input
+                            type="text"
+                            value={row.roll_no}
+                            disabled={!canEdit}
+                            onChange={(e) =>
+                              handleUpdateObsRow(row.id, "roll_no", e.target.value)
+                            }
+                            placeholder={String(idx + 1)}
+                            aria-label={`Row ${idx + 1} Roll No`}
+                            className="w-full bg-transparent px-1 py-1 text-center text-xs font-semibold text-slate-800 focus:bg-blue-50 focus:outline-none"
+                          />
+                        </td>
+
+                        <td className="border border-slate-800 p-0.5">
+                          <input
+                            type="text"
+                            list={datalistId}
+                            value={row.name}
+                            disabled={!canEdit}
+                            onChange={(e) => handleUpdateObsRow(row.id, "name", e.target.value)}
+                            placeholder="Select or type student..."
+                            aria-label={`Row ${idx + 1} Student Name`}
+                            className="w-full bg-transparent px-2 py-1 text-xs font-bold text-slate-900 focus:bg-blue-50 focus:outline-none"
+                          />
+                        </td>
+
+                        <td className="border border-slate-800 p-0.5">
+                          <input
+                            type="text"
+                            list={taskDatalistId}
+                            value={row.task}
+                            disabled={!canEdit}
+                            onChange={(e) => handleUpdateObsRow(row.id, "task", e.target.value)}
+                            placeholder="LDP Task..."
+                            aria-label={`Row ${idx + 1} LDP Task`}
+                            className="w-full bg-transparent px-2 py-1 text-xs font-semibold text-slate-800 focus:bg-blue-50 focus:outline-none"
+                          />
+                        </td>
+
+                        {LDP_RUBRIC_COLUMNS.map((col) => (
+                          <td key={col.key} className="border border-slate-800 p-0.5">
+                            <input
+                              type="number"
+                              min={0}
+                              max={col.maxMarks}
+                              step={0.5}
+                              value={row[col.key]}
+                              disabled={!canEdit}
+                              onChange={(e) =>
+                                handleUpdateRubricScore(
+                                  row.id,
+                                  col.key,
+                                  col.maxMarks,
+                                  e.target.value,
+                                )
+                              }
+                              aria-label={`Row ${idx + 1} ${col.label}`}
+                              className="w-full bg-transparent px-1 py-1 text-center text-xs font-semibold text-slate-900 focus:bg-blue-50 focus:outline-none"
+                            />
+                          </td>
+                        ))}
+
+                        <td className="border border-slate-800 bg-amber-50/60 px-2 py-1 text-center text-xs font-black text-slate-900">
+                          {rowTotal !== null ? rowTotal : "—"}
+                        </td>
+
+                        {canEdit ? (
+                          <td className="border border-slate-800 p-0.5 text-center print:hidden">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setObsRows((prev) =>
+                                  prev.length > 1 ? prev.filter((r) => r.id !== row.id) : prev,
+                                )
+                              }
+                              aria-label={`Remove row ${idx + 1}`}
+                              className="cursor-pointer rounded px-1.5 py-0.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                            >
+                              ×
+                            </button>
+                          </td>
+                        ) : null}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Physical Register 5-Field Footer: Star Performer, Improving Student, Signatures */}
+            <div className="mt-4 grid gap-3 border-t-2 border-slate-800 pt-3 text-xs sm:grid-cols-2">
+              <div className="flex items-center gap-2">
+                <span className="shrink-0 font-extrabold text-slate-900">Star Performer:</span>
+                <input
+                  type="text"
+                  list={datalistId}
+                  aria-label="Star Performer"
+                  value={starPerformer}
+                  disabled={!canEdit}
+                  onChange={(e) => setStarPerformer(e.target.value)}
+                  placeholder="e.g. Divya, Evva, Hairat"
+                  className="min-w-0 flex-1 border-b border-dotted border-slate-600 bg-transparent px-1.5 py-1 font-bold text-amber-900 focus:border-blue-600 focus:outline-none"
+                />
+                {canEdit ? (
+                  <button
+                    type="button"
+                    onClick={handleAutoPickStarPerformer}
+                    className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded border border-amber-300 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800 hover:bg-amber-100 print:hidden"
+                  >
+                    <Award className="h-3 w-3" />
+                    Auto-Pick Top
+                  </button>
+                ) : null}
+              </div>
+
+              <div className="flex items-center gap-2">
+                <span className="shrink-0 font-extrabold text-slate-900">Improving Student:</span>
+                <input
+                  type="text"
+                  list={datalistId}
+                  aria-label="Improving Student"
+                  value={improvingStudent}
+                  disabled={!canEdit}
+                  onChange={(e) => setImprovingStudent(e.target.value)}
+                  placeholder="e.g. Manpreet, Rudra"
+                  className="min-w-0 flex-1 border-b border-dotted border-slate-600 bg-transparent px-1.5 py-1 font-bold text-emerald-900 focus:border-blue-600 focus:outline-none"
+                />
+              </div>
+
+              <div className="sm:col-span-2 mt-1 grid gap-3 sm:grid-cols-3">
+                <div className="flex items-center gap-2">
+                  <span className="shrink-0 font-extrabold text-slate-900">Class Incharge:</span>
+                  <input
+                    type="text"
+                    aria-label="Class Incharge Signature"
+                    value={classInchargeSign}
+                    disabled={!canEdit}
+                    onChange={(e) => setClassInchargeSign(e.target.value)}
+                    className="min-w-0 flex-1 border-b border-dotted border-slate-600 bg-transparent px-1.5 py-1 font-semibold text-slate-900 focus:border-blue-600 focus:outline-none"
+                  />
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <span className="shrink-0 font-extrabold text-slate-900">Co-ordinator:</span>
+                  <input
+                    type="text"
+                    aria-label="Co-ordinator Signature"
+                    value={coordinatorSign}
+                    disabled={!canEdit}
+                    onChange={(e) => setCoordinatorSign(e.target.value)}
+                    className="min-w-0 flex-1 border-b border-dotted border-slate-600 bg-transparent px-1.5 py-1 font-semibold text-slate-900 focus:border-blue-600 focus:outline-none"
+                  />
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <span className="shrink-0 font-extrabold text-slate-900">Principal:</span>
+                  <input
+                    type="text"
+                    aria-label="Principal Signature"
+                    value={principalSign}
+                    disabled={!canEdit}
+                    onChange={(e) => setPrincipalSign(e.target.value)}
+                    className="min-w-0 flex-1 border-b border-dotted border-slate-600 bg-transparent px-1.5 py-1 font-semibold text-slate-900 focus:border-blue-600 focus:outline-none"
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
