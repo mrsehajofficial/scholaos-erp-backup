@@ -214,6 +214,9 @@ class Payment(Base):
     amount: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
     payment_method: Mapped[str] = mapped_column(String(32), nullable=False, default="bank_transfer")
     reference_no: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+    particulars: Mapped[str] = mapped_column(
+        String(200), nullable=False, default="", server_default=""
+    )
     collected_by: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )

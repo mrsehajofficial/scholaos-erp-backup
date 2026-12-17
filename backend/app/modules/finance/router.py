@@ -24,7 +24,17 @@ from app.modules.academics.scopes import assert_can_access_student, get_teacher_
 from app.modules.attendance.models import StaffAttendanceRecord
 from app.modules.audit.service import record_audit_event
 from app.modules.auth.dependencies import AuthPrincipal, get_current_principal
+from app.modules.finance.ledger_crud import (
+    InvoiceLedgerUpdate,
+    PaymentLedgerUpdate,
+    delete_invoice_ledger_entry,
+    delete_payment_ledger_entry,
+    is_misc_invoice_line,
+    update_invoice_ledger_entry,
+    update_payment_ledger_entry,
+)
 from app.modules.finance.models import (
+    Concession,
     Expense,
     FeeHead,
     FeeStructure,
@@ -1416,6 +1426,15 @@ async def list_school_invoices(
             .order_by(Invoice.due_date.desc())
         )
     ).all()
+    misc_head_ids = set(
+        (
+            await session.execute(
+                select(FeeHead.id).where(FeeHead.school_id == school_id, FeeHead.code == "MISC")
+            )
+        )
+        .scalars()
+        .all()
+    )
     line_rows = (
         (await session.execute(select(InvoiceLine).where(InvoiceLine.school_id == school_id)))
         .scalars()
@@ -1424,36 +1443,116 @@ async def list_school_invoices(
     lines_by_inv: dict[uuid.UUID, list[InvoiceLine]] = {}
     for ln in line_rows:
         lines_by_inv.setdefault(ln.invoice_id, []).append(ln)
-    return [
-        {
-            "id": str(inv.id),
-            "invoice_number": inv.invoice_number,
-            "student_id": str(inv.student_id),
-            "student_name": s_name,
-            "admission_no": adm_no,
-            "due_date": inv.due_date.isoformat(),
-            "gross_amount": str(inv.subtotal),
-            "discount_amount": str(inv.concession_amount),
-            "net_amount": str(inv.net_amount),
-            "paid_amount": str(inv.paid_amount),
-            "balance": str(inv.net_amount - inv.paid_amount),
-            "misc_amount": str(
-                sum(
-                    (
-                        ln.amount
-                        for ln in lines_by_inv.get(inv.id, [])
-                        if "misc" in ln.description.lower()
-                    ),
-                    Decimal("0.00"),
-                )
-            ),
-            "particulars": " + ".join(
-                ln.description for ln in lines_by_inv.get(inv.id, []) if ln.description
-            ),
-            "status": inv.status,
-        }
-        for inv, s_name, adm_no in rows
-    ]
+
+    conc_rows = (
+        (
+            await session.execute(
+                select(Concession)
+                .where(Concession.school_id == school_id)
+                .order_by(Concession.created_at.asc())
+            )
+        )
+        .scalars()
+        .all()
+    )
+    conc_reason_by_inv: dict[uuid.UUID, str] = {}
+    for c in conc_rows:
+        if c.reason:
+            conc_reason_by_inv[c.invoice_id] = c.reason
+
+    out: list[dict[str, Any]] = []
+    for inv, s_name, adm_no in rows:
+        inv_lines = lines_by_inv.get(inv.id, [])
+        base_lns = [ln for ln in inv_lines if not is_misc_invoice_line(ln, misc_head_ids)]
+        misc_lns = [ln for ln in inv_lines if is_misc_invoice_line(ln, misc_head_ids)]
+        out.append(
+            {
+                "id": str(inv.id),
+                "invoice_number": inv.invoice_number,
+                "student_id": str(inv.student_id),
+                "student_name": s_name,
+                "admission_no": adm_no,
+                "issue_date": inv.issue_date.isoformat(),
+                "due_date": inv.due_date.isoformat(),
+                "gross_amount": str(inv.subtotal),
+                "discount_amount": str(inv.concession_amount),
+                "net_amount": str(inv.net_amount),
+                "paid_amount": str(inv.paid_amount),
+                "balance": str(inv.net_amount - inv.paid_amount),
+                "misc_amount": str(sum((ln.amount for ln in misc_lns), Decimal("0.00"))),
+                "particulars": " + ".join(ln.description for ln in inv_lines if ln.description),
+                "base_particulars": " + ".join(ln.description for ln in base_lns if ln.description),
+                "misc_particulars": " + ".join(ln.description for ln in misc_lns if ln.description),
+                "concession_reason": conc_reason_by_inv.get(inv.id, "Concession / Adjustment"),
+                "status": inv.status,
+            }
+        )
+    return out
+
+
+@router.patch("/invoices/{invoice_id}")
+async def edit_school_invoice_ledger_entry(
+    invoice_id: uuid.UUID,
+    payload: InvoiceLedgerUpdate,
+    request: Request,
+    auth: tuple[AuthPrincipal, EffectiveAccess] = Depends(require_permission("fees.collect")),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Edit a Student Fee Ledger invoice debit, misc charge, or concession entry."""
+    principal, _ = auth
+    school_id = _require_school(principal)
+    before_state, after_state = await update_invoice_ledger_entry(
+        session,
+        school_id=school_id,
+        invoice_id=invoice_id,
+        payload=payload,
+        actor_id=principal.user.id,
+    )
+    await record_audit_event(
+        session,
+        actor=principal.user,
+        action="finance.invoice.update",
+        resource_type="invoice",
+        resource_id=invoice_id,
+        school_id=school_id,
+        before_state=before_state,
+        after_state=after_state,
+        request=request,
+    )
+    await session.commit()
+    return after_state
+
+
+@router.delete("/invoices/{invoice_id}")
+async def remove_school_invoice_ledger_entry(
+    invoice_id: uuid.UUID,
+    request: Request,
+    cascade_payments: bool = Query(default=False),
+    auth: tuple[AuthPrincipal, EffectiveAccess] = Depends(require_permission("fees.collect")),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Delete a Student Fee Ledger invoice entry (with optional cascade of linked receipts)."""
+    principal, _ = auth
+    school_id = _require_school(principal)
+    deleted_summary = await delete_invoice_ledger_entry(
+        session,
+        school_id=school_id,
+        invoice_id=invoice_id,
+        cascade_payments=cascade_payments,
+    )
+    await record_audit_event(
+        session,
+        actor=principal.user,
+        action="finance.invoice.delete",
+        resource_type="invoice",
+        resource_id=invoice_id,
+        school_id=school_id,
+        before_state=deleted_summary,
+        after_state={"deleted": True, "cascade_payments": cascade_payments},
+        request=request,
+    )
+    await session.commit()
+    return {"deleted": True, **deleted_summary}
 
 
 class PaymentVoidRequest(BaseModel):
@@ -1546,6 +1645,15 @@ async def list_school_payments(
             .order_by(Payment.paid_at.desc())
         )
     ).all()
+    misc_head_ids = set(
+        (
+            await session.execute(
+                select(FeeHead.id).where(FeeHead.school_id == school_id, FeeHead.code == "MISC")
+            )
+        )
+        .scalars()
+        .all()
+    )
     line_rows = (
         (await session.execute(select(InvoiceLine).where(InvoiceLine.school_id == school_id)))
         .scalars()
@@ -1568,20 +1676,86 @@ async def list_school_payments(
                     (
                         ln.amount
                         for ln in lines_by_inv.get(p.invoice_id, [])
-                        if "misc" in ln.description.lower()
+                        if is_misc_invoice_line(ln, misc_head_ids)
                     ),
                     Decimal("0.00"),
                 )
             ),
-            "particulars": " + ".join(
+            "particulars": p.particulars
+            or " + ".join(
                 ln.description for ln in lines_by_inv.get(p.invoice_id, []) if ln.description
             ),
+            "custom_particulars": p.particulars or "",
+            "reference_no": p.reference_no or "",
             "method": p.payment_method,
             "status": p.status,
             "paid_at": p.paid_at.isoformat(),
         }
         for p, inv_no, s_name in rows
     ]
+
+
+@router.patch("/payments/{payment_id}")
+async def edit_school_payment_ledger_entry(
+    payment_id: uuid.UUID,
+    payload: PaymentLedgerUpdate,
+    request: Request,
+    auth: tuple[AuthPrincipal, EffectiveAccess] = Depends(require_permission("fees.collect")),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Edit a Student Fee Ledger payment receipt entry."""
+    principal, _ = auth
+    school_id = _require_school(principal)
+    before_state, after_state = await update_payment_ledger_entry(
+        session,
+        school_id=school_id,
+        payment_id=payment_id,
+        payload=payload,
+        actor_id=principal.user.id,
+    )
+    await record_audit_event(
+        session,
+        actor=principal.user,
+        action="finance.payment.update",
+        resource_type="payment",
+        resource_id=payment_id,
+        school_id=school_id,
+        before_state=before_state,
+        after_state=after_state,
+        request=request,
+    )
+    await session.commit()
+    return after_state
+
+
+@router.delete("/payments/{payment_id}")
+async def remove_school_payment_ledger_entry(
+    payment_id: uuid.UUID,
+    request: Request,
+    auth: tuple[AuthPrincipal, EffectiveAccess] = Depends(require_permission("fees.collect")),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Permanently delete a payment entry from Student Fee Ledger and restore balance."""
+    principal, _ = auth
+    school_id = _require_school(principal)
+    deleted_summary = await delete_payment_ledger_entry(
+        session,
+        school_id=school_id,
+        payment_id=payment_id,
+    )
+    await record_audit_event(
+        session,
+        actor=principal.user,
+        action="finance.payment.delete",
+        resource_type="payment",
+        resource_id=payment_id,
+        school_id=school_id,
+        before_state=deleted_summary,
+        after_state={"deleted": True},
+        request=request,
+    )
+    await session.commit()
+    return {"deleted": True, **deleted_summary}
 
 
 @router.get("/incharge-fee-report")

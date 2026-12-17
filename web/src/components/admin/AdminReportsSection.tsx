@@ -1,12 +1,35 @@
 "use client";
 
-import { ArrowLeft, BarChart3, Banknote, BookOpenText, CalendarRange, Download, FileSpreadsheet, Filter, Printer, Receipt, School } from "lucide-react";
-import React, { useEffect, useMemo, useState } from "react";
-import { Alert, Badge, Button, Card, PageHeader, StatCard } from "@/components/ui/primitives";
+import {
+  ArrowLeft,
+  Banknote,
+  BarChart3,
+  BookOpenText,
+  CalendarRange,
+  Check,
+  Download,
+  FileSpreadsheet,
+  Filter,
+  Pencil,
+  Printer,
+  Receipt,
+  School,
+  Trash2,
+  X,
+} from "lucide-react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { Alert, Badge, Button, Card, Input, PageHeader, StatCard } from "@/components/ui/primitives";
 import { PrincipalWorkspace } from "@/components/workspaces/principal-workspace";
 import { listSections, listStudents, type SectionItem, type StudentItem } from "@/lib/phase3-api";
 import { listSchoolClassesForFees, type FeeClassOption } from "@/lib/phase6-api";
-import { listSchoolInvoices, listSchoolPayments } from "@/lib/redesign-api";
+import {
+  deleteSchoolInvoiceEntry,
+  deleteSchoolPaymentEntry,
+  listSchoolInvoices,
+  listSchoolPayments,
+  updateSchoolInvoiceEntry,
+  updateSchoolPaymentEntry,
+} from "@/lib/redesign-api";
 import { openLandscapeReceiptWindow } from "@/lib/receipt-print";
 
 type ReportView =
@@ -26,11 +49,15 @@ interface InvoiceRow {
   student_id: string;
   student_name: string;
   admission_no: string;
+  issue_date?: string;
   due_date: string;
   gross_amount?: string;
   discount_amount?: string;
   misc_amount?: string;
   particulars?: string;
+  base_particulars?: string;
+  misc_particulars?: string;
+  concession_reason?: string;
   net_amount: string;
   paid_amount: string;
   balance: string;
@@ -47,9 +74,26 @@ interface PaymentRow {
   amount: string;
   misc_amount?: string;
   particulars?: string;
+  custom_particulars?: string;
+  reference_no?: string;
   method: string;
   status?: string;
   paid_at: string;
+}
+
+type LedgerEntryKind = "invoice_base" | "invoice_misc" | "invoice_concession" | "payment";
+
+interface EditableLedgerTarget {
+  entryId: string;
+  kind: LedgerEntryKind;
+  invoiceId: string;
+  paymentId?: string;
+  date: string;
+  ref: string;
+  particulars: string;
+  rawMethod: string;
+  amount: number;
+  linkedPaymentsCount: number;
 }
 
 const MONTHS = ["Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec", "Jan", "Feb", "Mar"];
@@ -145,6 +189,138 @@ export function AdminReportsSection() {
   const [dateTo, setDateTo] = useState("");
   const [search, setSearch] = useState("");
   const [selectedStudentId, setSelectedStudentId] = useState("");
+
+  // Student Fee Ledger per-entry Edit & Delete state
+  const [editingEntry, setEditingEntry] = useState<EditableLedgerTarget | null>(null);
+  const [editDate, setEditDate] = useState("");
+  const [editRef, setEditRef] = useState("");
+  const [editParticulars, setEditParticulars] = useState("");
+  const [editMethod, setEditMethod] = useState("cash");
+  const [editAmount, setEditAmount] = useState("");
+  const [deletingEntry, setDeletingEntry] = useState<EditableLedgerTarget | null>(null);
+  const [ledgerBusy, setLedgerBusy] = useState(false);
+  const [ledgerNotice, setLedgerNotice] = useState<string | null>(null);
+  const [ledgerActionError, setLedgerActionError] = useState<string | null>(null);
+
+  const reloadFinanceData = useCallback(async () => {
+    const [invs, pays] = await Promise.all([listSchoolInvoices(), listSchoolPayments()]);
+    setInvoices(invs);
+    setPayments(pays);
+  }, []);
+
+  useEffect(() => {
+    setEditingEntry(null);
+    setDeletingEntry(null);
+    setLedgerActionError(null);
+  }, [selectedStudentId, view]);
+
+  function openEditLedgerEntry(entry: EditableLedgerTarget) {
+    setDeletingEntry(null);
+    setLedgerNotice(null);
+    setLedgerActionError(null);
+    setEditingEntry(entry);
+    setEditDate(entry.date);
+    setEditRef(entry.ref);
+    setEditParticulars(entry.particulars);
+    setEditMethod((entry.rawMethod || "cash").toLowerCase());
+    setEditAmount(String(entry.amount));
+  }
+
+  async function handleSaveLedgerEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingEntry) return;
+    const parsedAmt = Number(editAmount);
+    if (!Number.isFinite(parsedAmt) || parsedAmt < 0) {
+      setLedgerActionError("Enter a valid non-negative amount.");
+      return;
+    }
+    if (editingEntry.kind === "payment" && parsedAmt <= 0) {
+      setLedgerActionError("Payment amount must be greater than ₹0 (use Delete to remove it).");
+      return;
+    }
+
+    setLedgerBusy(true);
+    setLedgerActionError(null);
+    setLedgerNotice(null);
+    try {
+      if (editingEntry.kind === "payment" && editingEntry.paymentId) {
+        await updateSchoolPaymentEntry(editingEntry.paymentId, {
+          paid_date: editDate || undefined,
+          receipt_number: editRef.trim() || undefined,
+          particulars: editParticulars.trim(),
+          payment_method: editMethod,
+          amount: parsedAmt.toFixed(2),
+        });
+        setLedgerNotice(`Updated payment entry ${editRef.trim() || editingEntry.ref}.`);
+      } else if (editingEntry.kind === "invoice_base") {
+        await updateSchoolInvoiceEntry(editingEntry.invoiceId, {
+          entry_date: editDate || undefined,
+          invoice_number: editRef.trim() || undefined,
+          base_particulars: editParticulars.trim(),
+          base_amount: parsedAmt.toFixed(2),
+        });
+        setLedgerNotice(`Updated fee entry ${editRef.trim() || editingEntry.ref}.`);
+      } else if (editingEntry.kind === "invoice_misc") {
+        await updateSchoolInvoiceEntry(editingEntry.invoiceId, {
+          entry_date: editDate || undefined,
+          misc_particulars: editParticulars.trim(),
+          misc_amount: parsedAmt.toFixed(2),
+        });
+        setLedgerNotice(`Updated miscellaneous fee entry (${inr(parsedAmt)}).`);
+      } else if (editingEntry.kind === "invoice_concession") {
+        await updateSchoolInvoiceEntry(editingEntry.invoiceId, {
+          concession_reason: editParticulars.trim(),
+          concession_amount: parsedAmt.toFixed(2),
+        });
+        setLedgerNotice(`Updated concession entry (${inr(parsedAmt)}).`);
+      }
+      await reloadFinanceData();
+      setEditingEntry(null);
+    } catch (err) {
+      setLedgerActionError(
+        err instanceof Error ? err.message : "Could not update ledger entry.",
+      );
+    } finally {
+      setLedgerBusy(false);
+    }
+  }
+
+  async function handleConfirmLedgerDelete() {
+    if (!deletingEntry) return;
+    setLedgerBusy(true);
+    setLedgerActionError(null);
+    setLedgerNotice(null);
+    try {
+      if (deletingEntry.kind === "payment" && deletingEntry.paymentId) {
+        await deleteSchoolPaymentEntry(deletingEntry.paymentId);
+        setLedgerNotice(`Deleted payment receipt ${deletingEntry.ref} (${inr(deletingEntry.amount)}).`);
+      } else if (deletingEntry.kind === "invoice_misc") {
+        await updateSchoolInvoiceEntry(deletingEntry.invoiceId, {
+          misc_amount: "0.00",
+        });
+        setLedgerNotice(`Deleted miscellaneous fee entry (${inr(deletingEntry.amount)}).`);
+      } else if (deletingEntry.kind === "invoice_concession") {
+        await updateSchoolInvoiceEntry(deletingEntry.invoiceId, {
+          concession_amount: "0.00",
+        });
+        setLedgerNotice(`Deleted concession entry (${inr(deletingEntry.amount)}).`);
+      } else if (deletingEntry.kind === "invoice_base") {
+        await deleteSchoolInvoiceEntry(
+          deletingEntry.invoiceId,
+          deletingEntry.linkedPaymentsCount > 0,
+        );
+        setLedgerNotice(`Deleted fee ledger entry ${deletingEntry.ref}.`);
+      }
+      await reloadFinanceData();
+      setDeletingEntry(null);
+    } catch (err) {
+      setLedgerActionError(
+        err instanceof Error ? err.message : "Could not delete ledger entry.",
+      );
+    } finally {
+      setLedgerBusy(false);
+    }
+  }
 
   function printReceiptWindow(p: {
     receipt_number: string;
@@ -990,6 +1166,12 @@ export function AdminReportsSection() {
               const totMisc = stInvoices.reduce((s, i) => s + i.misc_num, 0);
 
               type LedgerEntry = {
+                entryId: string;
+                kind: LedgerEntryKind;
+                invoiceId: string;
+                paymentId?: string;
+                linkedPaymentsCount: number;
+                rawMethod: string;
                 date: string;
                 ref: string;
                 particulars: string;
@@ -1000,34 +1182,70 @@ export function AdminReportsSection() {
               };
               const rawEntries: Array<Omit<LedgerEntry, "balance">> = [];
               for (const inv of stInvoices) {
-                const invDate = inv.invoice_number.startsWith("LED-") ? "2026-04-01" : inv.due_date;
-                const basePart = inv.gross_num - inv.misc_num;
+                const invDate =
+                  inv.issue_date ||
+                  (inv.invoice_number.startsWith("LED-") ? "2026-04-01" : inv.due_date);
+                const linkedPmtsCount = stPayments.filter((p) => p.invoice_id === inv.id).length;
+                const basePart = Math.max(0, inv.gross_num - inv.misc_num);
+                const baseLabel =
+                  inv.base_particulars ||
+                  inv.particulars ||
+                  (inv.invoice_number.startsWith("LED-")
+                    ? "Annual Fee Assigned"
+                    : "Fee Assigned");
+                const miscLabel = inv.misc_particulars || "Miscellaneous / Round-off Amount";
+
                 if (inv.misc_num > 0 && basePart > 0) {
                   rawEntries.push({
+                    entryId: `inv-base:${inv.id}`,
+                    kind: "invoice_base",
+                    invoiceId: inv.id,
+                    linkedPaymentsCount: linkedPmtsCount,
+                    rawMethod: "",
                     date: invDate,
                     ref: inv.invoice_number,
-                    particulars: inv.particulars || "Fee Assigned",
+                    particulars: baseLabel,
                     mode: "—",
                     debit: basePart,
                     credit: 0,
                   });
                   rawEntries.push({
+                    entryId: `inv-misc:${inv.id}`,
+                    kind: "invoice_misc",
+                    invoiceId: inv.id,
+                    linkedPaymentsCount: 0,
+                    rawMethod: "",
                     date: invDate,
                     ref: inv.invoice_number,
-                    particulars: "Miscellaneous / Round-off Amount",
+                    particulars: miscLabel,
+                    mode: "—",
+                    debit: inv.misc_num,
+                    credit: 0,
+                  });
+                } else if (inv.misc_num > 0 && basePart <= 0) {
+                  rawEntries.push({
+                    entryId: `inv-misc:${inv.id}`,
+                    kind: "invoice_misc",
+                    invoiceId: inv.id,
+                    linkedPaymentsCount: linkedPmtsCount,
+                    rawMethod: "",
+                    date: invDate,
+                    ref: inv.invoice_number,
+                    particulars: inv.misc_particulars || inv.particulars || miscLabel,
                     mode: "—",
                     debit: inv.misc_num,
                     credit: 0,
                   });
                 } else {
                   rawEntries.push({
+                    entryId: `inv-base:${inv.id}`,
+                    kind: "invoice_base",
+                    invoiceId: inv.id,
+                    linkedPaymentsCount: linkedPmtsCount,
+                    rawMethod: "",
                     date: invDate,
                     ref: inv.invoice_number,
-                    particulars:
-                      inv.particulars ||
-                      (inv.invoice_number.startsWith("LED-")
-                        ? "Annual Fee Assigned"
-                        : "Fee Assigned"),
+                    particulars: baseLabel,
                     mode: "—",
                     debit: inv.gross_num,
                     credit: 0,
@@ -1035,9 +1253,14 @@ export function AdminReportsSection() {
                 }
                 if (inv.disc_num > 0) {
                   rawEntries.push({
+                    entryId: `inv-conc:${inv.id}`,
+                    kind: "invoice_concession",
+                    invoiceId: inv.id,
+                    linkedPaymentsCount: 0,
+                    rawMethod: "",
                     date: invDate,
                     ref: "CONCESSION",
-                    particulars: "Concession / Adjustment",
+                    particulars: inv.concession_reason || "Concession / Adjustment",
                     mode: "—",
                     debit: 0,
                     credit: inv.disc_num,
@@ -1045,12 +1268,21 @@ export function AdminReportsSection() {
                 }
               }
               for (const p of stPayments) {
+                const displayPart = p.custom_particulars
+                  ? p.custom_particulars
+                  : p.particulars
+                    ? `Payment (${p.particulars})`
+                    : "Fee Payment Received";
                 rawEntries.push({
+                  entryId: `pmt:${p.id}`,
+                  kind: "payment",
+                  invoiceId: p.invoice_id || targetInv.id,
+                  paymentId: p.id,
+                  linkedPaymentsCount: 0,
+                  rawMethod: p.method || "cash",
                   date: p.date_iso,
                   ref: p.receipt_number,
-                  particulars: p.particulars
-                    ? `Payment (${p.particulars})`
-                    : "Fee Payment Received",
+                  particulars: displayPart,
                   mode: p.method.toUpperCase(),
                   debit: 0,
                   credit: p.amt_num,
@@ -1061,6 +1293,19 @@ export function AdminReportsSection() {
               const ledgerRows: LedgerEntry[] = rawEntries.map((e) => {
                 running = Math.max(0, running + e.debit - e.credit);
                 return { ...e, balance: running };
+              });
+
+              const toEditableTarget = (row: LedgerEntry): EditableLedgerTarget => ({
+                entryId: row.entryId,
+                kind: row.kind,
+                invoiceId: row.invoiceId,
+                paymentId: row.paymentId,
+                date: row.date,
+                ref: row.ref,
+                particulars: row.particulars,
+                rawMethod: row.rawMethod,
+                amount: row.kind === "payment" || row.kind === "invoice_concession" ? row.credit : row.debit,
+                linkedPaymentsCount: row.linkedPaymentsCount,
               });
 
               return (
@@ -1081,6 +1326,205 @@ export function AdminReportsSection() {
                     <StatCard label="Total Paid" value={inr(totPaid)} />
                     <StatCard label="Pending / Balance Fee" value={inr(totBal)} />
                   </div>
+
+                  {ledgerNotice ? (
+                    <Alert tone="success" title="Ledger Updated">
+                      {ledgerNotice}
+                    </Alert>
+                  ) : null}
+
+                  {ledgerActionError ? (
+                    <Alert tone="error" title="Could not update ledger">
+                      {ledgerActionError}
+                    </Alert>
+                  ) : null}
+
+                  {editingEntry ? (
+                    <Card className="border-blue-200 bg-blue-50/40 print:hidden">
+                      <form onSubmit={(e) => void handleSaveLedgerEdit(e)} className="space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <Badge tone="blue">
+                              {editingEntry.kind === "payment"
+                                ? "Edit Payment (Credit)"
+                                : editingEntry.kind === "invoice_concession"
+                                  ? "Edit Concession (Credit)"
+                                  : editingEntry.kind === "invoice_misc"
+                                    ? "Edit Miscellaneous Fee (Debit)"
+                                    : "Edit Fee Charge (Debit)"}
+                            </Badge>
+                            <span className="text-xs font-bold text-slate-800">
+                              {targetInv.student_name} ({targetInv.admission_no})
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingEntry(null);
+                              setLedgerActionError(null);
+                            }}
+                            aria-label="Close Edit Form"
+                            className="cursor-pointer rounded p-1 text-slate-500 hover:bg-slate-200/70 hover:text-slate-800"
+                          >
+                            <X className="h-4 w-4" />
+                          </button>
+                        </div>
+
+                        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                          {editingEntry.kind !== "invoice_concession" ? (
+                            <div>
+                              <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                                Date
+                              </label>
+                              <Input
+                                type="date"
+                                aria-label="Edit Entry Date"
+                                value={editDate}
+                                onChange={(e) => setEditDate(e.target.value)}
+                                required
+                              />
+                            </div>
+                          ) : null}
+
+                          {editingEntry.kind === "invoice_base" ||
+                          editingEntry.kind === "payment" ? (
+                            <div>
+                              <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                                Receipt / Ref #
+                              </label>
+                              <Input
+                                type="text"
+                                aria-label="Edit Entry Ref"
+                                value={editRef}
+                                onChange={(e) => setEditRef(e.target.value)}
+                                required
+                              />
+                            </div>
+                          ) : null}
+
+                          <div
+                            className={
+                              editingEntry.kind === "invoice_concession"
+                                ? "sm:col-span-2 lg:col-span-3"
+                                : "sm:col-span-2 lg:col-span-1"
+                            }
+                          >
+                            <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                              Particulars
+                            </label>
+                            <Input
+                              type="text"
+                              aria-label="Edit Entry Particulars"
+                              value={editParticulars}
+                              onChange={(e) => setEditParticulars(e.target.value)}
+                              required
+                            />
+                          </div>
+
+                          {editingEntry.kind === "payment" ? (
+                            <div>
+                              <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                                Mode
+                              </label>
+                              <select
+                                aria-label="Edit Payment Mode"
+                                value={editMethod}
+                                onChange={(e) => setEditMethod(e.target.value)}
+                                className="h-9 w-full rounded-lg border border-slate-300 bg-white py-1.5 pr-8 pl-2.5 text-xs font-semibold text-slate-900"
+                              >
+                                <option value="cash">CASH</option>
+                                <option value="cheque">CHEQUE</option>
+                                <option value="upi">UPI</option>
+                                <option value="bank_transfer">BANK_TRANSFER</option>
+                                <option value="card">CARD</option>
+                                <option value="online">ONLINE</option>
+                              </select>
+                            </div>
+                          ) : null}
+
+                          <div>
+                            <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                              {editingEntry.kind === "payment" ||
+                              editingEntry.kind === "invoice_concession"
+                                ? "Credit Amount (₹)"
+                                : "Debit Amount (₹)"}
+                            </label>
+                            <Input
+                              type="number"
+                              min={editingEntry.kind === "payment" ? "0.01" : "0"}
+                              step="0.01"
+                              aria-label="Edit Entry Amount"
+                              value={editAmount}
+                              onChange={(e) => setEditAmount(e.target.value)}
+                              required
+                            />
+                          </div>
+                        </div>
+
+                        <div className="flex justify-end gap-2">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => {
+                              setEditingEntry(null);
+                              setLedgerActionError(null);
+                            }}
+                            disabled={ledgerBusy}
+                          >
+                            Cancel
+                          </Button>
+                          <Button type="submit" size="sm" disabled={ledgerBusy}>
+                            <Check className="mr-1 h-3.5 w-3.5" />
+                            {ledgerBusy ? "Saving..." : "Save Entry"}
+                          </Button>
+                        </div>
+                      </form>
+                    </Card>
+                  ) : null}
+
+                  {deletingEntry ? (
+                    <Card className="border-rose-200 bg-rose-50/50 print:hidden">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="space-y-1 text-xs">
+                          <p className="font-extrabold text-rose-950">
+                            Delete Ledger Entry: {deletingEntry.ref} — {deletingEntry.particulars} (
+                            {inr(deletingEntry.amount)})?
+                          </p>
+                          <p className="text-rose-800">
+                            {deletingEntry.kind === "invoice_base" &&
+                            deletingEntry.linkedPaymentsCount > 0
+                              ? `Warning: This fee charge has ${deletingEntry.linkedPaymentsCount} linked payment receipt(s). Confirming delete will remove this fee charge along with its linked payment(s).`
+                              : deletingEntry.kind === "payment"
+                                ? "This will permanently remove this payment receipt and add the amount back to the student's Pending / Balance Fee."
+                                : "This will remove this entry and recalculate the student's ledger balance immediately."}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => setDeletingEntry(null)}
+                            disabled={ledgerBusy}
+                          >
+                            Cancel
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            onClick={() => void handleConfirmLedgerDelete()}
+                            disabled={ledgerBusy}
+                            className="bg-rose-600 text-white hover:bg-rose-700"
+                          >
+                            <Trash2 className="mr-1 h-3.5 w-3.5" />
+                            {ledgerBusy ? "Deleting..." : "Confirm Delete"}
+                          </Button>
+                        </div>
+                      </div>
+                    </Card>
+                  ) : null}
+
                   <Card className="overflow-x-auto">
                     <table className="w-full text-left text-xs">
                       <thead>
@@ -1092,11 +1536,23 @@ export function AdminReportsSection() {
                           <th className="px-3 py-2 text-right font-semibold">Debit</th>
                           <th className="px-3 py-2 text-right font-semibold">Credit</th>
                           <th className="px-3 py-2 text-right font-semibold">Balance</th>
+                          <th className="px-3 py-2 text-right font-semibold print:hidden">
+                            Actions
+                          </th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-200">
-                        {ledgerRows.map((row, idx) => (
-                          <tr key={idx}>
+                        {ledgerRows.map((row) => (
+                          <tr
+                            key={row.entryId}
+                            className={
+                              editingEntry?.entryId === row.entryId
+                                ? "bg-blue-50/60"
+                                : deletingEntry?.entryId === row.entryId
+                                  ? "bg-rose-50/60"
+                                  : "hover:bg-slate-50/70"
+                            }
+                          >
                             <td className="px-3 py-2 tabular-nums">{row.date}</td>
                             <td className="px-3 py-2 font-mono">{row.ref}</td>
                             <td className="px-3 py-2 font-medium text-slate-900">
@@ -1111,6 +1567,33 @@ export function AdminReportsSection() {
                             </td>
                             <td className="px-3 py-2 text-right font-semibold tabular-nums">
                               {inr(row.balance)}
+                            </td>
+                            <td className="px-3 py-2 text-right whitespace-nowrap print:hidden">
+                              <div className="inline-flex items-center justify-end gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => openEditLedgerEntry(toEditableTarget(row))}
+                                  aria-label={`Edit ${row.ref}`}
+                                  className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 transition hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700"
+                                >
+                                  <Pencil className="h-3 w-3" />
+                                  <span>Edit</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingEntry(null);
+                                    setLedgerNotice(null);
+                                    setLedgerActionError(null);
+                                    setDeletingEntry(toEditableTarget(row));
+                                  }}
+                                  aria-label={`Delete ${row.ref}`}
+                                  className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-rose-200 bg-white px-2 py-1 text-[11px] font-semibold text-rose-700 transition hover:border-rose-300 hover:bg-rose-50"
+                                >
+                                  <Trash2 className="h-3 w-3" />
+                                  <span>Delete</span>
+                                </button>
+                              </div>
                             </td>
                           </tr>
                         ))}
@@ -1129,6 +1612,7 @@ export function AdminReportsSection() {
                           <td className="px-3 py-2 text-right tabular-nums">
                             {inr(totBal)}
                           </td>
+                          <td className="px-3 py-2 print:hidden" />
                         </tr>
                       </tfoot>
                     </table>

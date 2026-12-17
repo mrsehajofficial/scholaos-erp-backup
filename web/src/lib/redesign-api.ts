@@ -297,9 +297,15 @@ export function listSchoolInvoices() {
       student_id: string;
       student_name: string;
       admission_no: string;
+      issue_date?: string;
       due_date: string;
       gross_amount: string;
       discount_amount: string;
+      misc_amount?: string;
+      particulars?: string;
+      base_particulars?: string;
+      misc_particulars?: string;
+      concession_reason?: string;
       net_amount: string;
       paid_amount: string;
       balance: string;
@@ -312,16 +318,82 @@ export function listSchoolPayments() {
   return apiRequest<
     Array<{
       id: string;
+      invoice_id?: string;
       student_id?: string;
       receipt_number: string;
       invoice_number: string;
       student_name: string;
       amount: string;
+      misc_amount?: string;
+      particulars?: string;
+      custom_particulars?: string;
+      reference_no?: string;
       method: string;
       status?: string;
       paid_at: string;
     }>
   >("/finance/payments");
+}
+
+export function updateSchoolInvoiceEntry(
+  invoiceId: string,
+  payload: {
+    entry_date?: string;
+    invoice_number?: string;
+    base_amount?: string | number;
+    base_particulars?: string;
+    misc_amount?: string | number;
+    misc_particulars?: string;
+    concession_amount?: string | number;
+    concession_reason?: string;
+  },
+) {
+  return apiRequest<Record<string, unknown>>(
+    `/finance/invoices/${encodeURIComponent(invoiceId)}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    },
+  );
+}
+
+export function deleteSchoolInvoiceEntry(invoiceId: string, cascadePayments = false) {
+  const qs = cascadePayments ? "?cascade_payments=true" : "";
+  return apiRequest<Record<string, unknown>>(
+    `/finance/invoices/${encodeURIComponent(invoiceId)}${qs}`,
+    {
+      method: "DELETE",
+    },
+  );
+}
+
+export function updateSchoolPaymentEntry(
+  paymentId: string,
+  payload: {
+    paid_date?: string;
+    receipt_number?: string;
+    particulars?: string;
+    payment_method?: string;
+    reference_no?: string;
+    amount?: string | number;
+  },
+) {
+  return apiRequest<Record<string, unknown>>(
+    `/finance/payments/${encodeURIComponent(paymentId)}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    },
+  );
+}
+
+export function deleteSchoolPaymentEntry(paymentId: string) {
+  return apiRequest<Record<string, unknown>>(
+    `/finance/payments/${encodeURIComponent(paymentId)}`,
+    {
+      method: "DELETE",
+    },
+  );
 }
 
 export interface TransportBusItem {
