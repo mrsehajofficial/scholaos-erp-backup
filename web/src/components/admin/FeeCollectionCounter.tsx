@@ -27,6 +27,7 @@ interface QuickCollectReceipt {
   session_name: string;
   description: string;
   amount: string;
+  misc_amount?: string;
   payment_method: string;
   cheque_no: string;
   paid_at: string;
@@ -217,6 +218,7 @@ export function FeeCollectionCounter({
       paymentMode:
         receipt.payment_method === "cheque" ? "Cheque No. " + receipt.cheque_no : "Cash",
       totalFee: inr(receipt.student_total_fee ?? receipt.amount),
+      miscFee: Number(receipt.misc_amount ?? 0) > 0 ? inr(receipt.misc_amount!) : undefined,
       totalPaid: inr(receipt.student_total_paid ?? receipt.amount),
       pendingFee: inr(receipt.student_pending_balance ?? 0),
       amountLabel: "Paid Now",

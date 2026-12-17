@@ -38,10 +38,14 @@ export interface InvoiceItem {
   issue_date: string;
   due_date: string;
   subtotal: string;
+  base_amount?: string;
+  misc_amount?: string;
   concession_amount: string;
   net_amount: string;
   paid_amount: string;
   balance: string;
+  particulars?: string;
+  misc_particulars?: string;
   status: string;
 }
 

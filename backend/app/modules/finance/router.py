@@ -27,6 +27,7 @@ from app.modules.auth.dependencies import AuthPrincipal, get_current_principal
 from app.modules.finance.ledger_crud import (
     InvoiceLedgerUpdate,
     PaymentLedgerUpdate,
+    _get_or_create_fee_head,
     delete_invoice_ledger_entry,
     delete_payment_ledger_entry,
     is_misc_invoice_line,
@@ -643,21 +644,59 @@ async def list_student_invoices(
         .scalars()
         .all()
     )
-    return [
-        {
-            "id": str(r.id),
-            "invoice_number": r.invoice_number,
-            "issue_date": r.issue_date.isoformat(),
-            "due_date": r.due_date.isoformat(),
-            "subtotal": str(r.subtotal),
-            "concession_amount": str(r.concession_amount),
-            "net_amount": str(r.net_amount),
-            "paid_amount": str(r.paid_amount),
-            "balance": str(r.net_amount - r.paid_amount),
-            "status": r.status,
-        }
-        for r in rows
-    ]
+    misc_head_ids = set(
+        (
+            await session.execute(
+                select(FeeHead.id).where(FeeHead.school_id == school_id, FeeHead.code == "MISC")
+            )
+        )
+        .scalars()
+        .all()
+    )
+    inv_ids = [r.id for r in rows]
+    line_rows = (
+        (
+            await session.execute(
+                select(InvoiceLine).where(
+                    InvoiceLine.school_id == school_id,
+                    InvoiceLine.invoice_id.in_(inv_ids),
+                )
+            )
+        )
+        .scalars()
+        .all()
+        if inv_ids
+        else []
+    )
+    lines_by_inv: dict[uuid.UUID, list[InvoiceLine]] = {}
+    for ln in line_rows:
+        lines_by_inv.setdefault(ln.invoice_id, []).append(ln)
+
+    out_invs: list[dict[str, Any]] = []
+    for r in rows:
+        inv_lns = lines_by_inv.get(r.id, [])
+        misc_lns = [ln for ln in inv_lns if is_misc_invoice_line(ln, misc_head_ids)]
+        misc_sum = sum((ln.amount for ln in misc_lns), Decimal("0.00"))
+        base_sum = max(Decimal("0.00"), r.subtotal - misc_sum)
+        out_invs.append(
+            {
+                "id": str(r.id),
+                "invoice_number": r.invoice_number,
+                "issue_date": r.issue_date.isoformat(),
+                "due_date": r.due_date.isoformat(),
+                "subtotal": str(r.subtotal),
+                "base_amount": str(base_sum),
+                "misc_amount": str(misc_sum),
+                "concession_amount": str(r.concession_amount),
+                "net_amount": str(r.net_amount),
+                "paid_amount": str(r.paid_amount),
+                "balance": str(r.net_amount - r.paid_amount),
+                "particulars": " + ".join(ln.description for ln in inv_lns if ln.description),
+                "misc_particulars": " + ".join(ln.description for ln in misc_lns if ln.description),
+                "status": r.status,
+            }
+        )
+    return out_invs
 
 
 @router.post("/invoices/{invoice_id}/concessions", status_code=status.HTTP_201_CREATED)
@@ -982,11 +1021,14 @@ async def quick_collect_fee(
             )
         )
     if misc_amt > 0:
+        misc_head = await _get_or_create_fee_head(
+            session, school_id, code="MISC", name="Miscellaneous Fee"
+        )
         session.add(
             InvoiceLine(
                 school_id=school_id,
                 invoice_id=inv.id,
-                fee_head_id=head.id,
+                fee_head_id=misc_head.id,
                 description="Miscellaneous / Round-off Amount",
                 amount=misc_amt,
             )
@@ -1000,6 +1042,7 @@ async def quick_collect_fee(
         receipt_number=receipt_no,
         idempotency_key=payload.idempotency_key,
         amount=total,
+        misc_amount=misc_amt,
         payment_method=payload.payment_method,
         reference_no=payload.cheque_no.strip(),
         collected_by=principal.user.id,
@@ -1094,6 +1137,7 @@ async def quick_collect_fee(
         "session_name": sess_obj.name,
         "description": line_desc,
         "amount": str(total),
+        "misc_amount": str(misc_amt),
         "payment_method": payload.payment_method,
         "cheque_no": payload.cheque_no.strip(),
         "paid_at": datetime.now(UTC).isoformat(),
@@ -1479,6 +1523,8 @@ async def list_school_invoices(
         inv_lines = lines_by_inv.get(inv.id, [])
         base_lns = [ln for ln in inv_lines if not is_misc_invoice_line(ln, misc_head_ids)]
         misc_lns = [ln for ln in inv_lines if is_misc_invoice_line(ln, misc_head_ids)]
+        misc_sum = sum((ln.amount for ln in misc_lns), Decimal("0.00"))
+        base_sum = max(Decimal("0.00"), inv.subtotal - misc_sum)
         guardian = _guardian_label(f_name, m_name)
         out.append(
             {
@@ -1492,11 +1538,12 @@ async def list_school_invoices(
                 "issue_date": inv.issue_date.isoformat(),
                 "due_date": inv.due_date.isoformat(),
                 "gross_amount": str(inv.subtotal),
+                "base_amount": str(base_sum),
                 "discount_amount": str(inv.concession_amount),
                 "net_amount": str(inv.net_amount),
                 "paid_amount": str(inv.paid_amount),
                 "balance": str(inv.net_amount - inv.paid_amount),
-                "misc_amount": str(sum((ln.amount for ln in misc_lns), Decimal("0.00"))),
+                "misc_amount": str(misc_sum),
                 "particulars": " + ".join(ln.description for ln in inv_lines if ln.description),
                 "base_particulars": " + ".join(ln.description for ln in base_lns if ln.description),
                 "misc_particulars": " + ".join(ln.description for ln in misc_lns if ln.description),
@@ -1685,39 +1732,39 @@ async def list_school_payments(
     lines_by_inv: dict[uuid.UUID, list[InvoiceLine]] = {}
     for ln in line_rows:
         lines_by_inv.setdefault(ln.invoice_id, []).append(ln)
-    return [
-        {
-            "id": str(p.id),
-            "invoice_id": str(p.invoice_id),
-            "student_id": str(p.student_id),
-            "receipt_number": p.receipt_number,
-            "invoice_number": inv_no,
-            "student_name": (s_name or "").replace(" undefined", "").strip() or s_name,
-            "guardian_name": _guardian_label(f_name, m_name),
-            "father_name": (f_name or "").strip(),
-            "amount": str(p.amount),
-            "misc_amount": str(
-                sum(
-                    (
-                        ln.amount
-                        for ln in lines_by_inv.get(p.invoice_id, [])
-                        if is_misc_invoice_line(ln, misc_head_ids)
-                    ),
-                    Decimal("0.00"),
-                )
-            ),
-            "particulars": p.particulars
-            or " + ".join(
-                ln.description for ln in lines_by_inv.get(p.invoice_id, []) if ln.description
-            ),
-            "custom_particulars": p.particulars or "",
-            "reference_no": p.reference_no or "",
-            "method": p.payment_method,
-            "status": p.status,
-            "paid_at": p.paid_at.isoformat(),
-        }
-        for p, inv_no, s_name, f_name, m_name in rows
-    ]
+    out_pmts: list[dict[str, Any]] = []
+    for p, inv_no, s_name, f_name, m_name in rows:
+        inv_lns = lines_by_inv.get(p.invoice_id, [])
+        inv_misc_sum = sum(
+            (ln.amount for ln in inv_lns if is_misc_invoice_line(ln, misc_head_ids)),
+            Decimal("0.00"),
+        )
+        pmt_misc = _q2(p.misc_amount)
+        if pmt_misc == Decimal("0.00") and inv_no.startswith("INV-") and inv_misc_sum > 0:
+            pmt_misc = min(_q2(p.amount), _q2(inv_misc_sum))
+        out_pmts.append(
+            {
+                "id": str(p.id),
+                "invoice_id": str(p.invoice_id),
+                "student_id": str(p.student_id),
+                "receipt_number": p.receipt_number,
+                "invoice_number": inv_no,
+                "student_name": (s_name or "").replace(" undefined", "").strip() or s_name,
+                "guardian_name": _guardian_label(f_name, m_name),
+                "father_name": (f_name or "").strip(),
+                "amount": str(p.amount),
+                "misc_amount": str(pmt_misc),
+                "invoice_misc_amount": str(inv_misc_sum),
+                "particulars": p.particulars
+                or " + ".join(ln.description for ln in inv_lns if ln.description),
+                "custom_particulars": p.particulars or "",
+                "reference_no": p.reference_no or "",
+                "method": p.payment_method,
+                "status": p.status,
+                "paid_at": p.paid_at.isoformat(),
+            }
+        )
+    return out_pmts
 
 
 @router.patch("/payments/{payment_id}")

@@ -212,6 +212,9 @@ class Payment(Base):
     receipt_number: Mapped[str] = mapped_column(String(48), nullable=False)
     idempotency_key: Mapped[str] = mapped_column(String(80), nullable=False)
     amount: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
+    misc_amount: Mapped[Decimal] = mapped_column(
+        Numeric(14, 2), nullable=False, default=Decimal("0.00"), server_default="0"
+    )
     payment_method: Mapped[str] = mapped_column(String(32), nullable=False, default="bank_transfer")
     reference_no: Mapped[str] = mapped_column(String(80), nullable=False, default="")
     particulars: Mapped[str] = mapped_column(

@@ -161,4 +161,205 @@ describe("Student Fee Ledger per-entry Receipt, Edit, and Delete actions", () =>
     });
     expect(screen.queryByLabelText("Edit 23")).not.toBeInTheDocument();
   });
+
+  it("displays, filters, adds, and edits Miscellaneous Fee data in Student Fee Ledger", async () => {
+    let invGross = "27000.00";
+    let invNet = "27000.00";
+    let invMisc = "200.00";
+    let invMiscPart = "Miscellaneous / Round-off Fee";
+    let pmtMisc = "200.00";
+
+    const calls: Array<{ path: string; method: string; body?: Record<string, unknown> }> = [];
+
+    apiRequestMock.mockImplementation((path: string, init?: RequestInit) => {
+      const method = init?.method ?? "GET";
+      if (method !== "GET") {
+        const parsed = init?.body
+          ? (JSON.parse(String(init.body)) as Record<string, unknown>)
+          : undefined;
+        calls.push({ path, method, body: parsed });
+      }
+
+      if (path === "/finance/invoices" && method === "GET") {
+        return Promise.resolve([
+          {
+            id: "inv-bhavishya",
+            invoice_number: "LED-2627-0014",
+            student_id: "stu-bhavishya",
+            student_name: "Bhavishya",
+            guardian_name: "Rajesh",
+            admission_no: "B205",
+            issue_date: "2026-04-01",
+            due_date: "2027-03-31",
+            gross_amount: invGross,
+            base_amount: "26800.00",
+            discount_amount: "0.00",
+            misc_amount: invMisc,
+            particulars: `2026-27 Annual Fee Ledger (B205) + ${invMiscPart}`,
+            base_particulars: "2026-27 Annual Fee Ledger (B205)",
+            misc_particulars: invMiscPart,
+            net_amount: invNet,
+            paid_amount: "27000.00",
+            balance: "0.00",
+            status: "paid",
+          },
+          {
+            id: "inv-nomisc",
+            invoice_number: "LED-2627-0999",
+            student_id: "stu-nomisc",
+            student_name: "Aarav",
+            admission_no: "A999",
+            issue_date: "2026-04-01",
+            due_date: "2027-03-31",
+            gross_amount: "20000.00",
+            discount_amount: "0.00",
+            misc_amount: "0.00",
+            particulars: "2026-27 Annual Fee Ledger (A999)",
+            base_particulars: "2026-27 Annual Fee Ledger (A999)",
+            net_amount: "20000.00",
+            paid_amount: "20000.00",
+            balance: "0.00",
+            status: "paid",
+          },
+        ]);
+      }
+      if (path === "/finance/payments" && method === "GET") {
+        return Promise.resolve([
+          {
+            id: "pmt-276",
+            invoice_id: "inv-bhavishya",
+            student_id: "stu-bhavishya",
+            receipt_number: "276",
+            invoice_number: "LED-2627-0014",
+            student_name: "Bhavishya",
+            amount: "26800.00",
+            misc_amount: "0.00",
+            particulars: "2026-27 Annual Fee Ledger (B205)",
+            custom_particulars: "",
+            method: "cash",
+            status: "completed",
+            paid_at: "2026-08-10T10:00:00Z",
+          },
+          {
+            id: "pmt-misc",
+            invoice_id: "inv-bhavishya",
+            student_id: "stu-bhavishya",
+            receipt_number: "XLSX-MISC-276",
+            invoice_number: "LED-2627-0014",
+            student_name: "Bhavishya",
+            amount: "200.00",
+            misc_amount: pmtMisc,
+            particulars: "Miscellaneous / Round-off Fee (with Receipt #276)",
+            custom_particulars: "Miscellaneous / Round-off Fee (with Receipt #276)",
+            method: "cash",
+            status: "completed",
+            paid_at: "2026-08-10T10:05:00Z",
+          },
+        ]);
+      }
+      if (path.startsWith("/academics/students")) {
+        return Promise.resolve([
+          {
+            id: "stu-bhavishya",
+            admission_no: "B205",
+            full_name: "Bhavishya",
+            father_name: "Rajesh",
+            section_id: "sec-nep",
+          },
+          {
+            id: "stu-nomisc",
+            admission_no: "A999",
+            full_name: "Aarav",
+            section_id: "sec-nep",
+          },
+        ]);
+      }
+      if (path.startsWith("/academics/classes")) {
+        return Promise.resolve([{ id: "cls-1", name: "1st", numeric_order: 4 }]);
+      }
+      if (path.startsWith("/academics/sections")) {
+        return Promise.resolve([
+          { id: "sec-nep", class_id: "cls-1", class_name: "1st", name: "Neptune" },
+        ]);
+      }
+      if (path === "/finance/invoices/inv-bhavishya" && method === "PATCH") {
+        invMisc = "500.00";
+        invGross = "27300.00";
+        invNet = "27300.00";
+        invMiscPart = "Annual Kit & Round-off Fee";
+        return Promise.resolve({ id: "inv-bhavishya", misc_amount: "500.00" });
+      }
+      if (path === "/finance/payments/pmt-misc" && method === "PATCH") {
+        pmtMisc = "150.00";
+        return Promise.resolve({ id: "pmt-misc", misc_amount: "150.00" });
+      }
+      return Promise.resolve([]);
+    });
+
+    render(<AdminReportsSection />);
+    fireEvent.click(await screen.findByText("Student Fee Ledger"));
+
+    // Verify MISC CHARGE badge, Misc column header, and summary bar render
+    expect(await screen.findByText("MISC CHARGE")).toBeInTheDocument();
+    expect(screen.getByText("Miscellaneous Data")).toBeInTheDocument();
+    expect(screen.getByText("LED-2627-0014 (MISC)")).toBeInTheDocument();
+
+    // Receipt print includes miscFee
+    fireEvent.click(screen.getByLabelText("Receipt XLSX-MISC-276"));
+    expect(openReceiptMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        receiptNumber: "XLSX-MISC-276",
+        miscFee: "₹200",
+      }),
+    );
+
+    // Filter to Has Miscellaneous (1)
+    fireEvent.change(screen.getByLabelText("Filter Miscellaneous"), {
+      target: { value: "with_misc" },
+    });
+    const studentSelect = screen.getByLabelText("Select Ledger Student") as HTMLSelectElement;
+    expect(studentSelect.options.length).toBe(2); // "Select Student..." + Bhavishya
+
+    // Quick Edit Miscellaneous Fee button updates invoice misc_amount & particulars
+    fireEvent.click(screen.getByRole("button", { name: /Edit Miscellaneous Fee/i }));
+    fireEvent.change(screen.getByLabelText("Edit Entry Particulars"), {
+      target: { value: "Annual Kit & Round-off Fee" },
+    });
+    fireEvent.change(screen.getByLabelText("Edit Entry Amount"), {
+      target: { value: "500" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Save Entry/i }));
+
+    await waitFor(() => {
+      expect(
+        calls.some(
+          (c) =>
+            c.path === "/finance/invoices/inv-bhavishya" &&
+            c.method === "PATCH" &&
+            c.body?.misc_amount === "500.00",
+        ),
+      ).toBe(true);
+    });
+    expect((await screen.findAllByText("Annual Kit & Round-off Fee")).length).toBeGreaterThanOrEqual(
+      1,
+    );
+
+    // Edit payment receipt's Misc Included (₹)
+    fireEvent.click(screen.getByLabelText("Edit XLSX-MISC-276"));
+    fireEvent.change(screen.getByLabelText("Edit Entry Misc Amount"), {
+      target: { value: "150" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Save Entry/i }));
+
+    await waitFor(() => {
+      expect(
+        calls.some(
+          (c) =>
+            c.path === "/finance/payments/pmt-misc" &&
+            c.method === "PATCH" &&
+            c.body?.misc_amount === "150.00",
+        ),
+      ).toBe(true);
+    });
+  });
 });

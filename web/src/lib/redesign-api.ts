@@ -302,6 +302,7 @@ export function listSchoolInvoices() {
       issue_date?: string;
       due_date: string;
       gross_amount: string;
+      base_amount?: string;
       discount_amount: string;
       misc_amount?: string;
       particulars?: string;
@@ -329,6 +330,7 @@ export function listSchoolPayments() {
       father_name?: string;
       amount: string;
       misc_amount?: string;
+      invoice_misc_amount?: string;
       particulars?: string;
       custom_particulars?: string;
       reference_no?: string;
@@ -380,6 +382,7 @@ export function updateSchoolPaymentEntry(
     payment_method?: string;
     reference_no?: string;
     amount?: string | number;
+    misc_amount?: string | number;
   },
 ) {
   return apiRequest<Record<string, unknown>>(

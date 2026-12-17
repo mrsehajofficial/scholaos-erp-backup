@@ -213,12 +213,14 @@ export interface Student360Profile {
     invoice_number: string;
     due_date: string;
     net_amount: string;
+    misc_amount?: string;
     paid_amount: string;
     balance: string;
     status: string;
   }>;
   finance_summary?: {
     total_billed: string;
+    total_misc?: string;
     total_paid: string;
     total_outstanding: string;
   } | null;

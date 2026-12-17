@@ -1645,6 +1645,24 @@ async def sync_excel_bytes_for_school(
     for inv in existing_invs:
         invs_by_student.setdefault(inv.student_id, []).append(inv)
 
+    misc_head_ids = set(
+        (
+            await session.execute(
+                select(FeeHead.id).where(FeeHead.school_id == school_id, FeeHead.code == "MISC")
+            )
+        )
+        .scalars()
+        .all()
+    )
+    existing_line_rows = (
+        (await session.execute(select(InvoiceLine).where(InvoiceLine.school_id == school_id)))
+        .scalars()
+        .all()
+    )
+    existing_lines_by_inv: dict[uuid.UUID, list[InvoiceLine]] = {}
+    for ln in existing_line_rows:
+        existing_lines_by_inv.setdefault(ln.invoice_id, []).append(ln)
+
     updated_count = 0
     created_count = 0
     unchanged_count = 0
@@ -1656,8 +1674,24 @@ async def sync_excel_bytes_for_school(
 
     acad_sess: AcademicSession | None = None
     fee_head: FeeHead | None = None
+    misc_fee_head: FeeHead | None = None
     if not dry_run:
         acad_sess, fee_head = await _resolve_default_head_and_session(session, school_id)
+        misc_fee_head = (
+            await session.execute(
+                select(FeeHead).where(FeeHead.school_id == school_id, FeeHead.code == "MISC")
+            )
+        ).scalar_one_or_none()
+        if misc_fee_head is None:
+            misc_fee_head = FeeHead(
+                school_id=school_id,
+                name="Miscellaneous Fee",
+                code="MISC",
+                description="Miscellaneous / Round-off Fee",
+                is_recurring=False,
+            )
+            session.add(misc_fee_head)
+            await session.flush()
 
     total_net_sum = Decimal("0.00")
     total_paid_sum = Decimal("0.00")
@@ -1756,6 +1790,31 @@ async def sync_excel_bytes_for_school(
             "paid" if is_fully_settled else ("partial" if target_paid > 0 else "pending")
         )
 
+        prev_misc_lns = (
+            [
+                ln
+                for ln in existing_lines_by_inv.get(primary_inv.id, [])
+                if ln.fee_head_id in misc_head_ids or "misc" in (ln.description or "").lower()
+            ]
+            if primary_inv is not None
+            else []
+        )
+        prev_misc_amt = sum((_q2(ln.amount) for ln in prev_misc_lns), Decimal("0.00"))
+        if (
+            misc_amt == Decimal("0.00")
+            and prev_misc_amt > Decimal("0.00")
+            and prev_misc_amt <= target_gross
+        ):
+            eff_misc_amt = prev_misc_amt
+            eff_misc_desc = prev_misc_lns[0].description or "Miscellaneous / Round-off Fee"
+        else:
+            eff_misc_amt = misc_amt
+            eff_misc_desc = (
+                f"Miscellaneous / Extra Amount ({r['erp_note']})"
+                if r.get("erp_note")
+                else "Miscellaneous / Round-off Amount"
+            )
+
         if primary_inv is None:
             action_tag = "create"
             created_count += 1
@@ -1782,7 +1841,7 @@ async def sync_excel_bytes_for_school(
             "class_section": f"{cls_lbl} - {sec_lbl}",
             "gross_amount": str(target_gross),
             "concession_amount": str(conc_amt),
-            "misc_amount": str(misc_amt),
+            "misc_amount": str(eff_misc_amt),
             "net_amount": str(net_amt),
             "paid_amount": str(paid_amt),
             "balance": str(bal_amt),
@@ -1800,7 +1859,7 @@ async def sync_excel_bytes_for_school(
         if dry_run or action_tag == "unchanged":
             continue
 
-        assert acad_sess is not None and fee_head is not None
+        assert acad_sess is not None and fee_head is not None and misc_fee_head is not None
         today = date.today()
 
         if primary_inv is None:
@@ -1835,8 +1894,8 @@ async def sync_excel_bytes_for_school(
                 )
             )
 
-        base_line = max(Decimal("0.00"), _q2(target_gross - misc_amt))
-        if base_line > 0 or misc_amt == 0:
+        base_line = max(Decimal("0.00"), _q2(target_gross - eff_misc_amt))
+        if base_line > 0 or eff_misc_amt == 0:
             session.add(
                 InvoiceLine(
                     school_id=school_id,
@@ -1846,19 +1905,14 @@ async def sync_excel_bytes_for_school(
                     amount=base_line,
                 )
             )
-        if misc_amt > 0:
-            misc_desc = (
-                f"Miscellaneous / Extra Amount ({r['erp_note']})"
-                if r.get("erp_note")
-                else "Miscellaneous / Round-off Amount"
-            )
+        if eff_misc_amt > 0:
             session.add(
                 InvoiceLine(
                     school_id=school_id,
                     invoice_id=primary_inv.id,
-                    fee_head_id=fee_head.id,
-                    description=misc_desc[:140],
-                    amount=misc_amt,
+                    fee_head_id=misc_fee_head.id,
+                    description=eff_misc_desc[:140],
+                    amount=eff_misc_amt,
                 )
             )
 
@@ -1881,6 +1935,12 @@ async def sync_excel_bytes_for_school(
                         pmt_kwargs["paid_at"] = datetime.combine(p_dt, time(10, 0), tzinfo=UTC)
                     except ValueError:
                         pass
+                pmt_misc = (
+                    paid_delta
+                    if (eff_misc_amt > 0 and paid_delta == eff_misc_amt)
+                    else Decimal("0.00")
+                )
+                pmt_part = eff_misc_desc[:200] if pmt_misc > 0 else ""
                 pmt = Payment(
                     school_id=school_id,
                     invoice_id=primary_inv.id,
@@ -1888,6 +1948,8 @@ async def sync_excel_bytes_for_school(
                     receipt_number=rcp_no,
                     idempotency_key=idem[:80],
                     amount=paid_delta,
+                    misc_amount=pmt_misc,
+                    particulars=pmt_part,
                     payment_method=r.get("payment_method") or "cash",
                     reference_no=r.get("payment_ref") or "EXCEL-AUTO-SYNC",
                     collected_by=actor_user_id,

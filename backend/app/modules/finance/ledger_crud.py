@@ -46,6 +46,7 @@ class PaymentLedgerUpdate(BaseModel):
     payment_method: str | None = Field(default=None, min_length=2, max_length=32)
     reference_no: str | None = Field(default=None, max_length=80)
     amount: Decimal | None = Field(default=None, gt=Decimal("0.00"))
+    misc_amount: Decimal | None = Field(default=None, ge=Decimal("0.00"))
 
 
 def is_misc_invoice_line(line: InvoiceLine, misc_head_ids: set[uuid.UUID]) -> bool:
@@ -444,6 +445,8 @@ async def update_invoice_ledger_entry(
         "issue_date": inv.issue_date.isoformat(),
         "due_date": inv.due_date.isoformat(),
         "subtotal": str(inv.subtotal),
+        "base_amount": str(next_base_amt),
+        "misc_amount": str(next_misc_amt),
         "concession_amount": str(inv.concession_amount),
         "net_amount": str(inv.net_amount),
         "paid_amount": str(inv.paid_amount),
@@ -548,6 +551,7 @@ async def update_payment_ledger_entry(
     before_state = {
         "receipt_number": pmt.receipt_number,
         "amount": str(pmt.amount),
+        "misc_amount": str(pmt.misc_amount),
         "payment_method": pmt.payment_method,
         "particulars": pmt.particulars,
         "paid_at": pmt.paid_at.isoformat(),
@@ -643,6 +647,21 @@ async def update_payment_ledger_entry(
                 ),
             )
         pmt.amount = new_amt
+        if payload.misc_amount is None and _q2(pmt.misc_amount) > new_amt:
+            pmt.misc_amount = new_amt
+
+    if payload.misc_amount is not None:
+        new_misc = _q2(payload.misc_amount)
+        if new_misc > _q2(pmt.amount):
+            raise AppError(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                title="Invalid Miscellaneous Amount",
+                detail=(
+                    f"Miscellaneous amount ₹{new_misc} cannot exceed receipt credit amount "
+                    f"₹{_q2(pmt.amount)}."
+                ),
+            )
+        pmt.misc_amount = new_misc
 
     inv.paid_amount = _q2(
         other_paid + (_q2(pmt.amount) if pmt.status != "voided" else Decimal("0.00"))
@@ -665,6 +684,7 @@ async def update_payment_ledger_entry(
         "invoice_number": inv.invoice_number,
         "receipt_number": pmt.receipt_number,
         "amount": str(pmt.amount),
+        "misc_amount": str(pmt.misc_amount),
         "payment_method": pmt.payment_method,
         "particulars": pmt.particulars,
         "paid_at": pmt.paid_at.isoformat(),

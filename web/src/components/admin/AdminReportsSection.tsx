@@ -11,6 +11,7 @@ import {
   FileSpreadsheet,
   Filter,
   Pencil,
+  Plus,
   Printer,
   Receipt,
   School,
@@ -54,6 +55,7 @@ interface InvoiceRow {
   issue_date?: string;
   due_date: string;
   gross_amount?: string;
+  base_amount?: string;
   discount_amount?: string;
   misc_amount?: string;
   particulars?: string;
@@ -77,6 +79,7 @@ interface PaymentRow {
   father_name?: string;
   amount: string;
   misc_amount?: string;
+  invoice_misc_amount?: string;
   particulars?: string;
   custom_particulars?: string;
   reference_no?: string;
@@ -97,6 +100,7 @@ interface EditableLedgerTarget {
   particulars: string;
   rawMethod: string;
   amount: number;
+  miscAmount: number;
   linkedPaymentsCount: number;
 }
 
@@ -188,6 +192,7 @@ export function AdminReportsSection() {
   const [classId, setClassId] = useState("all");
   const [sectionId, setSectionId] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
+  const [miscFilter, setMiscFilter] = useState<"all" | "with_misc" | "without_misc">("all");
   const [methodFilter, setMethodFilter] = useState("all");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
@@ -201,6 +206,7 @@ export function AdminReportsSection() {
   const [editParticulars, setEditParticulars] = useState("");
   const [editMethod, setEditMethod] = useState("cash");
   const [editAmount, setEditAmount] = useState("");
+  const [editMiscAmount, setEditMiscAmount] = useState("0");
   const [deletingEntry, setDeletingEntry] = useState<EditableLedgerTarget | null>(null);
   const [ledgerBusy, setLedgerBusy] = useState(false);
   const [ledgerNotice, setLedgerNotice] = useState<string | null>(null);
@@ -228,6 +234,7 @@ export function AdminReportsSection() {
     setEditParticulars(entry.particulars);
     setEditMethod((entry.rawMethod || "cash").toLowerCase());
     setEditAmount(String(entry.amount));
+    setEditMiscAmount(String(entry.miscAmount ?? 0));
   }
 
   async function handleSaveLedgerEdit(e: React.FormEvent) {
@@ -242,6 +249,14 @@ export function AdminReportsSection() {
       setLedgerActionError("Payment amount must be greater than ₹0 (use Delete to remove it).");
       return;
     }
+    const parsedMisc = editingEntry.kind === "payment" ? Number(editMiscAmount || 0) : 0;
+    if (
+      editingEntry.kind === "payment" &&
+      (!Number.isFinite(parsedMisc) || parsedMisc < 0 || parsedMisc > parsedAmt)
+    ) {
+      setLedgerActionError("Miscellaneous included amount must be between ₹0 and Credit Amount.");
+      return;
+    }
 
     setLedgerBusy(true);
     setLedgerActionError(null);
@@ -254,6 +269,7 @@ export function AdminReportsSection() {
           particulars: editParticulars.trim(),
           payment_method: editMethod,
           amount: parsedAmt.toFixed(2),
+          misc_amount: parsedMisc.toFixed(2),
         });
         setLedgerNotice(`Updated payment entry ${editRef.trim() || editingEntry.ref}.`);
       } else if (editingEntry.kind === "invoice_base") {
@@ -338,11 +354,14 @@ export function AdminReportsSection() {
     particulars?: string;
     method: string;
     amt_num: number;
+    misc_num?: number;
     paid_at: string;
     st_total_fee: number;
+    st_misc_fee?: number;
     st_total_paid: number;
     st_pending_fee: number;
   }) {
+    const receiptMisc = (p.misc_num ?? 0) > 0 ? (p.misc_num ?? 0) : (p.st_misc_fee ?? 0);
     openLandscapeReceiptWindow({
       schoolName: "Cosmonaut International School",
       receiptNumber: p.receipt_number,
@@ -357,6 +376,7 @@ export function AdminReportsSection() {
       description: p.particulars || undefined,
       paymentMode: p.method.toUpperCase(),
       totalFee: inr(p.st_total_fee),
+      miscFee: receiptMisc > 0 ? inr(receiptMisc) : undefined,
       totalPaid: inr(p.st_total_paid),
       pendingFee: inr(p.st_pending_fee),
       amountLabel: "Receipt Amount",
@@ -435,21 +455,25 @@ export function AdminReportsSection() {
       if (classId !== "all" && inv.class_id !== classId) return false;
       if (sectionId !== "all" && inv.section_id !== sectionId) return false;
       if (statusFilter !== "all" && inv.status !== statusFilter) return false;
+      if (miscFilter === "with_misc" && inv.misc_num <= 0) return false;
+      if (miscFilter === "without_misc" && inv.misc_num > 0) return false;
       if (!q) return true;
       return (
         inv.student_name.toLowerCase().includes(q) ||
         inv.guardian_name.toLowerCase().includes(q) ||
         inv.admission_no.toLowerCase().includes(q) ||
-        inv.invoice_number.toLowerCase().includes(q)
+        inv.invoice_number.toLowerCase().includes(q) ||
+        (inv.misc_particulars || "").toLowerCase().includes(q)
       );
     });
-  }, [enrichedInvoices, classId, sectionId, statusFilter, search]);
+  }, [enrichedInvoices, classId, sectionId, statusFilter, miscFilter, search]);
 
   const studentFeeTotals = useMemo(() => {
-    const m = new Map<string, { total: number; paid: number; pending: number }>();
+    const m = new Map<string, { total: number; misc: number; paid: number; pending: number }>();
     for (const inv of enrichedInvoices) {
-      const cur = m.get(inv.student_id) ?? { total: 0, paid: 0, pending: 0 };
+      const cur = m.get(inv.student_id) ?? { total: 0, misc: 0, paid: 0, pending: 0 };
       cur.total += inv.net_num;
+      cur.misc += inv.misc_num;
       cur.paid += inv.paid_num;
       cur.pending += inv.bal_num;
       m.set(inv.student_id, cur);
@@ -457,10 +481,9 @@ export function AdminReportsSection() {
     return m;
   }, [enrichedInvoices]);
 
-  const filteredPayments = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return payments
-      .map((p) => {
+  const enrichedPayments = useMemo(
+    () =>
+      payments.map((p) => {
         const st = p.student_id ? studentMap.get(p.student_id) : undefined;
         const sec = st?.section_id ? sectionMap.get(st.section_id) : undefined;
         const ft = p.student_id ? studentFeeTotals.get(p.student_id) : undefined;
@@ -486,25 +509,31 @@ export function AdminReportsSection() {
           particulars: p.particulars ?? "",
           date_iso: p.paid_at.slice(0, 10),
           st_total_fee: ft?.total ?? Number(p.amount || 0),
+          st_misc_fee: ft?.misc ?? 0,
           st_total_paid: ft?.paid ?? Number(p.amount || 0),
           st_pending_fee: ft?.pending ?? 0,
         };
-      })
-      .filter((p) => {
-        if (methodFilter !== "all" && p.method.toLowerCase() !== methodFilter) return false;
-        if (classId !== "all" && p.class_id !== classId) return false;
-        if (sectionId !== "all" && p.section_id !== sectionId) return false;
-        if (dateFrom && p.date_iso < dateFrom) return false;
-        if (dateTo && p.date_iso > dateTo) return false;
-        if (!q) return true;
-        return (
-          p.student_name.toLowerCase().includes(q) ||
-          p.guardian_name.toLowerCase().includes(q) ||
-          p.receipt_number.toLowerCase().includes(q) ||
-          p.adm_no.toLowerCase().includes(q)
-        );
-      });
-  }, [payments, studentMap, sectionMap, studentFeeTotals, methodFilter, classId, sectionId, dateFrom, dateTo, search]);
+      }),
+    [payments, studentMap, sectionMap, studentFeeTotals],
+  );
+
+  const filteredPayments = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return enrichedPayments.filter((p) => {
+      if (methodFilter !== "all" && p.method.toLowerCase() !== methodFilter) return false;
+      if (classId !== "all" && p.class_id !== classId) return false;
+      if (sectionId !== "all" && p.section_id !== sectionId) return false;
+      if (dateFrom && p.date_iso < dateFrom) return false;
+      if (dateTo && p.date_iso > dateTo) return false;
+      if (!q) return true;
+      return (
+        p.student_name.toLowerCase().includes(q) ||
+        p.guardian_name.toLowerCase().includes(q) ||
+        p.receipt_number.toLowerCase().includes(q) ||
+        p.adm_no.toLowerCase().includes(q)
+      );
+    });
+  }, [enrichedPayments, methodFilter, classId, sectionId, dateFrom, dateTo, search]);
 
   const classSectionSummary = useMemo(() => {
     const groups = new Map<
@@ -633,6 +662,7 @@ export function AdminReportsSection() {
                   setClassId("all");
                   setSectionId("all");
                   setStatusFilter("all");
+                  setMiscFilter("all");
                   setMethodFilter("all");
                   setDateFrom("");
                   setDateTo("");
@@ -768,12 +798,35 @@ export function AdminReportsSection() {
               </div>
             ) : null}
 
+            {view === "by_class" || view === "custom" || view === "ledger" ? (
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                  Miscellaneous
+                </label>
+                <select
+                  aria-label="Filter Miscellaneous"
+                  value={miscFilter}
+                  onChange={(e) =>
+                    setMiscFilter(e.target.value as "all" | "with_misc" | "without_misc")
+                  }
+                  className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                >
+                  <option value="all">All Students</option>
+                  <option value="with_misc">
+                    Has Miscellaneous ({enrichedInvoices.filter((i) => i.misc_num > 0).length})
+                  </option>
+                  <option value="without_misc">No Miscellaneous</option>
+                </select>
+              </div>
+            ) : null}
+
             {view === "ledger" ? (
               <div className="min-w-[260px]">
                 <label className="mb-1 block text-[11px] font-semibold text-slate-600">
                   Student
                 </label>
                 <select
+                  aria-label="Select Ledger Student"
                   value={selectedStudentId}
                   onChange={(e) => setSelectedStudentId(e.target.value)}
                   className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
@@ -783,6 +836,7 @@ export function AdminReportsSection() {
                     <option key={i.student_id} value={i.student_id}>
                       {i.student_name} ({i.guardian_name ? `${i.guardian_name} • ` : ""}
                       {i.admission_no}) — {i.class_name} {i.section_name}
+                      {i.misc_num > 0 ? ` [Misc ${inr(i.misc_num)}]` : ""}
                     </option>
                   ))}
                 </select>
@@ -811,7 +865,7 @@ export function AdminReportsSection() {
                   if (view === "by_cash" || view === "receipts") {
                     downloadCsv(
                       "fee_receipts.csv",
-                      ["Receipt #", "Date", "Adm No", "Student", "Guardian Name", "Class", "Mode", "Amount", "Status"],
+                      ["Receipt #", "Date", "Adm No", "Student", "Guardian Name", "Class", "Mode", "Amount", "Misc Amount", "Status"],
                       filteredPayments.map((p) => [
                         p.receipt_number,
                         p.date_iso,
@@ -821,6 +875,7 @@ export function AdminReportsSection() {
                         `${p.class_name} - ${p.section_name}`,
                         p.method,
                         p.amt_num,
+                        p.misc_num,
                         p.status ?? "completed",
                       ]),
                     );
@@ -839,10 +894,109 @@ export function AdminReportsSection() {
                         r.bal,
                       ]),
                     );
+                  } else if (view === "ledger") {
+                    const tInv =
+                      filteredInvoices.find((i) => i.student_id === selectedStudentId) ??
+                      filteredInvoices[0];
+                    if (tInv) {
+                      const sInvs = enrichedInvoices
+                        .filter((i) => i.student_id === tInv.student_id)
+                        .sort((a, b) => a.due_date.localeCompare(b.due_date));
+                      const sPmts = enrichedPayments
+                        .filter((p) => p.student_id === tInv.student_id && p.status !== "voided")
+                        .sort((a, b) => a.paid_at.localeCompare(b.paid_at));
+                      const csvEntries: Array<{
+                        date: string;
+                        ref: string;
+                        part: string;
+                        mode: string;
+                        deb: number;
+                        misc: number;
+                        cred: number;
+                      }> = [];
+                      for (const inv of sInvs) {
+                        const d =
+                          inv.issue_date ||
+                          (inv.invoice_number.startsWith("LED-") ? "2026-04-01" : inv.due_date);
+                        const baseP = Math.max(0, inv.gross_num - inv.misc_num);
+                        if (inv.misc_num > 0 && baseP > 0) {
+                          csvEntries.push({
+                            date: d,
+                            ref: inv.invoice_number,
+                            part: inv.base_particulars || inv.particulars || "Annual Fee Assigned",
+                            mode: "—",
+                            deb: baseP,
+                            misc: 0,
+                            cred: 0,
+                          });
+                          csvEntries.push({
+                            date: d,
+                            ref: inv.invoice_number,
+                            part: inv.misc_particulars || "Miscellaneous / Round-off Amount",
+                            mode: "—",
+                            deb: inv.misc_num,
+                            misc: inv.misc_num,
+                            cred: 0,
+                          });
+                        } else if (inv.misc_num > 0) {
+                          csvEntries.push({
+                            date: d,
+                            ref: inv.invoice_number,
+                            part: inv.misc_particulars || inv.particulars || "Miscellaneous Fee",
+                            mode: "—",
+                            deb: inv.misc_num,
+                            misc: inv.misc_num,
+                            cred: 0,
+                          });
+                        } else {
+                          csvEntries.push({
+                            date: d,
+                            ref: inv.invoice_number,
+                            part: inv.base_particulars || inv.particulars || "Annual Fee Assigned",
+                            mode: "—",
+                            deb: inv.gross_num,
+                            misc: 0,
+                            cred: 0,
+                          });
+                        }
+                        if (inv.disc_num > 0) {
+                          csvEntries.push({
+                            date: d,
+                            ref: "CONCESSION",
+                            part: inv.concession_reason || "Concession / Adjustment",
+                            mode: "—",
+                            deb: 0,
+                            misc: 0,
+                            cred: inv.disc_num,
+                          });
+                        }
+                      }
+                      for (const p of sPmts) {
+                        csvEntries.push({
+                          date: p.date_iso,
+                          ref: p.receipt_number,
+                          part: p.custom_particulars || p.particulars || "Fee Payment Received",
+                          mode: p.method.toUpperCase(),
+                          deb: 0,
+                          misc: p.misc_num,
+                          cred: p.amt_num,
+                        });
+                      }
+                      csvEntries.sort((a, b) => a.date.localeCompare(b.date));
+                      let runBal = 0;
+                      downloadCsv(
+                        `student_fee_ledger_${tInv.admission_no}.csv`,
+                        ["Date", "Receipt / Ref #", "Particulars", "Mode", "Debit", "Misc", "Credit", "Balance"],
+                        csvEntries.map((r) => {
+                          runBal = Math.max(0, runBal + r.deb - r.cred);
+                          return [r.date, r.ref, r.part, r.mode, r.deb, r.misc, r.cred, runBal];
+                        }),
+                      );
+                    }
                   } else {
                     downloadCsv(
                       `fee_report_${view}.csv`,
-                      ["Adm No", "Student", "Guardian Name", "Class", "Section", "Gross", "Concession", "Net", "Paid", "Pending", "Status"],
+                      ["Adm No", "Student", "Guardian Name", "Class", "Section", "Gross", "Misc", "Concession", "Net", "Paid", "Pending", "Status"],
                       filteredInvoices.map((i) => [
                         i.admission_no,
                         i.student_name,
@@ -850,6 +1004,7 @@ export function AdminReportsSection() {
                         i.class_name,
                         i.section_name,
                         i.gross_num,
+                        i.misc_num,
                         i.disc_num,
                         i.net_num,
                         i.paid_num,
@@ -1187,10 +1342,10 @@ export function AdminReportsSection() {
                   </Card>
                 );
               }
-              const stInvoices = filteredInvoices
+              const stInvoices = enrichedInvoices
                 .filter((i) => i.student_id === targetInv.student_id)
                 .sort((a, b) => a.due_date.localeCompare(b.due_date));
-              const stPayments = filteredPayments
+              const stPayments = enrichedPayments
                 .filter((p) => p.student_id === targetInv.student_id && p.status !== "voided")
                 .sort((a, b) => a.paid_at.localeCompare(b.paid_at));
               const totGross = stInvoices.reduce((s, i) => s + i.gross_num, 0);
@@ -1199,6 +1354,17 @@ export function AdminReportsSection() {
               const totPaid = stInvoices.reduce((s, i) => s + i.paid_num, 0);
               const totBal = stInvoices.reduce((s, i) => s + i.bal_num, 0);
               const totMisc = stInvoices.reduce((s, i) => s + i.misc_num, 0);
+              const totBase = Math.max(0, totGross - totMisc);
+              const rawMiscPaid = stPayments.reduce((s, p) => s + p.misc_num, 0);
+              const totMiscPaid =
+                totMisc > 0
+                  ? Math.min(totMisc, rawMiscPaid > 0 ? rawMiscPaid : totBal <= 0 ? totMisc : 0)
+                  : rawMiscPaid;
+              const totMiscPending = Math.max(0, totMisc - totMiscPaid);
+              const primaryMiscDetails = stInvoices
+                .map((i) => i.misc_particulars)
+                .filter(Boolean)
+                .join(" • ");
 
               type LedgerEntry = {
                 entryId: string;
@@ -1214,6 +1380,7 @@ export function AdminReportsSection() {
                 particulars: string;
                 mode: string;
                 debit: number;
+                misc: number;
                 credit: number;
                 balance: number;
               };
@@ -1251,6 +1418,7 @@ export function AdminReportsSection() {
                     particulars: baseLabel,
                     mode: "—",
                     debit: basePart,
+                    misc: 0,
                     credit: 0,
                   });
                   rawEntries.push({
@@ -1261,10 +1429,11 @@ export function AdminReportsSection() {
                     linkedPaymentsCount: 0,
                     rawMethod: "",
                     date: invDate,
-                    ref: inv.invoice_number,
+                    ref: `${inv.invoice_number} (MISC)`,
                     particulars: miscLabel,
                     mode: "—",
                     debit: inv.misc_num,
+                    misc: inv.misc_num,
                     credit: 0,
                   });
                 } else if (inv.misc_num > 0 && basePart <= 0) {
@@ -1280,6 +1449,7 @@ export function AdminReportsSection() {
                     particulars: inv.misc_particulars || inv.particulars || miscLabel,
                     mode: "—",
                     debit: inv.misc_num,
+                    misc: inv.misc_num,
                     credit: 0,
                   });
                 } else {
@@ -1295,6 +1465,7 @@ export function AdminReportsSection() {
                     particulars: baseLabel,
                     mode: "—",
                     debit: inv.gross_num,
+                    misc: 0,
                     credit: 0,
                   });
                 }
@@ -1311,6 +1482,7 @@ export function AdminReportsSection() {
                     particulars: inv.concession_reason || "Concession / Adjustment",
                     mode: "—",
                     debit: 0,
+                    misc: 0,
                     credit: inv.disc_num,
                   });
                 }
@@ -1335,6 +1507,7 @@ export function AdminReportsSection() {
                   particulars: displayPart,
                   mode: p.method.toUpperCase(),
                   debit: 0,
+                  misc: p.misc_num,
                   credit: p.amt_num,
                 });
               }
@@ -1349,6 +1522,7 @@ export function AdminReportsSection() {
                 const isPayment = row.kind === "payment";
                 const isConc = row.kind === "invoice_concession";
                 const isMisc = row.kind === "invoice_misc";
+                const receiptMiscVal = row.misc > 0 ? row.misc : totMisc;
                 openLandscapeReceiptWindow({
                   schoolName: "Cosmonaut International School",
                   documentSubtitle: isPayment
@@ -1374,6 +1548,7 @@ export function AdminReportsSection() {
                       ? "CONCESSION"
                       : "FEE LEDGER",
                   totalFee: inr(totNet),
+                  miscFee: receiptMiscVal > 0 ? inr(receiptMiscVal) : undefined,
                   totalPaid: inr(totPaid),
                   pendingFee: inr(totBal),
                   amountLabel: isPayment
@@ -1397,8 +1572,28 @@ export function AdminReportsSection() {
                 particulars: row.particulars,
                 rawMethod: row.rawMethod,
                 amount: row.kind === "payment" || row.kind === "invoice_concession" ? row.credit : row.debit,
+                miscAmount: row.misc,
                 linkedPaymentsCount: row.linkedPaymentsCount,
               });
+
+              const openQuickMiscEditor = () => {
+                const invDate =
+                  targetInv.issue_date ||
+                  (targetInv.invoice_number.startsWith("LED-") ? "2026-04-01" : targetInv.due_date);
+                openEditLedgerEntry({
+                  entryId: `inv-misc:${targetInv.id}`,
+                  kind: "invoice_misc",
+                  invoiceId: targetInv.id,
+                  date: invDate,
+                  ref: targetInv.invoice_number,
+                  particulars:
+                    targetInv.misc_particulars || "Miscellaneous / Round-off Fee",
+                  rawMethod: "",
+                  amount: targetInv.misc_num,
+                  miscAmount: targetInv.misc_num,
+                  linkedPaymentsCount: 0,
+                });
+              };
 
               return (
                 <>
@@ -1411,13 +1606,85 @@ export function AdminReportsSection() {
                     <StatCard
                       label="Total Fee"
                       value={inr(totNet)}
-                      hint={totDisc > 0 ? `Gross ${inr(totGross)} − Conc. ${inr(totDisc)}` : undefined}
+                      hint={
+                        totMisc > 0 || totDisc > 0
+                          ? `Base ${inr(totBase)}${totMisc > 0 ? ` + Misc ${inr(totMisc)}` : ""}${totDisc > 0 ? ` − Conc. ${inr(totDisc)}` : ""}`
+                          : undefined
+                      }
                     />
-                    <StatCard label="Miscellaneous Fee" value={inr(totMisc)} />
+                    <StatCard
+                      label="Miscellaneous Fee"
+                      value={inr(totMisc)}
+                      hint={
+                        totMisc > 0
+                          ? `Paid ${inr(totMiscPaid)} • Pending ${inr(totMiscPending)}`
+                          : "No misc charges"
+                      }
+                    />
                     <StatCard label="Concession" value={inr(totDisc)} />
-                    <StatCard label="Total Paid" value={inr(totPaid)} />
+                    <StatCard
+                      label="Total Paid"
+                      value={inr(totPaid)}
+                      hint={totMiscPaid > 0 ? `Includes ${inr(totMiscPaid)} Misc` : undefined}
+                    />
                     <StatCard label="Pending / Balance Fee" value={inr(totBal)} />
                   </div>
+
+                  {/* Miscellaneous Fee Breakdown & Quick Action Bar */}
+                  <Card className="border-amber-200/80 bg-amber-50/40">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs">
+                        <div className="flex items-center gap-1.5">
+                          <Badge tone={totMisc > 0 ? "amber" : "neutral"}>Miscellaneous Data</Badge>
+                          <span className="font-semibold text-slate-800">
+                            {primaryMiscDetails ||
+                              (totMisc > 0
+                                ? "Miscellaneous / Round-off Fee"
+                                : "No miscellaneous charges assigned")}
+                          </span>
+                        </div>
+                        <span className="text-slate-600">
+                          Base Fee:{" "}
+                          <strong className="tabular-nums text-slate-900">{inr(totBase)}</strong>
+                        </span>
+                        <span className="text-slate-600">
+                          Misc Charged:{" "}
+                          <strong className="tabular-nums text-amber-900">{inr(totMisc)}</strong>
+                        </span>
+                        <span className="text-slate-600">
+                          Misc Paid:{" "}
+                          <strong className="tabular-nums text-emerald-700">
+                            {inr(totMiscPaid)}
+                          </strong>
+                        </span>
+                        <span className="text-slate-600">
+                          Misc Balance:{" "}
+                          <strong className="tabular-nums text-slate-900">
+                            {inr(totMiscPending)}
+                          </strong>
+                        </span>
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        onClick={openQuickMiscEditor}
+                        className="print:hidden"
+                      >
+                        {totMisc > 0 ? (
+                          <>
+                            <Pencil className="mr-1 h-3.5 w-3.5" />
+                            Edit Miscellaneous Fee
+                          </>
+                        ) : (
+                          <>
+                            <Plus className="mr-1 h-3.5 w-3.5" />
+                            Add Miscellaneous Fee
+                          </>
+                        )}
+                      </Button>
+                    </div>
+                  </Card>
 
                   {ledgerNotice ? (
                     <Alert tone="success" title="Ledger Updated">
@@ -1462,7 +1729,7 @@ export function AdminReportsSection() {
                           </button>
                         </div>
 
-                        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
                           {editingEntry.kind !== "invoice_concession" ? (
                             <div>
                               <label className="mb-1 block text-[11px] font-semibold text-slate-700">
@@ -1497,8 +1764,10 @@ export function AdminReportsSection() {
                           <div
                             className={
                               editingEntry.kind === "invoice_concession"
-                                ? "sm:col-span-2 lg:col-span-3"
-                                : "sm:col-span-2 lg:col-span-1"
+                                ? "sm:col-span-2 lg:col-span-4"
+                                : editingEntry.kind === "invoice_misc"
+                                  ? "sm:col-span-2 lg:col-span-3"
+                                  : "sm:col-span-2 lg:col-span-1"
                             }
                           >
                             <label className="mb-1 block text-[11px] font-semibold text-slate-700">
@@ -1551,6 +1820,22 @@ export function AdminReportsSection() {
                               required
                             />
                           </div>
+
+                          {editingEntry.kind === "payment" ? (
+                            <div>
+                              <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                                Misc Included (₹)
+                              </label>
+                              <Input
+                                type="number"
+                                min="0"
+                                step="0.01"
+                                aria-label="Edit Entry Misc Amount"
+                                value={editMiscAmount}
+                                onChange={(e) => setEditMiscAmount(e.target.value)}
+                              />
+                            </div>
+                          ) : null}
                         </div>
 
                         <div className="flex justify-end gap-2">
@@ -1626,6 +1911,7 @@ export function AdminReportsSection() {
                           <th className="px-3 py-2 font-semibold">Particulars</th>
                           <th className="px-3 py-2 font-semibold">Mode</th>
                           <th className="px-3 py-2 text-right font-semibold">Debit</th>
+                          <th className="px-3 py-2 text-right font-semibold">Misc</th>
                           <th className="px-3 py-2 text-right font-semibold">Credit</th>
                           <th className="px-3 py-2 text-right font-semibold">Balance</th>
                           <th className="px-3 py-2 text-right font-semibold print:hidden">
@@ -1642,17 +1928,31 @@ export function AdminReportsSection() {
                                 ? "bg-blue-50/60"
                                 : deletingEntry?.entryId === row.entryId
                                   ? "bg-rose-50/60"
-                                  : "hover:bg-slate-50/70"
+                                  : row.kind === "invoice_misc"
+                                    ? "bg-amber-50/30 hover:bg-amber-50/60"
+                                    : "hover:bg-slate-50/70"
                             }
                           >
                             <td className="px-3 py-2 tabular-nums">{row.date}</td>
                             <td className="px-3 py-2 font-mono">{row.ref}</td>
                             <td className="px-3 py-2 font-medium text-slate-900">
-                              {row.particulars}
+                              <span>{row.particulars}</span>
+                              {row.kind === "invoice_misc" ? (
+                                <span className="ml-1.5 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
+                                  MISC CHARGE
+                                </span>
+                              ) : row.kind === "payment" && row.misc > 0 ? (
+                                <span className="ml-1.5 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
+                                  Misc {inr(row.misc)}
+                                </span>
+                              ) : null}
                             </td>
                             <td className="px-3 py-2">{row.mode}</td>
                             <td className="px-3 py-2 text-right tabular-nums">
                               {row.debit > 0 ? inr(row.debit) : "—"}
+                            </td>
+                            <td className="px-3 py-2 text-right font-medium tabular-nums text-amber-800">
+                              {row.misc > 0 ? inr(row.misc) : "—"}
                             </td>
                             <td className="px-3 py-2 text-right tabular-nums text-emerald-700">
                               {row.credit > 0 ? inr(row.credit) : "—"}
@@ -1706,6 +2006,9 @@ export function AdminReportsSection() {
                           </td>
                           <td className="px-3 py-2 text-right tabular-nums">
                             {inr(totGross)}
+                          </td>
+                          <td className="px-3 py-2 text-right tabular-nums text-amber-800">
+                            {inr(totMisc)}
                           </td>
                           <td className="px-3 py-2 text-right tabular-nums text-emerald-700">
                             {inr(totPaid + totDisc)}

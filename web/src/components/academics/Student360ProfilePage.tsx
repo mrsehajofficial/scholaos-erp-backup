@@ -1389,6 +1389,7 @@ export function Student360ProfilePage({ studentId }: { studentId: string }) {
             const totalFee = fin
               ? Number(fin.total_billed || 0)
               : profile.invoices.reduce((a, i) => a + Number(i.net_amount || 0), 0);
+            const miscFee = profile.invoices.reduce((a, i) => a + Number(i.misc_amount || 0), 0);
             const paidFee = fin
               ? Number(fin.total_paid || 0)
               : profile.invoices.reduce((a, i) => a + Number(i.paid_amount || 0), 0);
@@ -1396,11 +1397,17 @@ export function Student360ProfilePage({ studentId }: { studentId: string }) {
               ? Number(fin.total_outstanding || 0)
               : profile.invoices.reduce((a, i) => a + Number(i.balance || 0), 0);
             return (
-              <div className="grid gap-3 sm:grid-cols-3">
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <div className="rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5">
                   <p className="text-[11px] font-medium text-slate-500">Total Fee</p>
                   <p className="text-base font-bold tabular-nums text-slate-900">
                     ₹{totalFee.toLocaleString("en-IN", { maximumFractionDigits: 2 })}
+                  </p>
+                </div>
+                <div className="rounded-lg border border-indigo-200 bg-indigo-50/50 px-3.5 py-2.5">
+                  <p className="text-[11px] font-medium text-indigo-700">Miscellaneous Fee</p>
+                  <p className="text-base font-bold tabular-nums text-indigo-900">
+                    ₹{miscFee.toLocaleString("en-IN", { maximumFractionDigits: 2 })}
                   </p>
                 </div>
                 <div className="rounded-lg border border-emerald-200 bg-emerald-50/60 px-3.5 py-2.5">
@@ -1431,32 +1438,41 @@ export function Student360ProfilePage({ studentId }: { studentId: string }) {
                     <th className="px-3 py-2.5 font-semibold">Invoice Number</th>
                     <th className="px-3 py-2.5 font-semibold">Due Date</th>
                     <th className="px-3 py-2.5 font-semibold">Net Amount</th>
+                    <th className="px-3 py-2.5 font-semibold">Misc Fee</th>
                     <th className="px-3 py-2.5 font-semibold">Paid Amount</th>
                     <th className="px-3 py-2.5 font-semibold">Balance</th>
                     <th className="px-3 py-2.5 font-semibold">Status</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
-                  {profile.invoices.map((inv) => (
-                    <tr key={inv.id} className="hover:bg-slate-50/60">
-                      <td className="px-3 py-2.5 font-mono font-semibold text-slate-900">
-                        {inv.invoice_number}
-                      </td>
-                      <td className="px-3 py-2.5 tabular-nums text-slate-600">{inv.due_date}</td>
-                      <td className="px-3 py-2.5 tabular-nums">₹{inv.net_amount}</td>
-                      <td className="px-3 py-2.5 tabular-nums text-emerald-700">
-                        ₹{inv.paid_amount}
-                      </td>
-                      <td className="px-3 py-2.5 font-semibold tabular-nums text-slate-900">
-                        ₹{inv.balance}
-                      </td>
-                      <td className="px-3 py-2.5">
-                        <Badge tone={inv.status === "paid" ? "green" : "amber"}>
-                          {inv.status.toUpperCase()}
-                        </Badge>
-                      </td>
-                    </tr>
-                  ))}
+                  {profile.invoices.map((inv) => {
+                    const invMisc = Number(inv.misc_amount || 0);
+                    return (
+                      <tr key={inv.id} className="hover:bg-slate-50/60">
+                        <td className="px-3 py-2.5 font-mono font-semibold text-slate-900">
+                          {inv.invoice_number}
+                        </td>
+                        <td className="px-3 py-2.5 tabular-nums text-slate-600">{inv.due_date}</td>
+                        <td className="px-3 py-2.5 tabular-nums">₹{inv.net_amount}</td>
+                        <td className="px-3 py-2.5 tabular-nums text-indigo-700">
+                          {invMisc > 0
+                            ? `₹${invMisc.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`
+                            : "₹0"}
+                        </td>
+                        <td className="px-3 py-2.5 tabular-nums text-emerald-700">
+                          ₹{inv.paid_amount}
+                        </td>
+                        <td className="px-3 py-2.5 font-semibold tabular-nums text-slate-900">
+                          ₹{inv.balance}
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <Badge tone={inv.status === "paid" ? "green" : "amber"}>
+                            {inv.status.toUpperCase()}
+                          </Badge>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

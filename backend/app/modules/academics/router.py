@@ -1713,7 +1713,8 @@ async def get_student_360_profile(
 
     from app.modules.attendance.models import StudentAttendanceRecord
     from app.modules.examinations.models import Assessment, Mark
-    from app.modules.finance.models import Invoice
+    from app.modules.finance.ledger_crud import is_misc_invoice_line
+    from app.modules.finance.models import FeeHead, Invoice, InvoiceLine
 
     att_rows = (
         (
@@ -1769,10 +1770,46 @@ async def get_student_360_profile(
             .scalars()
             .all()
         )
+        misc_head_ids = set(
+            (
+                await session.execute(
+                    select(FeeHead.id).where(
+                        FeeHead.school_id == school_id,
+                        FeeHead.code == "MISC",
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        inv_ids = [i.id for i in invs]
+        inv_lines = (
+            (
+                await session.execute(
+                    select(InvoiceLine).where(
+                        InvoiceLine.school_id == school_id,
+                        InvoiceLine.invoice_id.in_(inv_ids),
+                    )
+                )
+            )
+            .scalars()
+            .all()
+            if inv_ids
+            else []
+        )
+        misc_by_inv: dict[uuid.UUID, Decimal] = {}
+        for ln in inv_lines:
+            if is_misc_invoice_line(ln, misc_head_ids):
+                misc_by_inv[ln.invoice_id] = (
+                    misc_by_inv.get(ln.invoice_id, Decimal("0.00")) + ln.amount
+                )
+
         tot_billed = sum((i.net_amount for i in invs), Decimal("0.00"))
         tot_paid = sum((i.paid_amount for i in invs), Decimal("0.00"))
+        tot_misc = sum((misc_by_inv.get(i.id, Decimal("0.00")) for i in invs), Decimal("0.00"))
         finance_summary = {
             "total_billed": str(tot_billed),
+            "total_misc": str(tot_misc),
             "total_paid": str(tot_paid),
             "total_outstanding": str(tot_billed - tot_paid),
         }
@@ -1782,6 +1819,7 @@ async def get_student_360_profile(
                 "invoice_number": i.invoice_number,
                 "due_date": i.due_date.isoformat(),
                 "net_amount": str(i.net_amount),
+                "misc_amount": str(misc_by_inv.get(i.id, Decimal("0.00"))),
                 "paid_amount": str(i.paid_amount),
                 "balance": str(i.net_amount - i.paid_amount),
                 "status": i.status,
