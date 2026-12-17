@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { CloudExcelFeeSyncCard } from "@/components/admin/CloudExcelFeeSyncCard";
 import { FeeCollectionCounter } from "@/components/admin/FeeCollectionCounter";
 import { apiRequest } from "@/lib/api-client";
+import { formatInr, formatInrWords } from "@/lib/format-money";
 import { notifyApprovalsChanged } from "@/lib/approvals-api";
 import {
   Alert,
@@ -391,9 +392,9 @@ export function AdminFeesSection({
       {activeFeeTab === "invoices" ? (
         <>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-            <StatCard label="Total Expected Fees" value={totalExpected.toFixed(2)} />
-            <StatCard label="Total Received Fees" value={totalReceived.toFixed(2)} />
-            <StatCard label="Pending Fees" value={totalPending.toFixed(2)} />
+            <StatCard label="Total Expected Fees" value={formatInr(totalExpected)} hint={formatInrWords(totalExpected) || undefined} />
+            <StatCard label="Total Received Fees" value={formatInr(totalReceived)} hint={formatInrWords(totalReceived) || undefined} />
+            <StatCard label="Pending Fees" value={formatInr(totalPending)} hint={formatInrWords(totalPending) || undefined} />
             <StatCard label="Partially Paid Invoices" value={partialCount} />
             <StatCard label="Overdue Invoices" value={overdueCount} />
           </div>
