@@ -152,9 +152,7 @@ async def mark_student_attendance(
         s.id: s
         for s in (
             await session.execute(
-                select(Student).where(
-                    Student.school_id == school_id, Student.id.in_(student_ids)
-                )
+                select(Student).where(Student.school_id == school_id, Student.id.in_(student_ids))
             )
         )
         .scalars()
@@ -352,9 +350,7 @@ async def sync_offline_student_attendance(
         )
         st = (
             await session.execute(
-                select(Student).where(
-                    Student.school_id == school_id, Student.id == item.student_id
-                )
+                select(Student).where(Student.school_id == school_id, Student.id == item.student_id)
             )
         ).scalar_one_or_none()
         if st is None:
@@ -582,7 +578,14 @@ async def get_section_roster_for_marking(
     await assert_can_access_section(session, principal, access, section_id)
     rows = (
         await session.execute(
-            select(Student.id, Student.admission_no, Student.full_name, Enrollment.roll_number)
+            select(
+                Student.id,
+                Student.admission_no,
+                Student.full_name,
+                Student.father_name,
+                Student.mother_name,
+                Enrollment.roll_number,
+            )
             .join(Enrollment, Enrollment.student_id == Student.id)
             .where(
                 Enrollment.school_id == school_id,
@@ -592,15 +595,25 @@ async def get_section_roster_for_marking(
             .order_by(Enrollment.roll_number.asc().nulls_last(), Student.full_name.asc())
         )
     ).all()
-    return [
-        {
-            "student_id": str(sid),
-            "admission_no": adm,
-            "full_name": name,
-            "roll_number": roll,
-        }
-        for sid, adm, name, roll in rows
-    ]
+    out: list[dict] = []
+    for sid, adm, name, f_name, m_name, roll in rows:
+        guardian = ""
+        for raw in (f_name, m_name):
+            cleaned = (raw or "").replace(" undefined", "").strip()
+            if cleaned and cleaned.lower() not in {"n/a", "na", "none", "-"}:
+                guardian = cleaned
+                break
+        out.append(
+            {
+                "student_id": str(sid),
+                "admission_no": adm,
+                "full_name": (name or "").replace(" undefined", "").strip() or name,
+                "father_name": (f_name or "").strip(),
+                "guardian_name": guardian,
+                "roll_number": roll,
+            }
+        )
+    return out
 
 
 @router.post("/staff/mark", response_model=list[StaffAttendanceItem])

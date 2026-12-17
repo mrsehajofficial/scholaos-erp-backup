@@ -38,6 +38,8 @@ export function AdminFeesSection() {
       invoice_number: string;
       student_id: string;
       student_name: string;
+      guardian_name?: string;
+      father_name?: string;
       admission_no: string;
       due_date: string;
       net_amount: string;
@@ -52,6 +54,8 @@ export function AdminFeesSection() {
       receipt_number: string;
       invoice_number: string;
       student_name: string;
+      guardian_name?: string;
+      father_name?: string;
       amount: string;
       method: string;
       status?: string;
@@ -226,6 +230,7 @@ export function AdminFeesSection() {
     const q = search.toLowerCase();
     return (
       i.student_name.toLowerCase().includes(q) ||
+      (i.guardian_name ?? i.father_name ?? "").toLowerCase().includes(q) ||
       i.invoice_number.toLowerCase().includes(q) ||
       i.admission_no.toLowerCase().includes(q)
     );
@@ -237,6 +242,7 @@ export function AdminFeesSection() {
     const q = receiptSearch.toLowerCase();
     return (
       p.student_name.toLowerCase().includes(q) ||
+      (p.guardian_name ?? p.father_name ?? "").toLowerCase().includes(q) ||
       p.receipt_number.toLowerCase().includes(q) ||
       p.invoice_number.toLowerCase().includes(q)
     );
@@ -406,8 +412,8 @@ export function AdminFeesSection() {
                     type="text"
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Search student, adm no, or invoice..."
-                    className="w-56 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs"
+                    placeholder="Search student, guardian, adm no, or invoice..."
+                    className="w-60 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs"
                   />
                   <select
                     value={invoiceStatusFilter}
@@ -432,6 +438,7 @@ export function AdminFeesSection() {
                     <tr className="border-b border-slate-200 bg-slate-50 text-slate-600">
                       <th className="px-3 py-2 font-semibold">Invoice #</th>
                       <th className="px-3 py-2 font-semibold">Student</th>
+                      <th className="px-3 py-2 font-semibold">Guardian Name</th>
                       <th className="px-3 py-2 font-semibold">Due Date</th>
                       <th className="px-3 py-2 text-right font-semibold">Net</th>
                       <th className="px-3 py-2 text-right font-semibold">Paid</th>
@@ -443,7 +450,15 @@ export function AdminFeesSection() {
                     {filteredInvoices.map((inv) => (
                       <tr key={inv.id}>
                         <td className="px-3 py-2 font-medium">{inv.invoice_number}</td>
-                        <td className="px-3 py-2">{inv.student_name}</td>
+                        <td className="px-3 py-2 font-medium text-slate-900">
+                          {inv.student_name}
+                          <span className="ml-1 font-mono text-[11px] font-normal text-slate-500">
+                            ({inv.admission_no})
+                          </span>
+                        </td>
+                        <td className="px-3 py-2 text-slate-600">
+                          {inv.guardian_name || inv.father_name || "—"}
+                        </td>
                         <td className="px-3 py-2 tabular-nums">{inv.due_date}</td>
                         <td className="px-3 py-2 text-right tabular-nums">{inv.net_amount}</td>
                         <td className="px-3 py-2 text-right tabular-nums">{inv.paid_amount}</td>
@@ -471,7 +486,7 @@ export function AdminFeesSection() {
                   type="text"
                   value={receiptSearch}
                   onChange={(e) => setReceiptSearch(e.target.value)}
-                  placeholder="Search student or receipt #..."
+                  placeholder="Search student, guardian, or receipt #..."
                   className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
                 />
                 <select
@@ -493,7 +508,14 @@ export function AdminFeesSection() {
                   {filteredPayments.slice(0, 20).map((p) => (
                     <li key={p.id} className="flex items-center justify-between gap-2 py-2">
                       <div>
-                        <p className="font-medium">{p.student_name}</p>
+                        <p className="font-medium text-slate-900">
+                          {p.student_name}
+                          {p.guardian_name || p.father_name ? (
+                            <span className="ml-1 font-normal text-slate-500">
+                              ({p.guardian_name || p.father_name})
+                            </span>
+                          ) : null}
+                        </p>
                         <p className="text-slate-500">
                           {p.receipt_number} • {p.method}
                         </p>

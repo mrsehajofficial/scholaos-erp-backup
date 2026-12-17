@@ -1411,6 +1411,14 @@ async def financial_reconciliation(
     }
 
 
+def _guardian_label(father_name: str | None, mother_name: str | None = None) -> str:
+    for raw in (father_name, mother_name):
+        cleaned = (raw or "").replace(" undefined", "").strip()
+        if cleaned and cleaned.lower() not in {"n/a", "na", "none", "-"}:
+            return cleaned
+    return ""
+
+
 @router.get("/invoices")
 async def list_school_invoices(
     auth: tuple[AuthPrincipal, EffectiveAccess] = Depends(require_permission("fees.view")),
@@ -1420,7 +1428,13 @@ async def list_school_invoices(
     school_id = _require_school(principal)
     rows = (
         await session.execute(
-            select(Invoice, Student.full_name, Student.admission_no)
+            select(
+                Invoice,
+                Student.full_name,
+                Student.admission_no,
+                Student.father_name,
+                Student.mother_name,
+            )
             .join(Student, Student.id == Invoice.student_id)
             .where(Invoice.school_id == school_id)
             .order_by(Invoice.due_date.desc())
@@ -1461,16 +1475,19 @@ async def list_school_invoices(
             conc_reason_by_inv[c.invoice_id] = c.reason
 
     out: list[dict[str, Any]] = []
-    for inv, s_name, adm_no in rows:
+    for inv, s_name, adm_no, f_name, m_name in rows:
         inv_lines = lines_by_inv.get(inv.id, [])
         base_lns = [ln for ln in inv_lines if not is_misc_invoice_line(ln, misc_head_ids)]
         misc_lns = [ln for ln in inv_lines if is_misc_invoice_line(ln, misc_head_ids)]
+        guardian = _guardian_label(f_name, m_name)
         out.append(
             {
                 "id": str(inv.id),
                 "invoice_number": inv.invoice_number,
                 "student_id": str(inv.student_id),
-                "student_name": s_name,
+                "student_name": (s_name or "").replace(" undefined", "").strip() or s_name,
+                "guardian_name": guardian,
+                "father_name": (f_name or "").strip(),
                 "admission_no": adm_no,
                 "issue_date": inv.issue_date.isoformat(),
                 "due_date": inv.due_date.isoformat(),
@@ -1638,7 +1655,13 @@ async def list_school_payments(
     school_id = _require_school(principal)
     rows = (
         await session.execute(
-            select(Payment, Invoice.invoice_number, Student.full_name)
+            select(
+                Payment,
+                Invoice.invoice_number,
+                Student.full_name,
+                Student.father_name,
+                Student.mother_name,
+            )
             .join(Invoice, Invoice.id == Payment.invoice_id)
             .join(Student, Student.id == Invoice.student_id)
             .where(Payment.school_id == school_id)
@@ -1669,7 +1692,9 @@ async def list_school_payments(
             "student_id": str(p.student_id),
             "receipt_number": p.receipt_number,
             "invoice_number": inv_no,
-            "student_name": s_name,
+            "student_name": (s_name or "").replace(" undefined", "").strip() or s_name,
+            "guardian_name": _guardian_label(f_name, m_name),
+            "father_name": (f_name or "").strip(),
             "amount": str(p.amount),
             "misc_amount": str(
                 sum(
@@ -1691,7 +1716,7 @@ async def list_school_payments(
             "status": p.status,
             "paid_at": p.paid_at.isoformat(),
         }
-        for p, inv_no, s_name in rows
+        for p, inv_no, s_name, f_name, m_name in rows
     ]
 
 
@@ -1830,11 +1855,15 @@ async def get_incharge_class_fee_report(
         tot_net, tot_paid = totals_by_student.get(st.id, (Decimal("0.00"), Decimal("0.00")))
         bal = max(Decimal("0.00"), _q2(tot_net - tot_paid))
         clean_name = (st.full_name or "").replace(" undefined", "").strip()
+        guardian = _guardian_label(st.father_name, st.mother_name)
         rows.append(
             {
                 "student_id": str(st.id),
                 "admission_no": st.admission_no,
                 "student_name": clean_name or st.full_name,
+                "guardian_name": guardian,
+                "father_name": (st.father_name or "").strip(),
+                "mother_name": (st.mother_name or "").strip(),
                 "section_id": str(sec_id),
                 "section_label": sec_labels[sec_id],
                 "total_amount": str(tot_net),

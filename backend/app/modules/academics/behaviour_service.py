@@ -112,9 +112,7 @@ def _is_admin_or_leadership(principal: AuthPrincipal, access: EffectiveAccess) -
     )
 
 
-async def _resolve_active_session(
-    session: AsyncSession, school_id: uuid.UUID
-) -> AcademicSession:
+async def _resolve_active_session(session: AsyncSession, school_id: uuid.UUID) -> AcademicSession:
     active = (
         await session.execute(
             select(AcademicSession)
@@ -213,9 +211,7 @@ def compute_student_behaviour_analytics(
     else:
         trend_direction = "steady"
 
-    avg_rating = (
-        round(sum(r[0].rating for r in ordered) / len(ordered), 2) if ordered else None
-    )
+    avg_rating = round(sum(r[0].rating for r in ordered) / len(ordered), 2) if ordered else None
     category_summary = [
         {
             "category": cat_key,
@@ -398,11 +394,21 @@ async def get_behaviour_overview_data(
         if analytics["trend_direction"] == "improving" and analytics["total_records"] > 0:
             improving_count += 1
         latest = analytics["records"][0] if analytics["records"] else None
+        guardian_nm = next(
+            (
+                c
+                for raw in (st.father_name, st.mother_name)
+                if (c := (raw or "").replace(" undefined", "").strip())
+                and c.lower() not in {"n/a", "na", "none", "-"}
+            ),
+            "",
+        )
         student_summaries.append(
             {
                 "student_id": str(st.id),
                 "admission_no": st.admission_no,
-                "full_name": st.full_name,
+                "full_name": (st.full_name or "").replace(" undefined", "").strip() or st.full_name,
+                "guardian_name": guardian_nm,
                 "roll_number": enr.roll_number,
                 "section_id": str(sec.id),
                 "class_id": str(cls.id),
@@ -454,6 +460,19 @@ async def get_behaviour_overview_data(
             date_snapshots[d_iso] = avg_now
 
         st_info = student_map.get(rec.student_id)
+        st_guardian = (
+            next(
+                (
+                    c
+                    for raw in (st_info[0].father_name, st_info[0].mother_name)
+                    if (c := (raw or "").replace(" undefined", "").strip())
+                    and c.lower() not in {"n/a", "na", "none", "-"}
+                ),
+                "",
+            )
+            if st_info
+            else ""
+        )
         preset_label = EVALUATION_PRESETS.get(rec.evaluation_type, (3, 0, "Observation"))[2]
         can_del = is_admin or (rec.recorded_by_user_id == principal.user.id)
         recent_records.append(
@@ -461,6 +480,7 @@ async def get_behaviour_overview_data(
                 "id": str(rec.id),
                 "student_id": str(rec.student_id),
                 "student_name": st_info[0].full_name if st_info else "Student",
+                "guardian_name": st_guardian,
                 "admission_no": st_info[0].admission_no if st_info else "",
                 "section_label": (
                     f"Class {st_info[2].name} — Section {st_info[1].name}" if st_info else "—"
@@ -505,6 +525,15 @@ async def get_behaviour_overview_data(
         pend_items: list[dict[str, Any]] = []
         for rec, recorder_name in pend_rows:
             st, sec, cls, _ = student_map[rec.student_id]
+            pend_guardian = next(
+                (
+                    c
+                    for raw in (st.father_name, st.mother_name)
+                    if (c := (raw or "").replace(" undefined", "").strip())
+                    and c.lower() not in {"n/a", "na", "none", "-"}
+                ),
+                "",
+            )
             preset_label = EVALUATION_PRESETS.get(rec.evaluation_type, (3, 0, "Observation"))[2]
             can_del = is_admin or rec.recorded_by_user_id == principal.user.id
             pend_items.append(
@@ -512,6 +541,7 @@ async def get_behaviour_overview_data(
                     "id": str(rec.id),
                     "student_id": str(st.id),
                     "student_name": st.full_name,
+                    "guardian_name": pend_guardian,
                     "admission_no": st.admission_no,
                     "section_label": f"Class {cls.name} — Section {sec.name}",
                     "observed_date": rec.observed_date.isoformat(),
@@ -549,9 +579,7 @@ async def get_behaviour_overview_data(
     else:
         trend_series = []
 
-    evaluated_scores = [
-        s["current_score"] for s in student_summaries if s["total_records"] > 0
-    ]
+    evaluated_scores = [s["current_score"] for s in student_summaries if s["total_records"] > 0]
     avg_score = (
         round(sum(evaluated_scores) / len(evaluated_scores), 1)
         if evaluated_scores
@@ -565,9 +593,7 @@ async def get_behaviour_overview_data(
             "label": c_lbl,
             "count": len(cat_agg.get(c_key, [])),
             "average_rating": (
-                round(sum(cat_agg[c_key]) / len(cat_agg[c_key]), 2)
-                if cat_agg.get(c_key)
-                else 0.0
+                round(sum(cat_agg[c_key]) / len(cat_agg[c_key]), 2) if cat_agg.get(c_key) else 0.0
             ),
         }
         for c_key, c_lbl in BEHAVIOUR_CATEGORIES.items()
@@ -576,9 +602,7 @@ async def get_behaviour_overview_data(
     return {
         "can_record": can_record,
         "baseline_score": BASELINE_BEHAVIOUR_SCORE,
-        "categories": [
-            {"key": k, "label": v} for k, v in BEHAVIOUR_CATEGORIES.items()
-        ],
+        "categories": [{"key": k, "label": v} for k, v in BEHAVIOUR_CATEGORIES.items()],
         "available_classes": list(classes_seen.values()),
         "available_sections": available_sections,
         "summary": {
@@ -876,9 +900,7 @@ async def build_enriched_student_360_details(
         "half_day_count": half_day_cnt,
         "effective_present_count": present_cnt + late_cnt,
         "attendance_pct": (
-            round(((present_cnt + late_cnt) / len(att_records)) * 100.0, 1)
-            if att_records
-            else None
+            round(((present_cnt + late_cnt) / len(att_records)) * 100.0, 1) if att_records else None
         ),
         "homework_completed_count": hw_done,
         "homework_checked_count": len(hw_checked),
@@ -995,9 +1017,7 @@ async def build_enriched_student_360_details(
         "graded_count": len(all_pcts),
         "subjects_evaluated": len(subject_averages),
         "strongest_subject": subject_averages[0]["subject"] if subject_averages else None,
-        "focus_subject": (
-            subject_averages[-1]["subject"] if len(subject_averages) > 1 else None
-        ),
+        "focus_subject": (subject_averages[-1]["subject"] if len(subject_averages) > 1 else None),
         "subject_averages": subject_averages,
         "exam_trend": exam_trend,
         "assessments": assessments_history,

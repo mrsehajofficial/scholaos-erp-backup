@@ -46,6 +46,7 @@ export interface BehaviourStudentSummary {
   student_id: string;
   admission_no: string;
   full_name: string;
+  guardian_name?: string;
   roll_number: number | null;
   section_id: string;
   class_id: string;
@@ -65,6 +66,7 @@ export interface BehaviourRecordItem {
   id: string;
   student_id?: string;
   student_name?: string;
+  guardian_name?: string;
   admission_no?: string;
   section_label?: string;
   observed_date: string;

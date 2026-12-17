@@ -305,11 +305,14 @@ export function FeeCollectionCounter({
               onChange={(e) => setStudentId(e.target.value)}
             >
               <option value="">Select Student</option>
-              {students.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.full_name} ({s.admission_no})
-                </option>
-              ))}
+              {students.map((s) => {
+                const guard = (s.father_name || s.mother_name || "").trim();
+                return (
+                  <option key={s.id} value={s.id}>
+                    {s.full_name} ({guard ? `${guard} • ` : ""}{s.admission_no})
+                  </option>
+                );
+              })}
             </select>
           </div>
         </div>
@@ -317,7 +320,10 @@ export function FeeCollectionCounter({
         {selectedStudent ? (
           <div className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
             <span className="font-semibold text-slate-900">{selectedStudent.full_name}</span>
-            {selectedStudent.father_name ? ` • Father: ${selectedStudent.father_name}` : ""}
+            {` • Adm: ${selectedStudent.admission_no}`}
+            {selectedStudent.father_name || selectedStudent.mother_name
+              ? ` • Guardian: ${selectedStudent.father_name || selectedStudent.mother_name}`
+              : ""}
             {selectedStudent.phone ? ` • ${selectedStudent.phone}` : ""}
           </div>
         ) : null}

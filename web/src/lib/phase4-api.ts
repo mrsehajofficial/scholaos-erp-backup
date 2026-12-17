@@ -54,6 +54,8 @@ export interface ClassExamMatrixStudentRow {
   student_id: string;
   admission_no: string;
   full_name: string;
+  father_name?: string;
+  guardian_name?: string;
   roll_number: number | null;
   marks: Record<
     string,

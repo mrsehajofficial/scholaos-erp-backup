@@ -48,6 +48,8 @@ interface InvoiceRow {
   invoice_number: string;
   student_id: string;
   student_name: string;
+  guardian_name?: string;
+  father_name?: string;
   admission_no: string;
   issue_date?: string;
   due_date: string;
@@ -71,6 +73,8 @@ interface PaymentRow {
   receipt_number: string;
   invoice_number: string;
   student_name: string;
+  guardian_name?: string;
+  father_name?: string;
   amount: string;
   misc_amount?: string;
   particulars?: string;
@@ -399,8 +403,16 @@ export function AdminReportsSection() {
       invoices.map((inv) => {
         const st = studentMap.get(inv.student_id);
         const sec = st?.section_id ? sectionMap.get(st.section_id) : undefined;
+        const guardian = (
+          inv.guardian_name ||
+          inv.father_name ||
+          st?.father_name ||
+          st?.mother_name ||
+          ""
+        ).trim();
         return {
           ...inv,
+          guardian_name: guardian,
           class_id: sec?.class_id ?? "",
           class_name: sec?.class_name ?? "Unassigned",
           section_id: sec?.id ?? "",
@@ -426,6 +438,7 @@ export function AdminReportsSection() {
       if (!q) return true;
       return (
         inv.student_name.toLowerCase().includes(q) ||
+        inv.guardian_name.toLowerCase().includes(q) ||
         inv.admission_no.toLowerCase().includes(q) ||
         inv.invoice_number.toLowerCase().includes(q)
       );
@@ -451,14 +464,22 @@ export function AdminReportsSection() {
         const st = p.student_id ? studentMap.get(p.student_id) : undefined;
         const sec = st?.section_id ? sectionMap.get(st.section_id) : undefined;
         const ft = p.student_id ? studentFeeTotals.get(p.student_id) : undefined;
+        const guardian = (
+          p.guardian_name ||
+          p.father_name ||
+          st?.father_name ||
+          st?.mother_name ||
+          ""
+        ).trim();
         return {
           ...p,
+          guardian_name: guardian,
           class_id: sec?.class_id ?? "",
           class_name: sec?.class_name ?? "—",
           section_id: sec?.id ?? "",
           section_name: sec?.name ?? "—",
           adm_no: st?.admission_no ?? "",
-          father_name: st?.father_name ?? "",
+          father_name: st?.father_name ?? guardian,
           address: [st?.address, st?.city, st?.state].filter(Boolean).join(", "),
           amt_num: Number(p.amount || 0),
           misc_num: Number(p.misc_amount ?? 0),
@@ -478,11 +499,12 @@ export function AdminReportsSection() {
         if (!q) return true;
         return (
           p.student_name.toLowerCase().includes(q) ||
+          p.guardian_name.toLowerCase().includes(q) ||
           p.receipt_number.toLowerCase().includes(q) ||
           p.adm_no.toLowerCase().includes(q)
         );
       });
-  }, [payments, studentMap, sectionMap, methodFilter, classId, sectionId, dateFrom, dateTo, search]);
+  }, [payments, studentMap, sectionMap, studentFeeTotals, methodFilter, classId, sectionId, dateFrom, dateTo, search]);
 
   const classSectionSummary = useMemo(() => {
     const groups = new Map<
@@ -747,7 +769,7 @@ export function AdminReportsSection() {
             ) : null}
 
             {view === "ledger" ? (
-              <div className="min-w-[220px]">
+              <div className="min-w-[260px]">
                 <label className="mb-1 block text-[11px] font-semibold text-slate-600">
                   Student
                 </label>
@@ -759,7 +781,8 @@ export function AdminReportsSection() {
                   <option value="">Select Student...</option>
                   {filteredInvoices.map((i) => (
                     <option key={i.student_id} value={i.student_id}>
-                      {i.student_name} ({i.admission_no}) — {i.class_name} {i.section_name}
+                      {i.student_name} ({i.guardian_name ? `${i.guardian_name} • ` : ""}
+                      {i.admission_no}) — {i.class_name} {i.section_name}
                     </option>
                   ))}
                 </select>
@@ -775,8 +798,8 @@ export function AdminReportsSection() {
                   type="text"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Student, adm no, receipt..."
-                  className="w-52 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                  placeholder="Student, guardian, adm no, receipt..."
+                  className="w-56 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
                 />
               </div>
             ) : null}
@@ -788,12 +811,13 @@ export function AdminReportsSection() {
                   if (view === "by_cash" || view === "receipts") {
                     downloadCsv(
                       "fee_receipts.csv",
-                      ["Receipt #", "Date", "Adm No", "Student", "Class", "Mode", "Amount", "Status"],
+                      ["Receipt #", "Date", "Adm No", "Student", "Guardian Name", "Class", "Mode", "Amount", "Status"],
                       filteredPayments.map((p) => [
                         p.receipt_number,
                         p.date_iso,
                         p.adm_no,
                         p.student_name,
+                        p.guardian_name || "—",
                         `${p.class_name} - ${p.section_name}`,
                         p.method,
                         p.amt_num,
@@ -818,10 +842,11 @@ export function AdminReportsSection() {
                   } else {
                     downloadCsv(
                       `fee_report_${view}.csv`,
-                      ["Adm No", "Student", "Class", "Section", "Gross", "Concession", "Net", "Paid", "Pending", "Status"],
+                      ["Adm No", "Student", "Guardian Name", "Class", "Section", "Gross", "Concession", "Net", "Paid", "Pending", "Status"],
                       filteredInvoices.map((i) => [
                         i.admission_no,
                         i.student_name,
+                        i.guardian_name || "—",
                         i.class_name,
                         i.section_name,
                         i.gross_num,
@@ -863,6 +888,7 @@ export function AdminReportsSection() {
                           <th className="px-3 py-2 font-semibold">Receipt #</th>
                           <th className="px-3 py-2 font-semibold">Date</th>
                           <th className="px-3 py-2 font-semibold">Student</th>
+                          <th className="px-3 py-2 font-semibold">Guardian Name</th>
                           <th className="px-3 py-2 font-semibold">Class</th>
                           <th className="px-3 py-2 font-semibold">Mode</th>
                           <th className="px-3 py-2 text-right font-semibold">Amount</th>
@@ -874,6 +900,7 @@ export function AdminReportsSection() {
                             <td className="px-3 py-2 font-mono">{p.receipt_number}</td>
                             <td className="px-3 py-2 tabular-nums">{p.date_iso}</td>
                             <td className="px-3 py-2 font-medium">{p.student_name}</td>
+                            <td className="px-3 py-2 text-slate-600">{p.guardian_name || "—"}</td>
                             <td className="px-3 py-2">
                               {p.class_name} - {p.section_name}
                             </td>
@@ -895,6 +922,7 @@ export function AdminReportsSection() {
                     <tr className="border-b border-slate-200 bg-slate-50 text-slate-600">
                       <th className="px-3 py-2 font-semibold">Adm #</th>
                       <th className="px-3 py-2 font-semibold">Student</th>
+                      <th className="px-3 py-2 font-semibold">Guardian Name</th>
                       <th className="px-3 py-2 font-semibold">Class / Section</th>
                       <th className="px-3 py-2 text-right font-semibold">Net Fee</th>
                       <th className="px-3 py-2 text-right font-semibold">Paid</th>
@@ -907,6 +935,7 @@ export function AdminReportsSection() {
                       <tr key={i.id}>
                         <td className="px-3 py-2 font-mono">{i.admission_no}</td>
                         <td className="px-3 py-2 font-medium text-slate-900">{i.student_name}</td>
+                        <td className="px-3 py-2 text-slate-600">{i.guardian_name || "—"}</td>
                         <td className="px-3 py-2">
                           {i.class_name} - {i.section_name}
                         </td>
@@ -950,6 +979,7 @@ export function AdminReportsSection() {
                       <th className="px-3 py-2 font-semibold">Receipt #</th>
                       <th className="px-3 py-2 font-semibold">Date</th>
                       <th className="px-3 py-2 font-semibold">Student</th>
+                      <th className="px-3 py-2 font-semibold">Guardian Name</th>
                       <th className="px-3 py-2 font-semibold">Class</th>
                       <th className="px-3 py-2 font-semibold">Particulars</th>
                       <th className="px-3 py-2 font-semibold">Payment Type</th>
@@ -963,6 +993,7 @@ export function AdminReportsSection() {
                         <td className="px-3 py-2 font-mono">{p.receipt_number}</td>
                         <td className="px-3 py-2 tabular-nums">{p.date_iso}</td>
                         <td className="px-3 py-2 font-medium text-slate-900">{p.student_name}</td>
+                        <td className="px-3 py-2 text-slate-600">{p.guardian_name || "—"}</td>
                         <td className="px-3 py-2">
                           {p.class_name} - {p.section_name}
                         </td>
@@ -999,6 +1030,7 @@ export function AdminReportsSection() {
                   <tr className="border-b border-slate-200 bg-slate-50 text-slate-600">
                     <th className="px-2 py-2 font-semibold">Adm #</th>
                     <th className="px-2 py-2 font-semibold">Student</th>
+                    <th className="px-2 py-2 font-semibold">Guardian</th>
                     <th className="px-2 py-2 font-semibold">Class</th>
                     {MONTHS.map((m) => (
                       <th key={m} className="px-1.5 py-2 text-center font-semibold">
@@ -1018,6 +1050,9 @@ export function AdminReportsSection() {
                         <td className="px-2 py-1.5 font-mono">{i.admission_no}</td>
                         <td className="px-2 py-1.5 font-medium text-slate-900 whitespace-nowrap">
                           {i.student_name}
+                        </td>
+                        <td className="px-2 py-1.5 text-slate-600 whitespace-nowrap">
+                          {i.guardian_name || "—"}
                         </td>
                         <td className="px-2 py-1.5 whitespace-nowrap">
                           {i.class_name} {i.section_name}
@@ -1371,7 +1406,7 @@ export function AdminReportsSection() {
                     <StatCard
                       label="Student"
                       value={targetInv.student_name}
-                      hint={`Adm ${targetInv.admission_no} • ${targetInv.class_name} ${targetInv.section_name}`}
+                      hint={`${targetInv.guardian_name ? `Guardian: ${targetInv.guardian_name} • ` : ""}Adm ${targetInv.admission_no} • ${targetInv.class_name} ${targetInv.section_name}`}
                     />
                     <StatCard
                       label="Total Fee"
@@ -1707,6 +1742,7 @@ export function AdminReportsSection() {
                       <th className="px-3 py-2 font-semibold">Date</th>
                       <th className="px-3 py-2 font-semibold">Adm #</th>
                       <th className="px-3 py-2 font-semibold">Student</th>
+                      <th className="px-3 py-2 font-semibold">Guardian Name</th>
                       <th className="px-3 py-2 font-semibold">Class</th>
                       <th className="px-3 py-2 font-semibold">Particulars</th>
                       <th className="px-3 py-2 font-semibold">Mode</th>
@@ -1724,6 +1760,7 @@ export function AdminReportsSection() {
                         <td className="px-3 py-2 tabular-nums">{p.date_iso}</td>
                         <td className="px-3 py-2 font-mono">{p.adm_no || "—"}</td>
                         <td className="px-3 py-2 font-medium text-slate-900">{p.student_name}</td>
+                        <td className="px-3 py-2 text-slate-600">{p.guardian_name || "—"}</td>
                         <td className="px-3 py-2">
                           {p.class_name} - {p.section_name}
                         </td>

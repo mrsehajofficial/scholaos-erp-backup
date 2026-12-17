@@ -8,6 +8,8 @@ interface StudentOpt {
   id: string;
   full_name: string;
   admission_no: string;
+  father_name?: string | null;
+  mother_name?: string | null;
 }
 
 export function AdminGatepassAndCertsPanel() {
@@ -120,15 +122,26 @@ export function AdminGatepassAndCertsPanel() {
           <select
             required
             value={gpStudentId}
-            onChange={(e) => setGpStudentId(e.target.value)}
+            onChange={(e) => {
+              const sid = e.target.value;
+              setGpStudentId(sid);
+              const found = students.find((x) => x.id === sid);
+              const g = (found?.father_name || found?.mother_name || "").trim();
+              if (g && !gpGuardian.trim()) {
+                setGpGuardian(g);
+              }
+            }}
             className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
           >
             <option value="">Select Student...</option>
-            {students.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.full_name} ({s.admission_no})
-              </option>
-            ))}
+            {students.map((s) => {
+              const g = (s.father_name || s.mother_name || "").trim();
+              return (
+                <option key={s.id} value={s.id}>
+                  {s.full_name} ({g ? `${g} • ` : ""}{s.admission_no})
+                </option>
+              );
+            })}
           </select>
           <input
             required
@@ -192,11 +205,14 @@ export function AdminGatepassAndCertsPanel() {
             className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
           >
             <option value="">Select Student...</option>
-            {students.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.full_name} ({s.admission_no})
-              </option>
-            ))}
+            {students.map((s) => {
+              const g = (s.father_name || s.mother_name || "").trim();
+              return (
+                <option key={s.id} value={s.id}>
+                  {s.full_name} ({g ? `${g} • ` : ""}{s.admission_no})
+                </option>
+              );
+            })}
           </select>
           <select
             value={certType}

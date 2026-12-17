@@ -120,6 +120,7 @@ export function TeacherPortal({
       if (!q) return true;
       return (
         st.full_name.toLowerCase().includes(q) ||
+        (st.guardian_name ?? st.father_name ?? "").toLowerCase().includes(q) ||
         st.admission_no.toLowerCase().includes(q) ||
         String(st.roll_number ?? "").includes(q) ||
         st.sectionLabel.toLowerCase().includes(q)
@@ -142,7 +143,7 @@ export function TeacherPortal({
             type="text"
             value={studentSearch}
             onChange={(e) => setStudentSearch(e.target.value)}
-            placeholder="Search student name, admission no, or roll #..."
+            placeholder="Search student, guardian name, admission no, or roll #..."
             className="rounded-md border border-slate-300 bg-white px-3 py-2 text-xs"
           />
           <select
@@ -170,6 +171,7 @@ export function TeacherPortal({
                   <th className="px-3 py-2.5 font-semibold">Roll #</th>
                   <th className="px-3 py-2.5 font-semibold">Admission No</th>
                   <th className="px-3 py-2.5 font-semibold">Student Name</th>
+                  <th className="px-3 py-2.5 font-semibold">Guardian Name</th>
                   <th className="px-3 py-2.5 font-semibold">Class &amp; Section</th>
                   <th className="px-3 py-2.5 text-right font-semibold">Record</th>
                 </tr>
@@ -189,6 +191,9 @@ export function TeacherPortal({
                       >
                         {st.full_name}
                       </button>
+                    </td>
+                    <td className="px-3 py-2 text-slate-700">
+                      {st.guardian_name || st.father_name || "—"}
                     </td>
                     <td className="px-3 py-2">{st.sectionLabel}</td>
                     <td className="px-3 py-2 text-right">
@@ -364,6 +369,7 @@ export function TeacherPortal({
       if (!fq) return true;
       return (
         r.student_name.toLowerCase().includes(fq) ||
+        (r.guardian_name ?? r.father_name ?? "").toLowerCase().includes(fq) ||
         r.admission_no.toLowerCase().includes(fq)
       );
     });
@@ -409,7 +415,7 @@ export function TeacherPortal({
                 type="text"
                 value={feeSearch}
                 onChange={(e) => setFeeSearch(e.target.value)}
-                placeholder="Search student name or admission no..."
+                placeholder="Search student, guardian name, or admission no..."
                 className="rounded-md border border-slate-300 bg-white px-3 py-2 text-xs"
               />
               <select
@@ -450,6 +456,7 @@ export function TeacherPortal({
                   <thead>
                     <tr className="border-b border-slate-200 bg-slate-50 text-slate-600">
                       <th className="px-4 py-2.5 font-semibold">Student Name</th>
+                      <th className="px-4 py-2.5 font-semibold">Guardian Name</th>
                       <th className="px-4 py-2.5 font-semibold">Admission No</th>
                       <th className="px-4 py-2.5 text-right font-semibold">Total Amount</th>
                       <th className="px-4 py-2.5 text-right font-semibold">Paid Amount</th>
@@ -459,10 +466,14 @@ export function TeacherPortal({
                   <tbody className="divide-y divide-slate-200">
                     {filteredFeeRows.map((row) => {
                       const bal = Number(row.balance || 0);
+                      const guardian = row.guardian_name || row.father_name || row.mother_name || "—";
                       return (
                         <tr key={`${row.section_id}-${row.student_id}`} className="hover:bg-slate-50/60">
                           <td className="px-4 py-2.5 font-medium text-slate-900">
                             {row.student_name}
+                          </td>
+                          <td className="px-4 py-2.5 text-slate-700">
+                            {guardian}
                           </td>
                           <td className="px-4 py-2.5 font-mono text-slate-500">
                             {row.admission_no}
@@ -486,7 +497,7 @@ export function TeacherPortal({
                   </tbody>
                   <tfoot>
                     <tr className="border-t-2 border-slate-300 bg-slate-50 font-bold text-slate-900">
-                      <td className="px-4 py-2.5" colSpan={2}>
+                      <td className="px-4 py-2.5" colSpan={3}>
                         Total ({filteredFeeRows.length} students)
                       </td>
                       <td className="px-4 py-2.5 text-right tabular-nums">{inrFmt(sumTotal)}</td>

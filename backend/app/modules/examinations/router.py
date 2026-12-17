@@ -377,9 +377,7 @@ async def _resolve_section_curriculum_subjects(
     all_subjs = list(
         (
             await session.execute(
-                select(Subject)
-                .where(Subject.school_id == school_id)
-                .order_by(Subject.name)
+                select(Subject).where(Subject.school_id == school_id).order_by(Subject.name)
             )
         )
         .scalars()
@@ -447,12 +445,8 @@ async def list_section_subjects(
     return {
         "section_id": str(section_id),
         "section_label": sec_label,
-        "subjects": [
-            {"id": str(s.id), "name": s.name, "code": s.code} for s in recommended
-        ],
-        "all_subjects": [
-            {"id": str(s.id), "name": s.name, "code": s.code} for s in all_subjs
-        ],
+        "subjects": [{"id": str(s.id), "name": s.name, "code": s.code} for s in recommended],
+        "all_subjects": [{"id": str(s.id), "name": s.name, "code": s.code} for s in all_subjs],
     }
 
 
@@ -529,9 +523,7 @@ async def schedule_multi_subject_examination(
             .order_by(SchoolClass.numeric_order, SchoolClass.name, Section.name)
         )
         if principal.user.primary_role in {"teacher", "class_teacher"}:
-            assigned = await get_teacher_assigned_section_ids(
-                session, school_id, principal.user.id
-            )
+            assigned = await get_teacher_assigned_section_ids(session, school_id, principal.user.id)
             if not assigned:
                 raise AppError(
                     status_code=403,
@@ -780,7 +772,17 @@ async def get_class_exam_marks_matrix(
             {
                 "student_id": str(st.id),
                 "admission_no": st.admission_no,
-                "full_name": st.full_name,
+                "full_name": (st.full_name or "").replace(" undefined", "").strip() or st.full_name,
+                "father_name": (st.father_name or "").strip(),
+                "guardian_name": next(
+                    (
+                        c
+                        for raw in (st.father_name, st.mother_name)
+                        if (c := (raw or "").replace(" undefined", "").strip())
+                        and c.lower() not in {"n/a", "na", "none", "-"}
+                    ),
+                    "",
+                ),
                 "roll_number": roll_no,
                 "marks": {
                     str(a.id): (
@@ -1193,17 +1195,13 @@ async def list_student_subjects(
         _enrollment, sec, cls = enr
         sec_id = str(sec.id)
         sec_label = f"{cls.name} - {sec.name}"
-        subjects_list, _, _ = await _resolve_section_curriculum_subjects(
-            session, school_id, sec.id
-        )
+        subjects_list, _, _ = await _resolve_section_curriculum_subjects(session, school_id, sec.id)
 
     if not subjects_list:
         all_subjs = (
             (
                 await session.execute(
-                    select(Subject)
-                    .where(Subject.school_id == school_id)
-                    .order_by(Subject.name)
+                    select(Subject).where(Subject.school_id == school_id).order_by(Subject.name)
                 )
             )
             .scalars()
@@ -1244,9 +1242,7 @@ async def upsert_student_exam_draft(
 
     st = (
         await session.execute(
-            select(Student).where(
-                Student.id == payload.student_id, Student.school_id == school_id
-            )
+            select(Student).where(Student.id == payload.student_id, Student.school_id == school_id)
         )
     ).scalar_one_or_none()
     if st is None:
@@ -1339,9 +1335,7 @@ async def upsert_student_exam_draft(
             )
         else:
             existing_mark.status = item.status
-            existing_mark.marks_obtained = (
-                item.marks_obtained if item.status == "present" else None
-            )
+            existing_mark.marks_obtained = item.marks_obtained if item.status == "present" else None
             existing_mark.entered_by = principal.user.id
         saved_marks += 1
 

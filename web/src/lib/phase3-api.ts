@@ -53,6 +53,8 @@ export interface RosterStudentItem {
   student_id: string;
   admission_no: string;
   full_name: string;
+  father_name?: string | null;
+  guardian_name?: string | null;
   roll_number: number | null;
 }
 

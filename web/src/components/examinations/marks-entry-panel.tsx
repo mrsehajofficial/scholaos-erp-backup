@@ -212,6 +212,7 @@ export function MarksEntryPanel({
             user_id: null,
             admission_no: r.admission_no,
             full_name: r.full_name,
+            father_name: r.guardian_name || r.father_name || null,
             date_of_birth: null,
             gender: null,
             admission_date: "",
@@ -996,11 +997,14 @@ export function MarksEntryPanel({
                   {selectableStudents.length === 0 ? (
                     <option value="">No active students</option>
                   ) : (
-                    selectableStudents.map((st) => (
-                      <option key={st.id} value={st.id}>
-                        {st.full_name} ({st.admission_no})
-                      </option>
-                    ))
+                    selectableStudents.map((st) => {
+                      const guard = (st.father_name || st.mother_name || "").trim();
+                      return (
+                        <option key={st.id} value={st.id}>
+                          {st.full_name} ({guard ? `${guard} • ` : ""}{st.admission_no})
+                        </option>
+                      );
+                    })
                   )}
                 </select>
               </label>
@@ -1034,7 +1038,13 @@ export function MarksEntryPanel({
                 <div>
                   <h4 className="text-sm font-semibold text-slate-900">
                     All Curriculum Subjects for {selectedStudentObj?.full_name ?? "Selected Student"}
-                    {selectedStudentObj ? ` (${selectedStudentObj.admission_no})` : ""}
+                    {selectedStudentObj
+                      ? ` (${
+                          selectedStudentObj.father_name
+                            ? `Guardian: ${selectedStudentObj.father_name} • `
+                            : ""
+                        }${selectedStudentObj.admission_no})`
+                      : ""}
                   </h4>
                   <p className="text-xs text-slate-500">
                     Enter marks across all subjects of the student&apos;s class in one place.
@@ -1343,7 +1353,7 @@ export function MarksEntryPanel({
                   type="text"
                   value={matrixStudentSearch}
                   onChange={(e) => setMatrixStudentSearch(e.target.value)}
-                  placeholder="Search student in this class sheet by name or admission no..."
+                  placeholder="Search student, guardian name, or admission no..."
                   className="w-80 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs"
                 />
                 <Badge tone="neutral">{matrix.students.length} enrolled students</Badge>
@@ -1354,6 +1364,7 @@ export function MarksEntryPanel({
                     <tr className="border-b border-slate-200 uppercase text-slate-500">
                       <th className="py-2 pr-2">Adm #</th>
                       <th className="py-2 pr-3">Student</th>
+                      <th className="py-2 pr-3">Guardian Name</th>
                       {matrix.subjects.map((sub) => (
                         <th key={sub.assessment_id} className="min-w-[120px] py-2 pr-3">
                           <div className="font-semibold text-slate-800">
@@ -1373,6 +1384,7 @@ export function MarksEntryPanel({
                         if (!q) return true;
                         return (
                           st.full_name.toLowerCase().includes(q) ||
+                          (st.guardian_name ?? st.father_name ?? "").toLowerCase().includes(q) ||
                           st.admission_no.toLowerCase().includes(q)
                         );
                       })
@@ -1381,6 +1393,9 @@ export function MarksEntryPanel({
                         <td className="py-2 pr-2 font-mono text-slate-500">{st.admission_no}</td>
                         <td className="py-2 pr-3 font-semibold text-slate-900">
                           {st.full_name}
+                        </td>
+                        <td className="py-2 pr-3 text-slate-600">
+                          {st.guardian_name || st.father_name || "—"}
                         </td>
                         {matrix.subjects.map((sub) => {
                           const cellKey = `${st.student_id}|${sub.assessment_id}`;

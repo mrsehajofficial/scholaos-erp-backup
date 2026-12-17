@@ -118,6 +118,7 @@ export function StudentBehaviourSection({
       if (!q) return true;
       return (
         st.full_name.toLowerCase().includes(q) ||
+        (st.guardian_name ?? "").toLowerCase().includes(q) ||
         st.admission_no.toLowerCase().includes(q) ||
         st.section_label.toLowerCase().includes(q)
       );
@@ -313,7 +314,7 @@ export function StudentBehaviourSection({
             >
               {overview.student_summaries.map((s) => (
                 <option key={s.student_id} value={s.student_id}>
-                  {s.full_name} ({s.admission_no} • {s.section_label})
+                  {s.full_name} ({s.guardian_name ? `${s.guardian_name} • ` : ""}{s.admission_no} • {s.section_label})
                 </option>
               ))}
             </Select>
@@ -421,7 +422,7 @@ export function StudentBehaviourSection({
             <option value="">Cohort Average Progression</option>
             {overview.student_summaries.map((s) => (
               <option key={s.student_id} value={s.student_id}>
-                {s.full_name} ({s.admission_no}) — Score {s.current_score}/100
+                {s.full_name} ({s.guardian_name ? `${s.guardian_name} • ` : ""}{s.admission_no}) — Score {s.current_score}/100
               </option>
             ))}
           </Select>
@@ -545,13 +546,13 @@ export function StudentBehaviourSection({
               <div className="flex flex-wrap items-center gap-2">
                 <div className="relative">
                   <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
-                  <input
-                    type="text"
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Search student or admission no..."
-                    className="w-52 rounded-md border border-slate-300 bg-white py-1.5 pl-8 pr-3 text-xs"
-                  />
+                    <input
+                      type="text"
+                      value={search}
+                      onChange={(e) => setSearch(e.target.value)}
+                      placeholder="Search student, guardian, or adm no..."
+                      className="w-56 rounded-md border border-slate-300 bg-white py-1.5 pl-8 pr-3 text-xs"
+                    />
                 </div>
                 <select
                   aria-label="Filter by behaviour trend"
@@ -670,6 +671,7 @@ export function StudentBehaviourSection({
                                 {st.full_name}
                               </button>
                               <div className="text-[11px] text-slate-500">
+                                {st.guardian_name ? `Guardian: ${st.guardian_name} • ` : ""}
                                 Adm: {st.admission_no}
                                 {st.roll_number ? ` • Roll #${st.roll_number}` : ""}
                               </div>
@@ -816,7 +818,10 @@ export function StudentBehaviourSection({
                               {rec.student_name}
                             </span>
                           )}
-                          <div className="text-[11px] text-slate-500">{rec.section_label}</div>
+                          <div className="text-[11px] text-slate-500">
+                            {rec.guardian_name ? `Guardian: ${rec.guardian_name} • ` : ""}
+                            {rec.section_label}
+                          </div>
                         </td>
                         <td className="px-3 py-2.5 text-slate-700">{rec.category_label}</td>
                         <td className="px-3 py-2.5">

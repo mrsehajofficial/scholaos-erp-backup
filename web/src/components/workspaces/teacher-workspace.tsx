@@ -180,6 +180,7 @@ export function TeacherWorkspace() {
       if (!q) return true;
       return (
         st.full_name.toLowerCase().includes(q) ||
+        (st.guardian_name ?? st.father_name ?? "").toLowerCase().includes(q) ||
         st.admission_no.toLowerCase().includes(q) ||
         String(st.roll_number ?? "").includes(q)
       );
@@ -392,7 +393,7 @@ export function TeacherWorkspace() {
                 type="text"
                 value={rosterSearch}
                 onChange={(e) => setRosterSearch(e.target.value)}
-                placeholder="Search student name, admission no, or roll #..."
+                placeholder="Search student, guardian name, admission no, or roll #..."
                 className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs"
               />
               <select
@@ -445,6 +446,7 @@ export function TeacherWorkspace() {
                   <th className="py-2 pr-3">Roll</th>
                   <th className="py-2 pr-3">Admission No</th>
                   <th className="py-2 pr-3">Student</th>
+                  <th className="py-2 pr-3">Guardian Name</th>
                   <th className="py-2 pr-3">Homework</th>
                   <th className="py-2 pr-3">Book</th>
                   <th className="py-2 pr-3">Uniform</th>
@@ -465,6 +467,9 @@ export function TeacherWorkspace() {
                       <td className="py-2 pr-3 tabular-nums">{st.roll_number ?? "-"}</td>
                       <td className="py-2 pr-3 text-xs text-slate-500">{st.admission_no}</td>
                       <td className="py-2 pr-3 font-medium">{st.full_name}</td>
+                      <td className="py-2 pr-3 text-xs text-slate-600">
+                        {st.guardian_name || st.father_name || "—"}
+                      </td>
                       <td className="py-2 pr-3">
                         <select
                           aria-label={`Homework status for ${st.full_name}`}

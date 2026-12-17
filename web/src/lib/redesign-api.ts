@@ -296,6 +296,8 @@ export function listSchoolInvoices() {
       invoice_number: string;
       student_id: string;
       student_name: string;
+      guardian_name?: string;
+      father_name?: string;
       admission_no: string;
       issue_date?: string;
       due_date: string;
@@ -323,6 +325,8 @@ export function listSchoolPayments() {
       receipt_number: string;
       invoice_number: string;
       student_name: string;
+      guardian_name?: string;
+      father_name?: string;
       amount: string;
       misc_amount?: string;
       particulars?: string;
@@ -572,6 +576,9 @@ export interface InchargeFeeReportRow {
   student_id: string;
   admission_no: string;
   student_name: string;
+  guardian_name?: string;
+  father_name?: string;
+  mother_name?: string;
   section_id: string;
   section_label: string;
   total_amount: string;
