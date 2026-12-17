@@ -1,5 +1,6 @@
 "use client";
 
+import { ArrowUpRight, BookOpenText } from "lucide-react";
 import React, { useEffect, useMemo, useState } from "react";
 import { Alert, Button, Card } from "@/components/ui/primitives";
 import { apiRequest } from "@/lib/api-client";
@@ -22,6 +23,7 @@ const SESSION_MONTHS = [
 interface QuickCollectReceipt {
   receipt_number: string;
   invoice_number: string;
+  student_id?: string;
   student_name: string;
   admission_no: string;
   session_name: string;
@@ -49,11 +51,13 @@ export function FeeCollectionCounter({
   feeStructures,
   schoolName,
   onCollected,
+  onOpenStudentLedger,
 }: {
   classes: FeeClassOption[];
   feeStructures: ClassFeeStructureItem[];
   schoolName?: string;
   onCollected?: () => void;
+  onOpenStudentLedger?: (studentId: string) => void;
 }) {
   const [sessions, setSessions] = useState<AcademicSessionItem[]>([]);
   const [sections, setSections] = useState<SectionItem[]>([]);
@@ -180,7 +184,8 @@ export function FeeCollectionCounter({
           idempotency_key: `qc-${studentId.slice(0, 8)}-${Date.now()}`,
         }),
       });
-      setReceipt(res);
+      const submittedStudentId = studentId;
+      setReceipt({ ...res, student_id: res.student_id || submittedStudentId });
       setMonths([]);
       setRandomAmount("");
       setMiscAmount("");
@@ -226,6 +231,31 @@ export function FeeCollectionCounter({
     });
   }
 
+  function openStudentLedger(targetStudentId?: string) {
+    const resolvedId = targetStudentId || receipt?.student_id || studentId;
+    if (!resolvedId) return;
+    if (typeof window !== "undefined") {
+      try {
+        window.sessionStorage.setItem("scholaos_open_ledger_student_id", resolvedId);
+      } catch {
+        // Ignore storage restrictions
+      }
+      if (onOpenStudentLedger) {
+        onOpenStudentLedger(resolvedId);
+      } else {
+        const basePath = window.location.pathname || "/workspace/admin";
+        const nextUrl = `${basePath}?tab=reports&report=ledger&student_id=${encodeURIComponent(resolvedId)}`;
+        window.history.replaceState(null, "", nextUrl);
+        window.dispatchEvent(new CustomEvent("scholaos-tab-change", { detail: "reports" }));
+      }
+      window.dispatchEvent(
+        new CustomEvent("scholaos-open-student-ledger", { detail: { studentId: resolvedId } }),
+      );
+    } else if (onOpenStudentLedger) {
+      onOpenStudentLedger(resolvedId);
+    }
+  }
+
   return (
     <Card className="space-y-4">
       <div>
@@ -239,7 +269,27 @@ export function FeeCollectionCounter({
       {error ? <Alert title="Payment failed">{error}</Alert> : null}
       {receipt ? (
         <Alert title="Payment recorded" tone="success">
-          Receipt {receipt.receipt_number} • {receipt.student_name} • {inr(receipt.amount)}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span>
+              Receipt <strong>{receipt.receipt_number}</strong> • {receipt.student_name} •{" "}
+              <strong>{inr(receipt.amount)}</strong>
+            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button type="button" size="sm" variant="secondary" onClick={printReceipt}>
+                Print Receipt
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => openStudentLedger(receipt.student_id)}
+                aria-label={`Open Ledger for ${receipt.student_name}`}
+              >
+                <BookOpenText className="mr-1.5 h-3.5 w-3.5" />
+                Open Student Ledger
+                <ArrowUpRight className="ml-1 h-3.5 w-3.5" />
+              </Button>
+            </div>
+          </div>
         </Alert>
       ) : null}
 
@@ -506,6 +556,16 @@ export function FeeCollectionCounter({
           >
             Print Receipt
           </Button>
+          {receipt ? (
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => openStudentLedger(receipt.student_id)}
+            >
+              <BookOpenText className="mr-1.5 h-3.5 w-3.5" />
+              Go to {receipt.student_name}&apos;s Ledger
+            </Button>
+          ) : null}
         </div>
       </form>
     </Card>

@@ -946,6 +946,7 @@ async def quick_collect_fee(
     if existing is not None:
         return {
             "receipt_number": existing.receipt_number,
+            "student_id": str(existing.student_id),
             "amount": str(existing.amount),
             "idempotent_replay": True,
         }
@@ -1132,6 +1133,7 @@ async def quick_collect_fee(
     return {
         "receipt_number": receipt_no,
         "invoice_number": inv_no,
+        "student_id": str(student.id),
         "student_name": student.full_name,
         "admission_no": student.admission_no,
         "session_name": sess_obj.name,

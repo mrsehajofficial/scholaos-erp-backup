@@ -182,7 +182,15 @@ const REPORT_CARDS: Array<{
   },
 ];
 
-export function AdminReportsSection() {
+export function AdminReportsSection({
+  initialView,
+  initialStudentId,
+  onConsumedInitialLedger,
+}: {
+  initialView?: ReportView;
+  initialStudentId?: string;
+  onConsumedInitialLedger?: () => void;
+} = {}) {
   const pathname = usePathname();
   const workspaceSlug = useMemo(() => {
     const src = pathname || (typeof window !== "undefined" ? window.location.pathname : "");
@@ -194,7 +202,7 @@ export function AdminReportsSection() {
     [workspaceSlug],
   );
 
-  const [view, setView] = useState<ReportView>("home");
+  const [view, setView] = useState<ReportView>(initialView ?? "home");
   const [invoices, setInvoices] = useState<InvoiceRow[]>([]);
   const [payments, setPayments] = useState<PaymentRow[]>([]);
   const [students, setStudents] = useState<StudentItem[]>([]);
@@ -212,7 +220,58 @@ export function AdminReportsSection() {
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [search, setSearch] = useState("");
-  const [selectedStudentId, setSelectedStudentId] = useState("");
+  const [selectedStudentId, setSelectedStudentId] = useState(initialStudentId ?? "");
+
+  const focusStudentLedger = useCallback((studentId: string) => {
+    if (!studentId) return;
+    setClassId("all");
+    setSectionId("all");
+    setStatusFilter("all");
+    setMiscFilter("all");
+    setSearch("");
+    setSelectedStudentId(studentId);
+    setView("ledger");
+  }, []);
+
+  useEffect(() => {
+    if (initialStudentId) {
+      focusStudentLedger(initialStudentId);
+      onConsumedInitialLedger?.();
+    }
+  }, [initialStudentId, focusStudentLedger, onConsumedInitialLedger]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      const storedId = window.sessionStorage.getItem("scholaos_open_ledger_student_id");
+      if (storedId) {
+        window.sessionStorage.removeItem("scholaos_open_ledger_student_id");
+        focusStudentLedger(storedId);
+      } else {
+        const sp = new URLSearchParams(window.location.search);
+        const qReport = sp.get("report");
+        const qStudentId = sp.get("student_id");
+        if (qReport === "ledger" && qStudentId) {
+          focusStudentLedger(qStudentId);
+        }
+      }
+    } catch {
+      // Ignore storage access issues
+    }
+    const handleOpenLedgerEvent = (ev: Event) => {
+      const custom = ev as CustomEvent<{ studentId?: string }>;
+      if (custom.detail?.studentId) {
+        try {
+          window.sessionStorage.removeItem("scholaos_open_ledger_student_id");
+        } catch {
+          // Ignore
+        }
+        focusStudentLedger(custom.detail.studentId);
+      }
+    };
+    window.addEventListener("scholaos-open-student-ledger", handleOpenLedgerEvent);
+    return () => window.removeEventListener("scholaos-open-student-ledger", handleOpenLedgerEvent);
+  }, [focusStudentLedger]);
 
   // Student Fee Ledger per-entry Edit & Delete state
   const [editingEntry, setEditingEntry] = useState<EditableLedgerTarget | null>(null);
@@ -847,13 +906,30 @@ export function AdminReportsSection() {
                   className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
                 >
                   <option value="">Select Student...</option>
-                  {filteredInvoices.map((i) => (
-                    <option key={i.student_id} value={i.student_id}>
-                      {i.student_name} ({i.guardian_name ? `${i.guardian_name} • ` : ""}
-                      {i.admission_no}) — {i.class_name} {i.section_name}
-                      {i.misc_num > 0 ? ` [Misc ${inr(i.misc_num)}]` : ""}
-                    </option>
-                  ))}
+                  {(() => {
+                    const seenStudents = new Map<
+                      string,
+                      (typeof filteredInvoices)[number] & { total_misc_num: number }
+                    >();
+                    for (const inv of filteredInvoices) {
+                      const prev = seenStudents.get(inv.student_id);
+                      if (prev) {
+                        prev.total_misc_num += inv.misc_num;
+                      } else {
+                        seenStudents.set(inv.student_id, {
+                          ...inv,
+                          total_misc_num: inv.misc_num,
+                        });
+                      }
+                    }
+                    return Array.from(seenStudents.values()).map((i) => (
+                      <option key={i.student_id} value={i.student_id}>
+                        {i.student_name} ({i.guardian_name ? `${i.guardian_name} • ` : ""}
+                        {i.admission_no}) — {i.class_name} {i.section_name}
+                        {i.total_misc_num > 0 ? ` [Misc ${inr(i.total_misc_num)}]` : ""}
+                      </option>
+                    ));
+                  })()}
                 </select>
               </div>
             ) : null}

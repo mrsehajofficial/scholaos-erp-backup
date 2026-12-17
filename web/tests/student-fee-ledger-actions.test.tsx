@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import React from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AdminReportsSection } from "@/components/admin/AdminReportsSection";
+import { FeeCollectionCounter } from "@/components/admin/FeeCollectionCounter";
 
 const apiRequestMock = vi.fn();
 const openReceiptMock = vi.fn();
@@ -365,5 +366,151 @@ describe("Student Fee Ledger per-entry Receipt, Edit, and Delete actions", () =>
         ),
       ).toBe(true);
     });
+  });
+
+  it("shows Open Student Ledger option after adding a payment and opens that student's ledger", async () => {
+    const openedStudentIds: string[] = [];
+
+    apiRequestMock.mockImplementation((path: string, init?: RequestInit) => {
+      const method = init?.method ?? "GET";
+      if (path.startsWith("/academics/sessions")) {
+        return Promise.resolve([
+          {
+            id: "sess-2627",
+            name: "2026-27",
+            start_date: "2026-04-01",
+            end_date: "2027-03-31",
+            is_active: true,
+          },
+        ]);
+      }
+      if (path.startsWith("/academics/sections")) {
+        return Promise.resolve([
+          { id: "sec-nep", class_id: "cls-1", class_name: "1st", name: "Neptune" },
+        ]);
+      }
+      if (path.startsWith("/academics/students")) {
+        return Promise.resolve([
+          {
+            id: "stu-other",
+            admission_no: "A100",
+            full_name: "Aarav",
+            section_id: "sec-nep",
+          },
+          {
+            id: "stu-target",
+            admission_no: "B205",
+            full_name: "Bhavishya",
+            father_name: "Rajesh",
+            section_id: "sec-nep",
+          },
+        ]);
+      }
+      if (path.startsWith("/academics/classes")) {
+        return Promise.resolve([{ id: "cls-1", name: "1st", numeric_order: 4 }]);
+      }
+      if (path === "/finance/quick-collect" && method === "POST") {
+        return Promise.resolve({
+          receipt_number: "RCP-9001",
+          invoice_number: "INV-9001",
+          student_id: "stu-target",
+          student_name: "Bhavishya",
+          admission_no: "B205",
+          session_name: "2026-27",
+          description: "Tuition Installment",
+          amount: "5000.00",
+          misc_amount: "0.00",
+          payment_method: "cash",
+          cheque_no: "",
+          paid_at: "2026-12-17T06:00:00Z",
+          student_total_fee: "27000.00",
+          student_total_paid: "27000.00",
+          student_pending_balance: "0.00",
+        });
+      }
+      if (path === "/finance/invoices" && method === "GET") {
+        return Promise.resolve([
+          {
+            id: "inv-other",
+            invoice_number: "LED-2627-0001",
+            student_id: "stu-other",
+            student_name: "Aarav",
+            admission_no: "A100",
+            due_date: "2027-03-31",
+            gross_amount: "20000.00",
+            discount_amount: "0.00",
+            misc_amount: "0.00",
+            net_amount: "20000.00",
+            paid_amount: "20000.00",
+            balance: "0.00",
+            status: "paid",
+          },
+          {
+            id: "inv-target",
+            invoice_number: "LED-2627-0205",
+            student_id: "stu-target",
+            student_name: "Bhavishya",
+            guardian_name: "Rajesh",
+            admission_no: "B205",
+            due_date: "2027-03-31",
+            gross_amount: "27000.00",
+            discount_amount: "0.00",
+            misc_amount: "0.00",
+            net_amount: "27000.00",
+            paid_amount: "27000.00",
+            balance: "0.00",
+            status: "paid",
+          },
+        ]);
+      }
+      if (path === "/finance/payments" && method === "GET") {
+        return Promise.resolve([]);
+      }
+      return Promise.resolve([]);
+    });
+
+    const { unmount } = render(
+      <FeeCollectionCounter
+        classes={[{ id: "cls-1", name: "1st", numeric_order: 4 }]}
+        feeStructures={[]}
+        onOpenStudentLedger={(id) => openedStudentIds.push(id)}
+      />,
+    );
+
+    fireEvent.change(await screen.findByLabelText("Select Class"), {
+      target: { value: "cls-1" },
+    });
+    fireEvent.change(await screen.findByLabelText("Select Section"), {
+      target: { value: "sec-nep" },
+    });
+    await waitFor(() => {
+      expect(
+        (screen.getByLabelText("Select Student") as HTMLSelectElement).options.length,
+      ).toBeGreaterThan(1);
+    });
+    fireEvent.change(screen.getByLabelText("Select Student"), {
+      target: { value: "stu-target" },
+    });
+
+    fireEvent.click(screen.getByLabelText("Random Amount"));
+    fireEvent.change(screen.getByLabelText("Amount (₹)"), { target: { value: "5000" } });
+    fireEvent.click(screen.getByRole("button", { name: /Submit Payment/i }));
+
+    // Verify both post-payment ledger buttons appear
+    const openLedgerBtn = await screen.findByLabelText("Open Ledger for Bhavishya");
+    expect(openLedgerBtn).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Go to Bhavishya's Ledger/i })).toBeInTheDocument();
+
+    fireEvent.click(openLedgerBtn);
+    expect(openedStudentIds).toEqual(["stu-target"]);
+    unmount();
+
+    // Render AdminReportsSection and verify it opens directly into Bhavishya's Student Fee Ledger
+    render(<AdminReportsSection />);
+    expect(await screen.findByText("LED-2627-0205")).toBeInTheDocument();
+    expect(screen.getByLabelText("View Profile Bhavishya")).toHaveAttribute(
+      "href",
+      "/workspace/admin/students/stu-target",
+    );
   });
 });

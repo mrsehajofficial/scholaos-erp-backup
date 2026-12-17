@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import { AcademicStructurePanel } from "@/components/academics/academic-structure-panel";
 import { DailyHomeworkSection } from "@/components/academics/DailyHomeworkSection";
 import { StudentBehaviourSection } from "@/components/academics/StudentBehaviourSection";
@@ -44,6 +44,7 @@ export function AdminPortal({
   onNavigate: (tab: string) => void;
 }) {
   const { user } = useAuth();
+  const [pendingLedgerStudentId, setPendingLedgerStudentId] = useState("");
   const isSuperAdmin = Boolean(user?.is_platform_admin || user?.primary_role === "super_admin");
   const canManageAdmins = Boolean(isSuperAdmin || user?.primary_role === "school_admin");
   const tab = activeTab || "dashboard";
@@ -130,7 +131,14 @@ export function AdminPortal({
     case "promote_students":
       return <AdminPromoteStudentsSection />;
     case "fees":
-      return <AdminFeesSection />;
+      return (
+        <AdminFeesSection
+          onOpenStudentLedger={(studentId) => {
+            setPendingLedgerStudentId(studentId);
+            onNavigate("reports");
+          }}
+        />
+      );
     case "salary":
       return <AdminSalarySection />;
     case "transportation":
@@ -147,7 +155,13 @@ export function AdminPortal({
         </div>
       );
     case "reports":
-      return <AdminReportsSection />;
+      return (
+        <AdminReportsSection
+          initialView={pendingLedgerStudentId ? "ledger" : undefined}
+          initialStudentId={pendingLedgerStudentId || undefined}
+          onConsumedInitialLedger={() => setPendingLedgerStudentId("")}
+        />
+      );
     case "settings":
       return <AdminSettingsAndProfileFields />;
     case "profile":

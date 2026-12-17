@@ -27,7 +27,11 @@ import {
 } from "@/lib/phase6-api";
 import { listSchoolInvoices, listSchoolPayments } from "@/lib/redesign-api";
 
-export function AdminFeesSection() {
+export function AdminFeesSection({
+  onOpenStudentLedger,
+}: {
+  onOpenStudentLedger?: (studentId: string) => void;
+} = {}) {
   const [activeFeeTab, setActiveFeeTab] = useState<
     "invoices" | "class_fee_structure" | "cloud_excel_sync"
   >("invoices");
@@ -399,6 +403,7 @@ export function AdminFeesSection() {
             feeStructures={feeStructures}
             schoolName="Cosmonaut International School"
             onCollected={() => void load()}
+            onOpenStudentLedger={onOpenStudentLedger}
           />
 
           <div className="grid gap-4 lg:grid-cols-3">
