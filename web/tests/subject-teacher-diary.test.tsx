@@ -151,4 +151,238 @@ describe("SubjectTeacherDiarySection (Register #2 — 8 Index Sections)", () => 
     });
     expect(savedBody).not.toBeNull();
   });
+
+  it("renders General School-Wide Minutes of Meeting as read-only for teachers (not subject-wise)", async () => {
+    apiRequestMock.mockImplementation((path: string) => {
+      if (path === "/register/subject-diary/allocations") {
+        return Promise.resolve({
+          active_session: {
+            id: "sess-26",
+            name: "2026-2027",
+            start_date: "2026-04-01",
+            end_date: "2027-03-31",
+          },
+          is_inspector: false,
+          can_edit_meetings: false,
+          general_minutes_sheet: {
+            id: "gm-sess-26",
+            page_type: "minutes_of_meeting",
+            sheet_key: "default",
+            title: "General Staff Minutes of Meeting",
+            columns_json: [],
+            entries_json: {
+              meetings: [
+                {
+                  id: "m-1",
+                  date: "2026-12-17",
+                  agenda: "Winter Term General Staff Briefing",
+                  chaired_by: "School Administration",
+                  minutes: "1. Daily homework before 3 PM.\n2. Update LDP observation sheets weekly.",
+                },
+              ],
+            },
+            meta_json: { scope: "school_wide" },
+          },
+          allocations: [
+            {
+              class_subject_id: "cs-evs-nn",
+              class_id: "cls-nur",
+              class_name: "Nursery",
+              section_id: "sec-n",
+              section_name: "Neptune",
+              section_label: "Nursery - Neptune",
+              subject_id: "sub-evs",
+              subject_name: "EVS",
+              subject_code: "EVS",
+              teacher_id: "t-monika",
+              teacher_name: "Monika",
+              is_own_subject: true,
+              can_edit: true,
+              can_edit_meetings: false,
+              student_count: 15,
+              completed_pages_count: 1,
+              total_pages_count: 8,
+            },
+          ],
+        });
+      }
+      if (path === "/register/subject-diary/allocations/cs-evs-nn/workspace") {
+        return Promise.resolve({
+          active_session: {
+            id: "sess-26",
+            name: "2026-2027",
+            start_date: "2026-04-01",
+            end_date: "2027-03-31",
+          },
+          allocation: {
+            class_subject_id: "cs-evs-nn",
+            class_id: "cls-nur",
+            class_name: "Nursery",
+            section_id: "sec-n",
+            section_name: "Neptune",
+            section_label: "Nursery - Neptune",
+            subject_id: "sub-evs",
+            subject_name: "EVS",
+            subject_code: "ENG",
+            teacher_id: "t-monika",
+            teacher_name: "Monika",
+            can_edit: true,
+            can_edit_meetings: false,
+            is_inspector: false,
+          },
+          students: [],
+          sheets_by_page: {
+            minutes_of_meeting: {
+              id: "gm-sess-26",
+              page_type: "minutes_of_meeting",
+              sheet_key: "default",
+              title: "General Staff Minutes of Meeting",
+              columns_json: [],
+              entries_json: {
+                meetings: [
+                  {
+                    id: "m-1",
+                    date: "2026-12-17",
+                    agenda: "Winter Term General Staff Briefing",
+                    chaired_by: "School Administration",
+                    minutes:
+                      "1. Daily homework before 3 PM.\n2. Update LDP observation sheets weekly.",
+                  },
+                ],
+              },
+              meta_json: { scope: "school_wide" },
+            },
+          },
+          erp_autofill: {
+            syllabus_chapters: [],
+            section_timetable_by_day: {},
+            teacher_timetable_by_day: {},
+            assessments: [],
+          },
+        });
+      }
+      return Promise.resolve({});
+    });
+
+    render(<SubjectTeacherDiarySection />);
+
+    fireEvent.click(await screen.findByRole("button", { name: /8\. Meetings/i }));
+
+    expect(await screen.findByText("View-Only for Teachers")).toBeInTheDocument();
+    expect(screen.getByText("All Teaching Staff (General Meeting)")).toBeInTheDocument();
+    expect(screen.getByText("Winter Term General Staff Briefing")).toBeInTheDocument();
+    expect(
+      screen.getByText(/1\. Daily homework before 3 PM\./),
+    ).toBeInTheDocument();
+
+    // Must NOT show subject-wise header or any admin edit controls to teachers
+    expect(screen.queryByText("Sub. Teacher:")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Add Meeting Record/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Save Page/i })).not.toBeInTheDocument();
+  });
+
+  it("allows Administrator to input and save school-wide General Staff Minutes of Meeting", async () => {
+    let savedPath = "";
+    let savedBody: Record<string, unknown> | null = null;
+
+    apiRequestMock.mockImplementation((path: string, init?: RequestInit) => {
+      if (path === "/register/subject-diary/allocations") {
+        return Promise.resolve({
+          active_session: {
+            id: "sess-26",
+            name: "2026-2027",
+            start_date: "2026-04-01",
+            end_date: "2027-03-31",
+          },
+          is_inspector: true,
+          can_edit_meetings: true,
+          general_minutes_sheet: null,
+          allocations: [
+            {
+              class_subject_id: "cs-evs-nn",
+              class_id: "cls-nur",
+              class_name: "Nursery",
+              section_id: "sec-n",
+              section_name: "Neptune",
+              section_label: "Nursery - Neptune",
+              subject_id: "sub-evs",
+              subject_name: "EVS",
+              subject_code: "EVS",
+              teacher_id: "t-monika",
+              teacher_name: "Monika",
+              is_own_subject: false,
+              can_edit: true,
+              can_edit_meetings: true,
+              student_count: 15,
+              completed_pages_count: 0,
+              total_pages_count: 8,
+            },
+          ],
+        });
+      }
+      if (path === "/register/subject-diary/allocations/cs-evs-nn/workspace") {
+        return Promise.resolve({
+          active_session: {
+            id: "sess-26",
+            name: "2026-2027",
+            start_date: "2026-04-01",
+            end_date: "2027-03-31",
+          },
+          allocation: {
+            class_subject_id: "cs-evs-nn",
+            class_id: "cls-nur",
+            class_name: "Nursery",
+            section_id: "sec-n",
+            section_name: "Neptune",
+            section_label: "Nursery - Neptune",
+            subject_id: "sub-evs",
+            subject_name: "EVS",
+            subject_code: "EVS",
+            teacher_id: "t-monika",
+            teacher_name: "Monika",
+            can_edit: true,
+            can_edit_meetings: true,
+            is_inspector: true,
+          },
+          students: [],
+          sheets_by_page: {},
+          erp_autofill: {
+            syllabus_chapters: [],
+            section_timetable_by_day: {},
+            teacher_timetable_by_day: {},
+            assessments: [],
+          },
+        });
+      }
+      if (init?.method === "PUT" && init.body) {
+        savedPath = path;
+        savedBody = JSON.parse(String(init.body)) as Record<string, unknown>;
+        return Promise.resolve({
+          id: "gm-sess-26",
+          page_type: "minutes_of_meeting",
+          sheet_key: "default",
+          ...savedBody,
+        });
+      }
+      return Promise.resolve({});
+    });
+
+    render(<SubjectTeacherDiarySection />);
+
+    fireEvent.click(await screen.findByRole("button", { name: /8\. Meetings/i }));
+
+    expect(await screen.findByText("All Teaching Staff (General Meeting)")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Meeting 1 Agenda"), {
+      target: { value: "General Academic Review Meeting" },
+    });
+    fireEvent.change(screen.getByLabelText("Meeting 1 Points Discussed"), {
+      target: { value: "Discussed exam paper submission and uniform check." },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Save Changes \*/i }));
+    await waitFor(() => {
+      expect(savedPath).toBe("/register/subject-diary/minutes-of-meeting");
+    });
+    expect(savedBody).not.toBeNull();
+  });
 });

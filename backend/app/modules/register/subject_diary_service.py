@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import re
 import uuid
+from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import status
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AppError
@@ -36,9 +37,10 @@ from app.modules.register.service import (
     require_school_id,
     resolve_active_session,
 )
+from app.modules.tenancy.models import SchoolSettings
 
 TOTAL_SUBJECT_DIARY_PAGES = 8
-SHARED_TEACHER_PAGES = {"timetable", "minutes_of_meeting"}
+SHARED_TEACHER_PAGES = {"timetable"}
 
 
 def _clean_person_name(raw: str | None) -> str:
@@ -51,6 +53,177 @@ def _can_admin_edit(principal: AuthPrincipal) -> bool:
     return bool(
         principal.user.is_platform_admin
         or principal.user.primary_role in {"super_admin", "school_admin"}
+    )
+
+
+def _has_non_empty_meetings(sheet: dict[str, Any] | None) -> bool:
+    if not sheet:
+        return False
+    meetings = (sheet.get("entries_json") or {}).get("meetings")
+    if not isinstance(meetings, list):
+        return False
+    return any(
+        isinstance(m, dict)
+        and (str(m.get("agenda") or "").strip() or str(m.get("minutes") or "").strip())
+        for m in meetings
+    )
+
+
+async def _load_general_minutes_sheet(
+    session: AsyncSession,
+    school_id: uuid.UUID,
+    academic_session_id: uuid.UUID,
+) -> dict[str, Any] | None:
+    """Load the school-wide General Minutes of Meeting for the active academic session."""
+    settings_row = (
+        await session.execute(select(SchoolSettings).where(SchoolSettings.school_id == school_id))
+    ).scalar_one_or_none()
+    if settings_row is not None and isinstance(settings_row.academic_calendar_json, dict):
+        gm_map = settings_row.academic_calendar_json.get("general_minutes_of_meeting")
+        if isinstance(gm_map, dict):
+            stored = gm_map.get(str(academic_session_id))
+            if isinstance(stored, dict):
+                return {
+                    "id": str(stored.get("id") or f"gm-{academic_session_id}"),
+                    "page_type": "minutes_of_meeting",
+                    "sheet_key": "default",
+                    "title": str(stored.get("title") or "General Staff Minutes of Meeting"),
+                    "columns_json": stored.get("columns_json") or [],
+                    "entries_json": stored.get("entries_json") or {"meetings": []},
+                    "meta_json": stored.get("meta_json") or {"scope": "school_wide"},
+                    "updated_at": stored.get("updated_at"),
+                }
+
+    # Backwards-compatible fallback to any legacy per-diary minutes_of_meeting row
+    legacy_row = (
+        (
+            await session.execute(
+                select(SubjectTeacherDiarySheet)
+                .where(
+                    SubjectTeacherDiarySheet.school_id == school_id,
+                    SubjectTeacherDiarySheet.academic_session_id == academic_session_id,
+                    SubjectTeacherDiarySheet.page_type == "minutes_of_meeting",
+                )
+                .order_by(SubjectTeacherDiarySheet.updated_at.desc())
+                .limit(1)
+            )
+        )
+        .scalars()
+        .first()
+    )
+    if legacy_row is not None:
+        return _serialize_diary_sheet(legacy_row)
+    return None
+
+
+async def _save_general_minutes_sheet(
+    session: AsyncSession,
+    *,
+    school_id: uuid.UUID,
+    academic_session_id: uuid.UUID,
+    payload: SubjectDiarySheetUpsertPayload,
+    actor_user_id: uuid.UUID,
+) -> dict[str, Any]:
+    """Persist school-wide General Minutes of Meeting (visible to all teachers, Admin-only edit)."""
+    settings_row = (
+        await session.execute(select(SchoolSettings).where(SchoolSettings.school_id == school_id))
+    ).scalar_one_or_none()
+    if settings_row is None:
+        settings_row = SchoolSettings(school_id=school_id, attendance_mode="both")
+        session.add(settings_row)
+        await session.flush()
+
+    now_iso = datetime.now(UTC).isoformat()
+    sheet_obj: dict[str, Any] = {
+        "id": f"gm-{academic_session_id}",
+        "page_type": "minutes_of_meeting",
+        "sheet_key": "default",
+        "title": payload.title.strip() or "General Staff Minutes of Meeting",
+        "columns_json": payload.columns_json or [],
+        "entries_json": payload.entries_json or {"meetings": []},
+        "meta_json": {
+            **(payload.meta_json or {}),
+            "scope": "school_wide",
+            "updated_by_user_id": str(actor_user_id),
+        },
+        "updated_at": now_iso,
+    }
+    cur_cal = (
+        dict(settings_row.academic_calendar_json)
+        if isinstance(settings_row.academic_calendar_json, dict)
+        else {}
+    )
+    cur_gm = (
+        dict(cur_cal["general_minutes_of_meeting"])
+        if isinstance(cur_cal.get("general_minutes_of_meeting"), dict)
+        else {}
+    )
+    cur_gm[str(academic_session_id)] = sheet_obj
+    cur_cal["general_minutes_of_meeting"] = cur_gm
+    settings_row.academic_calendar_json = cur_cal
+
+    # Remove legacy per-subject rows so the school-wide store is the single source of truth
+    await session.execute(
+        delete(SubjectTeacherDiarySheet).where(
+            SubjectTeacherDiarySheet.school_id == school_id,
+            SubjectTeacherDiarySheet.academic_session_id == academic_session_id,
+            SubjectTeacherDiarySheet.page_type == "minutes_of_meeting",
+        )
+    )
+    await session.flush()
+    return sheet_obj
+
+
+async def get_general_minutes_of_meeting(
+    session: AsyncSession, principal: AuthPrincipal
+) -> dict[str, Any]:
+    """Read school-wide General Minutes of Meeting (all teachers/staff can view; Admin edits)."""
+    if principal.user.primary_role in {"student", "parent"}:
+        raise AppError(
+            status_code=status.HTTP_403_FORBIDDEN,
+            title="Access Restricted",
+            detail="Staff Meeting Minutes are accessible only to teachers, staff, and leadership.",
+        )
+
+    school_id = require_school_id(principal)
+    acad_session = await resolve_active_session(session, school_id)
+    sheet = await _load_general_minutes_sheet(session, school_id, acad_session.id)
+    return {
+        "active_session": {
+            "id": str(acad_session.id),
+            "name": acad_session.name,
+            "start_date": acad_session.start_date.isoformat(),
+            "end_date": acad_session.end_date.isoformat(),
+        },
+        "can_edit_meetings": _can_admin_edit(principal),
+        "sheet": sheet,
+    }
+
+
+async def upsert_general_minutes_of_meeting(
+    session: AsyncSession,
+    principal: AuthPrincipal,
+    payload: SubjectDiarySheetUpsertPayload,
+) -> dict[str, Any]:
+    """Create or update school-wide General Minutes of Meeting (strictly Admin-only)."""
+    if not _can_admin_edit(principal):
+        raise AppError(
+            status_code=status.HTTP_403_FORBIDDEN,
+            title="Admin Access Required",
+            detail=(
+                "Only the School Administrator can add or edit Minutes of Meeting. "
+                "Teachers have read-only access."
+            ),
+        )
+
+    school_id = require_school_id(principal)
+    acad_session = await resolve_active_session(session, school_id)
+    return await _save_general_minutes_sheet(
+        session,
+        school_id=school_id,
+        academic_session_id=acad_session.id,
+        payload=payload,
+        actor_user_id=principal.user.id,
     )
 
 
@@ -166,6 +339,10 @@ async def list_accessible_subject_diaries(
         .order_by(SchoolClass.numeric_order.asc(), Section.name.asc(), Subject.name.asc())
     )
 
+    admin_can_edit = _can_admin_edit(principal)
+    general_minutes = await _load_general_minutes_sheet(session, school_id, acad_session.id)
+    has_general_minutes = _has_non_empty_meetings(general_minutes)
+
     if not inspector:
         if my_teacher is None:
             return {
@@ -176,6 +353,8 @@ async def list_accessible_subject_diaries(
                     "end_date": acad_session.end_date.isoformat(),
                 },
                 "is_inspector": False,
+                "can_edit_meetings": admin_can_edit,
+                "general_minutes_sheet": general_minutes,
                 "allocations": [],
             }
         stmt = stmt.where(ClassSubject.teacher_id == my_teacher.id)
@@ -190,6 +369,8 @@ async def list_accessible_subject_diaries(
                 "end_date": acad_session.end_date.isoformat(),
             },
             "is_inspector": inspector,
+            "can_edit_meetings": admin_can_edit,
+            "general_minutes_sheet": general_minutes,
             "allocations": [],
         }
 
@@ -229,14 +410,17 @@ async def list_accessible_subject_diaries(
     ).all()
     pages_by_cs: dict[uuid.UUID, set[str]] = {}
     for cid, ptype in saved_pages_rows:
-        pages_by_cs.setdefault(cid, set()).add(ptype)
+        if ptype != "minutes_of_meeting":
+            pages_by_cs.setdefault(cid, set()).add(ptype)
 
-    admin_can_edit = _can_admin_edit(principal)
     allocations: list[dict[str, Any]] = []
     for cs, sec, cls, subj, raw_t_name, emp_status in rows:
         if (emp_status or "active").lower() != "active" and not inspector:
             continue
         is_mine = bool(my_teacher is not None and my_teacher.id == cs.teacher_id)
+        done_pages = set(pages_by_cs.get(cs.id, set()))
+        if has_general_minutes:
+            done_pages.add("minutes_of_meeting")
         allocations.append(
             {
                 "class_subject_id": str(cs.id),
@@ -252,8 +436,9 @@ async def list_accessible_subject_diaries(
                 "teacher_name": _clean_person_name(raw_t_name) or "Subject Teacher",
                 "is_own_subject": is_mine,
                 "can_edit": bool(is_mine or admin_can_edit),
+                "can_edit_meetings": admin_can_edit,
                 "student_count": int(enr_counts.get(sec.id, 0)),
-                "completed_pages_count": len(pages_by_cs.get(cs.id, set())),
+                "completed_pages_count": len(done_pages),
                 "total_pages_count": TOTAL_SUBJECT_DIARY_PAGES,
             }
         )
@@ -266,6 +451,8 @@ async def list_accessible_subject_diaries(
             "end_date": acad_session.end_date.isoformat(),
         },
         "is_inspector": inspector,
+        "can_edit_meetings": admin_can_edit,
+        "general_minutes_sheet": general_minutes,
         "allocations": allocations,
     }
 
@@ -360,10 +547,15 @@ async def get_subject_diary_workspace(
     )
     sheets_by_page: dict[str, dict[str, Any]] = {}
     for s_row in saved_rows:
-        if s_row.page_type not in sheets_by_page:
+        if s_row.page_type != "minutes_of_meeting" and s_row.page_type not in sheets_by_page:
             sheets_by_page[s_row.page_type] = _serialize_diary_sheet(s_row)
 
-    # Fallback for shared teacher pages (timetable & minutes_of_meeting) across same teacher's diary
+    # School-wide General Minutes of Meeting (shared across ALL teachers, Admin-only input)
+    general_minutes = await _load_general_minutes_sheet(session, school_id, acad_session.id)
+    if general_minutes is not None:
+        sheets_by_page["minutes_of_meeting"] = general_minutes
+
+    # Fallback for shared teacher pages (timetable) across same teacher's diary
     missing_shared = SHARED_TEACHER_PAGES - set(sheets_by_page.keys())
     if missing_shared:
         sibling_cs_ids = list(
@@ -538,6 +730,7 @@ async def get_subject_diary_workspace(
             "teacher_id": str(t_obj.id),
             "teacher_name": teacher_name,
             "can_edit": can_edit,
+            "can_edit_meetings": _can_admin_edit(principal),
             "is_inspector": inspector,
         },
         "students": students,
@@ -566,6 +759,9 @@ async def upsert_subject_diary_sheet(
             title="Invalid Diary Page",
             detail=f"Unsupported Subject Teacher Diary page '{page_type}'.",
         )
+    if page_type == "minutes_of_meeting":
+        return await upsert_general_minutes_of_meeting(session, principal, payload)
+
     school_id = require_school_id(principal)
     (
         cs,
@@ -650,6 +846,39 @@ async def delete_subject_diary_sheet(
     sheet_key: str,
 ) -> dict[str, Any]:
     school_id = require_school_id(principal)
+    if page_type == "minutes_of_meeting":
+        if not _can_admin_edit(principal):
+            raise AppError(
+                status_code=status.HTTP_403_FORBIDDEN,
+                title="Admin Access Required",
+                detail="Only the School Administrator can modify general Minutes of Meeting.",
+            )
+        acad_session = await resolve_active_session(session, school_id)
+        settings_row = (
+            await session.execute(
+                select(SchoolSettings).where(SchoolSettings.school_id == school_id)
+            )
+        ).scalar_one_or_none()
+        if settings_row is not None and isinstance(settings_row.academic_calendar_json, dict):
+            cur_cal = dict(settings_row.academic_calendar_json)
+            cur_gm = (
+                dict(cur_cal["general_minutes_of_meeting"])
+                if isinstance(cur_cal.get("general_minutes_of_meeting"), dict)
+                else {}
+            )
+            cur_gm.pop(str(acad_session.id), None)
+            cur_cal["general_minutes_of_meeting"] = cur_gm
+            settings_row.academic_calendar_json = cur_cal
+        await session.execute(
+            delete(SubjectTeacherDiarySheet).where(
+                SubjectTeacherDiarySheet.school_id == school_id,
+                SubjectTeacherDiarySheet.academic_session_id == acad_session.id,
+                SubjectTeacherDiarySheet.page_type == "minutes_of_meeting",
+            )
+        )
+        await session.flush()
+        return {"deleted": True, "page_type": page_type, "sheet_key": "default"}
+
     (
         cs,
         _sec,

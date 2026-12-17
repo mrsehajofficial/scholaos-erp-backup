@@ -6,12 +6,14 @@ import {
   BookOpenCheck,
   Check,
   ListOrdered,
+  Lock,
   Plus,
   Printer,
   Save,
   Search,
   Sparkles,
   Trash2,
+  Users,
 } from "lucide-react";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, Badge, Button, Card } from "@/components/ui/primitives";
@@ -20,6 +22,7 @@ import {
   getSubjectDiaryWorkspace,
   isAbsentMark,
   listSubjectDiaryAllocations,
+  saveGeneralMinutesOfMeeting,
   saveSubjectDiarySheet,
   SUBJECT_DIARY_INDEX_PAGES,
   type SubjectDiaryAllocationSummary,
@@ -186,7 +189,7 @@ function buildDefaultDraftForPage(
       return {
         page_type: pageId,
         sheet_key: "default",
-        title: "Minutes of Meeting",
+        title: "General Staff Minutes of Meeting",
         columns_json: [],
         entries_json: {
           meetings: [
@@ -194,20 +197,51 @@ function buildDefaultDraftForPage(
               id: "m_1",
               date: new Date().toISOString().slice(0, 10),
               agenda: "",
-              chaired_by: "Principal / Academic Coordinator",
+              chaired_by: "Principal / School Administration",
               minutes: "",
-              signature: alloc.teacher_name,
+              signature: "School Administration",
             },
           ],
         },
-        meta_json: {},
+        meta_json: { scope: "school_wide" },
       };
   }
+}
+
+function buildDefaultGeneralMinutesDraft(
+  existing: SubjectDiarySheetRecord | null | undefined,
+): SubjectDiarySheetRecord {
+  if (existing) {
+    return JSON.parse(JSON.stringify(existing)) as SubjectDiarySheetRecord;
+  }
+  return {
+    page_type: "minutes_of_meeting",
+    sheet_key: "default",
+    title: "General Staff Minutes of Meeting",
+    columns_json: [],
+    entries_json: {
+      meetings: [
+        {
+          id: "m_1",
+          date: new Date().toISOString().slice(0, 10),
+          agenda: "",
+          chaired_by: "Principal / School Administration",
+          minutes: "",
+          signature: "School Administration",
+        },
+      ],
+    },
+    meta_json: { scope: "school_wide" },
+  };
 }
 
 export function SubjectTeacherDiarySection() {
   const [allocations, setAllocations] = useState<SubjectDiaryAllocationSummary[]>([]);
   const [isInspector, setIsInspector] = useState(false);
+  const [canEditMeetingsGlobal, setCanEditMeetingsGlobal] = useState(false);
+  const [generalMinutesSheet, setGeneralMinutesSheet] = useState<SubjectDiarySheetRecord | null>(
+    null,
+  );
   const [sessionName, setSessionName] = useState("");
   const [selectedCsId, setSelectedCsId] = useState<string>("");
   const [workspace, setWorkspace] = useState<SubjectDiaryWorkspaceResponse | null>(null);
@@ -234,6 +268,8 @@ export function SubjectTeacherDiarySection() {
       const res = await listSubjectDiaryAllocations();
       setAllocations(res.allocations);
       setIsInspector(res.is_inspector);
+      setCanEditMeetingsGlobal(Boolean(res.can_edit_meetings));
+      setGeneralMinutesSheet(res.general_minutes_sheet ?? null);
       setSessionName(res.active_session.name);
       if (res.allocations.length > 0) {
         setSelectedCsId((prev) =>
@@ -275,16 +311,32 @@ export function SubjectTeacherDiarySection() {
 
   // Rebuild draft whenever activeView or workspace changes
   useEffect(() => {
-    if (!workspace || activeView === "index") {
+    if (activeView === "index") {
+      setDraft(null);
+      setDirty(false);
+      return;
+    }
+    if (activeView === "minutes_of_meeting") {
+      const srcSheet = workspace?.sheets_by_page.minutes_of_meeting ?? generalMinutesSheet;
+      setDraft(buildDefaultGeneralMinutesDraft(srcSheet));
+      setDirty(false);
+      return;
+    }
+    if (!workspace) {
       setDraft(null);
       setDirty(false);
       return;
     }
     setDraft(buildDefaultDraftForPage(activeView, workspace));
     setDirty(false);
-  }, [workspace, activeView]);
+  }, [workspace, activeView, generalMinutesSheet]);
 
   const canEdit = Boolean(workspace?.allocation.can_edit);
+  const canEditMeetings = Boolean(
+    workspace?.allocation.can_edit_meetings ?? canEditMeetingsGlobal,
+  );
+  const isMeetingsView = activeView === "minutes_of_meeting";
+  const canEditActivePage = isMeetingsView ? canEditMeetings : canEdit;
 
   const filteredAllocations = useMemo(() => {
     const q = allocSearch.trim().toLowerCase();
@@ -322,36 +374,63 @@ export function SubjectTeacherDiarySection() {
   );
 
   async function handleSaveCurrentPage() {
-    if (!workspace || !draft || activeView === "index") return;
+    if (!draft || activeView === "index") return;
+    if (activeView !== "minutes_of_meeting" && !workspace) return;
     setSaving(true);
     setError(null);
     setNotice(null);
     try {
-      const saved = await saveSubjectDiarySheet(
-        workspace.allocation.class_subject_id,
-        activeView,
-        draft.sheet_key || "default",
-        {
-          title: draft.title,
+      if (activeView === "minutes_of_meeting") {
+        const saved = await saveGeneralMinutesOfMeeting({
+          title: draft.title || "General Staff Minutes of Meeting",
           columns_json: draft.columns_json,
           entries_json: draft.entries_json,
-          meta_json: draft.meta_json,
-        },
-      );
-      setWorkspace((prev) =>
-        prev
-          ? {
-              ...prev,
-              sheets_by_page: {
-                ...prev.sheets_by_page,
-                [activeView]: saved,
-              },
-            }
-          : prev,
-      );
-      setDirty(false);
-      setNotice(`Saved "${currentPageMeta?.title ?? activeView}" in Subject Teacher Diary.`);
-      void loadAllocations();
+          meta_json: { ...draft.meta_json, scope: "school_wide" },
+        });
+        setGeneralMinutesSheet(saved);
+        setWorkspace((prev) =>
+          prev
+            ? {
+                ...prev,
+                sheets_by_page: {
+                  ...prev.sheets_by_page,
+                  minutes_of_meeting: saved,
+                },
+              }
+            : prev,
+        );
+        setDirty(false);
+        setNotice(
+          "Saved General Staff Minutes of Meeting. All teachers can now view the updated discussion points.",
+        );
+        void loadAllocations();
+      } else if (workspace) {
+        const saved = await saveSubjectDiarySheet(
+          workspace.allocation.class_subject_id,
+          activeView,
+          draft.sheet_key || "default",
+          {
+            title: draft.title,
+            columns_json: draft.columns_json,
+            entries_json: draft.entries_json,
+            meta_json: draft.meta_json,
+          },
+        );
+        setWorkspace((prev) =>
+          prev
+            ? {
+                ...prev,
+                sheets_by_page: {
+                  ...prev.sheets_by_page,
+                  [activeView]: saved,
+                },
+              }
+            : prev,
+        );
+        setDirty(false);
+        setNotice(`Saved "${currentPageMeta?.title ?? activeView}" in Subject Teacher Diary.`);
+        void loadAllocations();
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to save Subject Teacher Diary page.");
     } finally {
@@ -542,9 +621,9 @@ export function SubjectTeacherDiarySection() {
     );
   }
 
-  if (allocations.length === 0) {
+  if (allocations.length === 0 && activeView !== "minutes_of_meeting") {
     return (
-      <Card className="py-10 text-center space-y-2">
+      <Card className="py-10 text-center space-y-3">
         <BookOpenCheck className="mx-auto h-7 w-7 text-slate-400" />
         <h3 className="text-sm font-bold text-slate-900">No Subject Teacher Diaries Assigned</h3>
         <p className="mx-auto max-w-md text-xs text-slate-500">
@@ -552,6 +631,16 @@ export function SubjectTeacherDiarySection() {
             ? "Allocate subjects to teachers under Academic Configuration to open Subject Teacher Diaries."
             : "No class subjects are currently allocated to your teacher profile in the active academic session."}
         </p>
+        <div className="pt-1">
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => setActiveView("minutes_of_meeting")}
+          >
+            <Users className="mr-1.5 h-3.5 w-3.5" />
+            <span>Open General Minutes of Meeting</span>
+          </Button>
+        </div>
       </Card>
     );
   }
@@ -568,7 +657,13 @@ export function SubjectTeacherDiarySection() {
               <h2 className="text-sm font-extrabold text-slate-900">
                 Subject Teacher Diary — Session {sessionName}
               </h2>
-              {alloc ? (
+              {isMeetingsView ? (
+                <Badge tone={canEditMeetings ? "blue" : "neutral"}>
+                  {canEditMeetings
+                    ? "General Staff Meetings • Admin Input"
+                    : "General Staff Meetings • Read-Only"}
+                </Badge>
+              ) : alloc ? (
                 <Badge tone={alloc.can_edit ? "green" : "neutral"}>
                   {alloc.can_edit ? "Editable Subject Diary" : "Read-Only Inspection"}
                 </Badge>
@@ -583,15 +678,17 @@ export function SubjectTeacherDiarySection() {
 
           {activeView !== "index" ? (
             <div className="flex flex-wrap items-center gap-1.5">
-              <Button size="sm" variant="secondary" onClick={() => setActiveView("index")}>
-                <ListOrdered className="h-3.5 w-3.5" />
-                <span>Diary Index</span>
-              </Button>
+              {allocations.length > 0 ? (
+                <Button size="sm" variant="secondary" onClick={() => setActiveView("index")}>
+                  <ListOrdered className="h-3.5 w-3.5" />
+                  <span>Diary Index</span>
+                </Button>
+              ) : null}
               <Button size="sm" variant="secondary" onClick={() => window.print()}>
                 <Printer className="h-3.5 w-3.5" />
                 <span>Print Page</span>
               </Button>
-              {canEdit ? (
+              {canEditActivePage ? (
                 <Button
                   size="sm"
                   disabled={saving}
@@ -605,7 +702,24 @@ export function SubjectTeacherDiarySection() {
           ) : null}
         </div>
 
-        {isInspector && allocations.length > 6 ? (
+        {isMeetingsView ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-blue-200 bg-blue-50/60 px-3.5 py-2.5 text-xs">
+            <div className="flex items-center gap-2 text-slate-800">
+              <Users className="h-4 w-4 shrink-0 text-blue-600" />
+              <span>
+                <strong>General School-Wide Staff Meetings</strong> — Not subject-wise. All
+                discussion points entered by the Administrator appear automatically across every
+                teacher&apos;s diary.
+              </span>
+            </div>
+            {!canEditMeetings ? (
+              <span className="inline-flex items-center gap-1 rounded bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-600 border border-slate-200">
+                <Lock className="h-3 w-3" />
+                View-Only for Teachers
+              </span>
+            ) : null}
+          </div>
+        ) : isInspector && allocations.length > 6 ? (
           <div className="grid gap-2 sm:grid-cols-3">
             <select
               value={allocClassFilter}
@@ -682,10 +796,15 @@ export function SubjectTeacherDiarySection() {
                 : "bg-slate-100 text-slate-700 hover:bg-slate-200"
             }`}
           >
-            Index
+            {allocations.length === 0 ? "← Back" : "Index"}
           </button>
-          {SUBJECT_DIARY_INDEX_PAGES.map((pg) => {
-            const isSaved = Boolean(workspace?.sheets_by_page[pg.id]);
+          {SUBJECT_DIARY_INDEX_PAGES.filter(
+            (pg) => allocations.length > 0 || pg.id === "minutes_of_meeting",
+          ).map((pg) => {
+            const isSaved =
+              pg.id === "minutes_of_meeting"
+                ? Boolean(workspace?.sheets_by_page.minutes_of_meeting ?? generalMinutesSheet)
+                : Boolean(workspace?.sheets_by_page[pg.id]);
             const isCurrent = activeView === pg.id;
             return (
               <button
@@ -719,13 +838,13 @@ export function SubjectTeacherDiarySection() {
         </Alert>
       ) : null}
 
-      {loadingWs || !workspace || !alloc ? (
+      {!isMeetingsView && (loadingWs || !workspace || !alloc) ? (
         <Card>
           <p className="py-10 text-center text-xs text-slate-500">
             Opening Subject Teacher Diary pages...
           </p>
         </Card>
-      ) : activeView === "index" ? (
+      ) : activeView === "index" && workspace && alloc ? (
         /* ==================================================================
          * COVER PAGE: INDEX (Matches Image 2)
          * ================================================================== */
@@ -770,7 +889,10 @@ export function SubjectTeacherDiarySection() {
               </thead>
               <tbody>
                 {SUBJECT_DIARY_INDEX_PAGES.map((pg) => {
-                  const saved = Boolean(workspace.sheets_by_page[pg.id]);
+                  const saved =
+                    pg.id === "minutes_of_meeting"
+                      ? Boolean(workspace.sheets_by_page.minutes_of_meeting ?? generalMinutesSheet)
+                      : Boolean(workspace.sheets_by_page[pg.id]);
                   return (
                     <tr
                       key={pg.id}
@@ -809,7 +931,12 @@ export function SubjectTeacherDiarySection() {
           {/* Paper Sheet Top Navigation & Header */}
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3 print:hidden">
             <div className="flex items-center gap-2">
-              <Button size="sm" variant="secondary" onClick={() => stepPage(-1)}>
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={allocations.length === 0}
+                onClick={() => stepPage(-1)}
+              >
                 <ArrowLeft className="h-3.5 w-3.5" />
                 <span>Prev</span>
               </Button>
@@ -827,7 +954,7 @@ export function SubjectTeacherDiarySection() {
               </Button>
             </div>
 
-            {canEdit ? (
+            {canEditActivePage ? (
               <div className="flex flex-wrap items-center gap-2">
                 {activeView === "timetable" ? (
                   <Button
@@ -873,39 +1000,68 @@ export function SubjectTeacherDiarySection() {
                 ) : null}
                 <Button size="sm" disabled={saving} onClick={() => void handleSaveCurrentPage()}>
                   <Save className="h-3.5 w-3.5" />
-                  <span>{saving ? "Saving..." : "Save Diary Page"}</span>
+                  <span>
+                    {saving
+                      ? "Saving..."
+                      : isMeetingsView
+                        ? "Save Meeting Minutes"
+                        : "Save Diary Page"}
+                  </span>
                 </Button>
               </div>
             ) : null}
           </div>
 
-          {/* Authentic Printed Diary Page Title & Class / Subject / Teacher Line */}
+          {/* Authentic Printed Diary Page Title & Scope Line */}
           <div className="space-y-2 text-center">
             <div className="inline-block border-2 border-slate-800 px-6 py-1.5">
               <h2 className="font-serif text-lg sm:text-xl font-black tracking-wide text-slate-900">
                 {currentPageMeta?.title}
               </h2>
             </div>
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-slate-800 pb-2 pt-1 text-xs sm:text-sm text-slate-900">
-              <span>
-                Class:{" "}
-                <strong className="font-bold underline decoration-dotted underline-offset-4">
-                  {alloc.section_label}
-                </strong>
-              </span>
-              <span>
-                Subject:{" "}
-                <strong className="font-bold uppercase underline decoration-dotted underline-offset-4">
-                  {alloc.subject_name}
-                </strong>
-              </span>
-              <span>
-                Sub. Teacher:{" "}
-                <strong className="font-bold underline decoration-dotted underline-offset-4">
-                  {alloc.teacher_name}
-                </strong>
-              </span>
-            </div>
+            {isMeetingsView ? (
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-slate-800 pb-2 pt-1 text-xs sm:text-sm text-slate-900">
+                <span>
+                  Scope:{" "}
+                  <strong className="font-bold underline decoration-dotted underline-offset-4">
+                    All Teaching Staff (General Meeting)
+                  </strong>
+                </span>
+                <span>
+                  Session:{" "}
+                  <strong className="font-bold underline decoration-dotted underline-offset-4">
+                    {sessionName || workspace?.active_session.name || "Active Session"}
+                  </strong>
+                </span>
+                <span>
+                  Recorded By:{" "}
+                  <strong className="font-bold underline decoration-dotted underline-offset-4">
+                    School Administration
+                  </strong>
+                </span>
+              </div>
+            ) : alloc ? (
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-slate-800 pb-2 pt-1 text-xs sm:text-sm text-slate-900">
+                <span>
+                  Class:{" "}
+                  <strong className="font-bold underline decoration-dotted underline-offset-4">
+                    {alloc.section_label}
+                  </strong>
+                </span>
+                <span>
+                  Subject:{" "}
+                  <strong className="font-bold uppercase underline decoration-dotted underline-offset-4">
+                    {alloc.subject_name}
+                  </strong>
+                </span>
+                <span>
+                  Sub. Teacher:{" "}
+                  <strong className="font-bold underline decoration-dotted underline-offset-4">
+                    {alloc.teacher_name}
+                  </strong>
+                </span>
+              </div>
+            ) : null}
           </div>
 
           {/* ==============================================================
@@ -917,7 +1073,7 @@ export function SubjectTeacherDiarySection() {
                 const labelKey = gIdx === 0 ? "grid1_label" : "grid2_label";
                 const gridLabel = String(
                   draft.meta_json[labelKey] ??
-                    (gIdx === 0 ? alloc.section_label : "Subject Teacher Schedule"),
+                    (gIdx === 0 ? (alloc?.section_label ?? "") : "Subject Teacher Schedule"),
                 );
                 const gridData =
                   (draft.entries_json[gridKey] as Record<string, Record<string, string>>) ?? {};
@@ -1029,7 +1185,7 @@ export function SubjectTeacherDiarySection() {
                           {monthName} &rarr;
                         </span>
                         <span className="text-[11px] font-semibold uppercase text-slate-500">
-                          {alloc.subject_name}
+                          {alloc?.subject_name}
                         </span>
                       </div>
                       <textarea
@@ -1232,7 +1388,7 @@ export function SubjectTeacherDiarySection() {
                                         Record<string, { b?: string; nb?: string }>
                                       >),
                                     };
-                                    for (const st of workspace.students) {
+                                    for (const st of (workspace?.students ?? [])) {
                                       const curSt = { ...(entries[st.student_id] ?? {}) };
                                       curSt[col.id] = {
                                         ...(curSt[col.id] ?? {}),
@@ -1698,167 +1854,245 @@ export function SubjectTeacherDiarySection() {
           ) : null}
 
           {/* ==============================================================
-           * PAGE 8: MINUTES OF MEETING (Index #8 — Pages 191–248)
+           * PAGE 8: GENERAL STAFF MINUTES OF MEETING (Index #8 — Pages 191–248)
+           * School-wide (not subject-wise), Admin input only, Read-only for Teachers
            * ============================================================== */}
           {activeView === "minutes_of_meeting" ? (
             <div className="space-y-3">
-              {canEdit ? (
-                <div className="flex justify-end print:hidden">
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    onClick={() => {
-                      const list =
-                        (draft.entries_json.meetings as MeetingMinuteEntry[] | undefined) ?? [];
-                      const nextItem: MeetingMinuteEntry = {
-                        id: `m_${Date.now()}`,
-                        date: new Date().toISOString().slice(0, 10),
-                        agenda: "",
-                        chaired_by: "Principal / Academic Coordinator",
-                        minutes: "",
-                        signature: alloc.teacher_name,
-                      };
-                      setDraft({
-                        ...draft,
-                        entries_json: { ...draft.entries_json, meetings: [...list, nextItem] },
-                      });
-                      setDirty(true);
-                    }}
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    <span>Add Meeting Record</span>
-                  </Button>
-                </div>
-              ) : null}
-
-              <div className="space-y-3">
-                {((draft.entries_json.meetings as MeetingMinuteEntry[] | undefined) ?? []).map(
-                  (m, mIdx) => (
-                    <div
-                      key={m.id}
-                      className="rounded-lg border-2 border-slate-800 bg-slate-50/30 p-3.5 space-y-2.5"
+              {canEditMeetings ? (
+                <>
+                  <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
+                    <p className="text-xs text-slate-600">
+                      Record general staff meeting agendas and points discussed. Once saved, every
+                      teacher can view these minutes in their Subject Teacher Diary.
+                    </p>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => {
+                        const list =
+                          (draft.entries_json.meetings as MeetingMinuteEntry[] | undefined) ?? [];
+                        const nextItem: MeetingMinuteEntry = {
+                          id: `m_${Date.now()}`,
+                          date: new Date().toISOString().slice(0, 10),
+                          agenda: "",
+                          chaired_by: "Principal / School Administration",
+                          minutes: "",
+                          signature: "School Administration",
+                        };
+                        setDraft({
+                          ...draft,
+                          entries_json: { ...draft.entries_json, meetings: [...list, nextItem] },
+                        });
+                        setDirty(true);
+                      }}
                     >
-                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-300 pb-2">
-                        <span className="font-serif text-xs font-black text-slate-900">
-                          Meeting #{mIdx + 1}
-                        </span>
-                        <div className="flex items-center gap-2">
-                          <input
-                            type="date"
-                            disabled={!canEdit}
-                            value={m.date}
-                            onChange={(e) => {
-                              const list = [
-                                ...((draft.entries_json.meetings as MeetingMinuteEntry[]) ?? []),
-                              ];
-                              list[mIdx] = { ...m, date: e.target.value };
-                              setDraft({
-                                ...draft,
-                                entries_json: { ...draft.entries_json, meetings: list },
-                              });
-                              setDirty(true);
-                            }}
-                            className="rounded border border-slate-300 bg-white px-2 py-1 text-xs"
-                          />
-                          {canEdit &&
-                          ((draft.entries_json.meetings as MeetingMinuteEntry[]) ?? []).length >
-                            1 ? (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const list = (
-                                  (draft.entries_json.meetings as MeetingMinuteEntry[]) ?? []
-                                ).filter((x) => x.id !== m.id);
+                      <Plus className="h-3.5 w-3.5" />
+                      <span>Add Meeting Record</span>
+                    </Button>
+                  </div>
+
+                  <div className="space-y-3">
+                    {((draft.entries_json.meetings as MeetingMinuteEntry[] | undefined) ?? []).map(
+                      (m, mIdx) => (
+                        <div
+                          key={m.id}
+                          className="rounded-lg border-2 border-slate-800 bg-slate-50/30 p-3.5 space-y-2.5"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-300 pb-2">
+                            <div className="flex items-center gap-2">
+                              <span className="font-serif text-xs font-black text-slate-900">
+                                General Meeting #{mIdx + 1}
+                              </span>
+                              <Badge tone="blue">All Teaching Staff</Badge>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <input
+                                type="date"
+                                aria-label={`Meeting ${mIdx + 1} Date`}
+                                value={m.date}
+                                onChange={(e) => {
+                                  const list = [
+                                    ...((draft.entries_json.meetings as MeetingMinuteEntry[]) ??
+                                      []),
+                                  ];
+                                  list[mIdx] = { ...m, date: e.target.value };
+                                  setDraft({
+                                    ...draft,
+                                    entries_json: { ...draft.entries_json, meetings: list },
+                                  });
+                                  setDirty(true);
+                                }}
+                                className="rounded border border-slate-300 bg-white px-2 py-1 text-xs"
+                              />
+                              {((draft.entries_json.meetings as MeetingMinuteEntry[]) ?? [])
+                                .length > 1 ? (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const list = (
+                                      (draft.entries_json.meetings as MeetingMinuteEntry[]) ?? []
+                                    ).filter((x) => x.id !== m.id);
+                                    setDraft({
+                                      ...draft,
+                                      entries_json: { ...draft.entries_json, meetings: list },
+                                    });
+                                    setDirty(true);
+                                  }}
+                                  className="text-rose-600 hover:text-rose-800 print:hidden"
+                                  title="Delete meeting entry"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              ) : null}
+                            </div>
+                          </div>
+
+                          <div className="grid gap-2.5 sm:grid-cols-3">
+                            <div className="sm:col-span-2">
+                              <label className="mb-0.5 block text-[11px] font-bold text-slate-700">
+                                Meeting Topic / General Agenda
+                              </label>
+                              <input
+                                type="text"
+                                aria-label={`Meeting ${mIdx + 1} Agenda`}
+                                value={m.agenda}
+                                onChange={(e) => {
+                                  const list = [
+                                    ...((draft.entries_json.meetings as MeetingMinuteEntry[]) ??
+                                      []),
+                                  ];
+                                  list[mIdx] = { ...m, agenda: e.target.value };
+                                  setDraft({
+                                    ...draft,
+                                    entries_json: { ...draft.entries_json, meetings: list },
+                                  });
+                                  setDirty(true);
+                                }}
+                                placeholder="e.g. Monthly General Staff Meeting — Discipline, Homework & Exam Guidelines"
+                                className="h-8 w-full rounded border border-slate-300 bg-white px-2.5 text-xs"
+                              />
+                            </div>
+                            <div>
+                              <label className="mb-0.5 block text-[11px] font-bold text-slate-700">
+                                Chaired By
+                              </label>
+                              <input
+                                type="text"
+                                aria-label={`Meeting ${mIdx + 1} Chaired By`}
+                                value={m.chaired_by}
+                                onChange={(e) => {
+                                  const list = [
+                                    ...((draft.entries_json.meetings as MeetingMinuteEntry[]) ??
+                                      []),
+                                  ];
+                                  list[mIdx] = { ...m, chaired_by: e.target.value };
+                                  setDraft({
+                                    ...draft,
+                                    entries_json: { ...draft.entries_json, meetings: list },
+                                  });
+                                  setDirty(true);
+                                }}
+                                className="h-8 w-full rounded border border-slate-300 bg-white px-2.5 text-xs"
+                              />
+                            </div>
+                          </div>
+
+                          <div>
+                            <label className="mb-0.5 block text-[11px] font-bold text-slate-700">
+                              Points Discussed &amp; Action Decisions
+                            </label>
+                            <textarea
+                              rows={4}
+                              aria-label={`Meeting ${mIdx + 1} Points Discussed`}
+                              value={m.minutes}
+                              onChange={(e) => {
+                                const list = [
+                                  ...((draft.entries_json.meetings as MeetingMinuteEntry[]) ?? []),
+                                ];
+                                list[mIdx] = { ...m, minutes: e.target.value };
                                 setDraft({
                                   ...draft,
                                   entries_json: { ...draft.entries_json, meetings: list },
                                 });
                                 setDirty(true);
                               }}
-                              className="text-rose-600 hover:text-rose-800 print:hidden"
-                              title="Delete meeting entry"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          ) : null}
+                              placeholder="Record all points discussed in the general meeting, policy instructions, and follow-up actions for all teachers..."
+                              className="w-full rounded border border-slate-300 bg-white p-2.5 text-xs leading-relaxed"
+                            />
+                          </div>
                         </div>
-                      </div>
+                      ),
+                    )}
+                  </div>
+                </>
+              ) : (
+                /* Read-Only View for All Teachers */
+                (() => {
+                  const publishedMeetings = (
+                    (draft.entries_json.meetings as MeetingMinuteEntry[] | undefined) ?? []
+                  ).filter((m) => (m.agenda || "").trim() || (m.minutes || "").trim());
 
-                      <div className="grid gap-2.5 sm:grid-cols-3">
-                        <div className="sm:col-span-2">
-                          <label className="mb-0.5 block text-[11px] font-bold text-slate-700">
-                            Meeting Subject / Agenda
-                          </label>
-                          <input
-                            type="text"
-                            disabled={!canEdit}
-                            value={m.agenda}
-                            onChange={(e) => {
-                              const list = [
-                                ...((draft.entries_json.meetings as MeetingMinuteEntry[]) ?? []),
-                              ];
-                              list[mIdx] = { ...m, agenda: e.target.value };
-                              setDraft({
-                                ...draft,
-                                entries_json: { ...draft.entries_json, meetings: list },
-                              });
-                              setDirty(true);
-                            }}
-                            placeholder="e.g. Term-I Syllabus Review & Notebook Checking Standards"
-                            className="h-8 w-full rounded border border-slate-300 bg-white px-2.5 text-xs"
-                          />
-                        </div>
-                        <div>
-                          <label className="mb-0.5 block text-[11px] font-bold text-slate-700">
-                            Chaired By
-                          </label>
-                          <input
-                            type="text"
-                            disabled={!canEdit}
-                            value={m.chaired_by}
-                            onChange={(e) => {
-                              const list = [
-                                ...((draft.entries_json.meetings as MeetingMinuteEntry[]) ?? []),
-                              ];
-                              list[mIdx] = { ...m, chaired_by: e.target.value };
-                              setDraft({
-                                ...draft,
-                                entries_json: { ...draft.entries_json, meetings: list },
-                              });
-                              setDirty(true);
-                            }}
-                            className="h-8 w-full rounded border border-slate-300 bg-white px-2.5 text-xs"
-                          />
-                        </div>
+                  if (publishedMeetings.length === 0) {
+                    return (
+                      <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50/70 py-10 px-4 text-center space-y-1.5">
+                        <p className="text-xs font-bold text-slate-800">
+                          No General Staff Meeting Minutes Published Yet
+                        </p>
+                        <p className="mx-auto max-w-md text-xs text-slate-500">
+                          General staff meeting agendas and points discussed are entered by the
+                          School Administrator and appear here for all teachers to review.
+                        </p>
                       </div>
+                    );
+                  }
 
-                      <div>
-                        <label className="mb-0.5 block text-[11px] font-bold text-slate-700">
-                          Minutes of Meeting &amp; Action Points
-                        </label>
-                        <textarea
-                          rows={3}
-                          disabled={!canEdit}
-                          value={m.minutes}
-                          onChange={(e) => {
-                            const list = [
-                              ...((draft.entries_json.meetings as MeetingMinuteEntry[]) ?? []),
-                            ];
-                            list[mIdx] = { ...m, minutes: e.target.value };
-                            setDraft({
-                              ...draft,
-                              entries_json: { ...draft.entries_json, meetings: list },
-                            });
-                            setDirty(true);
-                          }}
-                          placeholder="Record key discussion points, exam preparation targets, and follow-up actions..."
-                          className="w-full rounded border border-slate-300 bg-white p-2 text-xs leading-relaxed"
-                        />
-                      </div>
+                  return (
+                    <div className="space-y-3">
+                      {publishedMeetings.map((m, mIdx) => (
+                        <div
+                          key={m.id || `pub-${mIdx}`}
+                          className="rounded-lg border-2 border-slate-800 bg-white p-4 space-y-2.5"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-serif text-xs font-black text-slate-900">
+                                General Meeting #{mIdx + 1}
+                              </span>
+                              <Badge tone="blue">{m.date || "—"}</Badge>
+                              <Badge tone="neutral">All Teaching Staff</Badge>
+                            </div>
+                            <span className="text-xs text-slate-600">
+                              Chaired By:{" "}
+                              <strong className="font-bold text-slate-900">
+                                {m.chaired_by || "School Administration"}
+                              </strong>
+                            </span>
+                          </div>
+
+                          <div>
+                            <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                              Meeting Agenda / Topic
+                            </p>
+                            <h4 className="mt-0.5 text-sm font-extrabold text-slate-900">
+                              {m.agenda || "General Staff Meeting"}
+                            </h4>
+                          </div>
+
+                          <div className="rounded-md border border-slate-200 bg-slate-50/80 p-3">
+                            <p className="mb-1 text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                              Points Discussed &amp; Action Decisions
+                            </p>
+                            <div className="whitespace-pre-wrap text-xs leading-relaxed text-slate-800">
+                              {m.minutes || "—"}
+                            </div>
+                          </div>
+                        </div>
+                      ))}
                     </div>
-                  ),
-                )}
-              </div>
+                  );
+                })()
+              )}
             </div>
           ) : null}
         </Card>

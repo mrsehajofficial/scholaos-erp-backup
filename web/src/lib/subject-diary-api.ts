@@ -82,7 +82,8 @@ export const SUBJECT_DIARY_INDEX_PAGES: SubjectDiaryIndexMeta[] = [
     title: "Minutes of Meeting",
     shortTitle: "Meetings",
     pageRange: "191–248",
-    description: "Dated academic & subject department meeting minutes and action decisions",
+    description:
+      "General school-wide staff meeting minutes & points discussed (Admin input, visible to all teachers)",
   },
 ];
 
@@ -100,6 +101,7 @@ export interface SubjectDiaryAllocationSummary {
   teacher_name: string;
   is_own_subject: boolean;
   can_edit: boolean;
+  can_edit_meetings?: boolean;
   student_count: number;
   completed_pages_count: number;
   total_pages_count: number;
@@ -113,6 +115,8 @@ export interface SubjectDiaryAllocationsResponse {
     end_date: string;
   };
   is_inspector: boolean;
+  can_edit_meetings?: boolean;
+  general_minutes_sheet?: SubjectDiarySheetRecord | null;
   allocations: SubjectDiaryAllocationSummary[];
 }
 
@@ -159,6 +163,7 @@ export interface SubjectDiaryWorkspaceResponse {
     teacher_id: string;
     teacher_name: string;
     can_edit: boolean;
+    can_edit_meetings?: boolean;
     is_inspector: boolean;
   };
   students: SubjectDiaryStudentRow[];
@@ -213,6 +218,33 @@ export function getSubjectDiaryWorkspace(
   return apiRequest<SubjectDiaryWorkspaceResponse>(
     `/register/subject-diary/allocations/${encodeURIComponent(classSubjectId)}/workspace`,
   );
+}
+
+export interface GeneralMinutesOfMeetingResponse {
+  active_session: {
+    id: string;
+    name: string;
+    start_date: string;
+    end_date: string;
+  };
+  can_edit_meetings: boolean;
+  sheet: SubjectDiarySheetRecord | null;
+}
+
+export function getGeneralMinutesOfMeeting(): Promise<GeneralMinutesOfMeetingResponse> {
+  return apiRequest<GeneralMinutesOfMeetingResponse>("/register/subject-diary/minutes-of-meeting");
+}
+
+export function saveGeneralMinutesOfMeeting(payload: {
+  title: string;
+  columns_json: unknown[];
+  entries_json: Record<string, unknown>;
+  meta_json: Record<string, unknown>;
+}): Promise<SubjectDiarySheetRecord> {
+  return apiRequest<SubjectDiarySheetRecord>("/register/subject-diary/minutes-of-meeting", {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
 }
 
 export function saveSubjectDiarySheet(

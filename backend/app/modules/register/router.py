@@ -38,9 +38,11 @@ from app.modules.register.service import (
 )
 from app.modules.register.subject_diary_service import (
     delete_subject_diary_sheet,
+    get_general_minutes_of_meeting,
     get_student_subject_diary_records,
     get_subject_diary_workspace,
     list_accessible_subject_diaries,
+    upsert_general_minutes_of_meeting,
     upsert_subject_diary_sheet,
 )
 
@@ -173,6 +175,27 @@ async def get_subject_diary_allocations(
 ) -> dict[str, Any]:
     """List ClassSubject allocations whose Subject Teacher Diary is accessible to user."""
     return await list_accessible_subject_diaries(session, principal)
+
+
+@router.get("/subject-diary/minutes-of-meeting")
+async def get_school_general_minutes_of_meeting(
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Fetch school-wide General Staff Minutes of Meeting (all teachers view; Admin edits)."""
+    return await get_general_minutes_of_meeting(session, principal)
+
+
+@router.put("/subject-diary/minutes-of-meeting")
+async def save_school_general_minutes_of_meeting(
+    payload: SubjectDiarySheetUpsertPayload,
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Create or update school-wide General Staff Minutes of Meeting (Admin-only)."""
+    result = await upsert_general_minutes_of_meeting(session, principal, payload)
+    await session.commit()
+    return result
 
 
 @router.get("/subject-diary/allocations/{class_subject_id}/workspace")
