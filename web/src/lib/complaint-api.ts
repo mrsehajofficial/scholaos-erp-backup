@@ -45,6 +45,7 @@ export interface ComplaintRecord {
   parent_consent_note: string;
   closed_by_name: string;
   closed_at: string | null;
+  created_at?: string | null;
   reopen_count: number;
   days_open: number;
   can_close: boolean;

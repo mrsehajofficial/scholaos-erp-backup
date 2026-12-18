@@ -12,6 +12,7 @@ import {
   X,
 } from "lucide-react";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { complaintElapsedMs, formatElapsed, ONE_DAY_MS } from "@/lib/elapsed";
 import { Alert, Badge, Button, Card, Input, Select, StatCard } from "@/components/ui/primitives";
 import {
   addComplaintNote,
@@ -51,6 +52,15 @@ const EVENT_LABEL: Record<ComplaintEventRecord["event_type"], string> = {
   closed: "Closed with parent's permission",
   reopened: "Reopened",
 };
+
+function useNow(fast: boolean): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), fast ? 1000 : 30_000);
+    return () => clearInterval(id);
+  }, [fast]);
+  return now;
+}
 
 function StatusBadge({ c }: { c: ComplaintRecord }) {
   return (
@@ -122,6 +132,13 @@ export function ComplaintRegisterSection() {
 
   const summary = data?.summary ?? { total: 0, pending: 0, closed: 0, reopened: 0 };
   const isAdmin = data?.is_admin ?? false;
+  const nowRef = Date.now();
+  const needsFastTick =
+    (data?.complaints ?? []).some(
+      (c) => c.status === "pending" && complaintElapsedMs(c, nowRef) < ONE_DAY_MS,
+    ) ||
+    (selected?.status === "pending" && complaintElapsedMs(selected, nowRef) < ONE_DAY_MS);
+  const now = useNow(Boolean(needsFastTick));
 
   return (
     <div className="min-w-0 space-y-4">
@@ -182,6 +199,7 @@ export function ComplaintRegisterSection() {
         <ComplaintDetail
           key={selected.id}
           complaint={selected}
+          now={now}
           isAdmin={isAdmin}
           staff={lookups.staff}
           onClose={() => setSelected(null)}
@@ -322,6 +340,10 @@ export function ComplaintRegisterSection() {
                     </td>
                     <td className="px-3 py-2.5">
                       <StatusBadge c={c} />
+                      <div className="mt-1 text-[11px] text-slate-500">
+                        {c.status === "pending" ? "Open " : "Solved in "}
+                        {formatElapsed(complaintElapsedMs(c, now))}
+                      </div>
                     </td>
                   </tr>
                 ))
@@ -588,6 +610,7 @@ function EventLine({ ev }: { ev: ComplaintEventRecord }) {
 
 function ComplaintDetail({
   complaint,
+  now,
   isAdmin,
   staff,
   onClose,
@@ -595,6 +618,7 @@ function ComplaintDetail({
   onError,
 }: {
   complaint: ComplaintRecord;
+  now: number;
   isAdmin: boolean;
   staff: ComplaintLookups["staff"];
   onClose: () => void;
@@ -692,8 +716,8 @@ function ComplaintDetail({
           <p className="flex items-center gap-1 text-slate-600">
             <Clock3 className="h-3.5 w-3.5" />
             {c.status === "pending"
-              ? `Pending for ${c.days_open} day${c.days_open === 1 ? "" : "s"}`
-              : `Closed after ${c.days_open} day${c.days_open === 1 ? "" : "s"}`}
+              ? `Pending for ${formatElapsed(complaintElapsedMs(c, now))}`
+              : `Closed after ${formatElapsed(complaintElapsedMs(c, now))}`}
           </p>
         </div>
       </div>
