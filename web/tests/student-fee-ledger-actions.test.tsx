@@ -126,8 +126,7 @@ describe("Student Fee Ledger per-entry Receipt, Edit, and Delete actions", () =>
     expect(await screen.findByText("LED-2627-0586")).toBeInTheDocument();
     const profileBtn = screen.getByLabelText("View Profile Krishant");
     expect(profileBtn).toHaveAttribute("href", "/workspace/admin/students/stu-krishant");
-    const studentNameLink = screen.getByRole("link", { name: "Krishant" });
-    expect(studentNameLink).toHaveAttribute("href", "/workspace/admin/students/stu-krishant");
+    expect(screen.queryByText("View Profile")).not.toBeInTheDocument();
     expect(screen.getByLabelText("Receipt LED-2627-0586")).toBeInTheDocument();
     expect(screen.getByLabelText("Edit LED-2627-0586")).toBeInTheDocument();
     expect(screen.getByLabelText("Delete LED-2627-0586")).toBeInTheDocument();

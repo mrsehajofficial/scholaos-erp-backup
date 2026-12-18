@@ -17,7 +17,6 @@ import {
   Receipt,
   School,
   Trash2,
-  User,
   X,
 } from "lucide-react";
 import Link from "next/link";
@@ -1689,34 +1688,27 @@ export function AdminReportsSection({
               return (
                 <>
                   <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
-                    <div className="rounded-xl border border-slate-200/90 bg-white p-4 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
+                    <Link
+                      href={studentProfileHref(targetInv.student_id)}
+                      aria-label={`View Profile ${targetInv.student_name}`}
+                      title={`Open ${targetInv.student_name}'s full profile`}
+                      className="group block rounded-xl border border-slate-200/90 bg-white p-4 shadow-[0_1px_3px_rgba(15,23,42,0.04)] transition-all duration-150 hover:border-blue-300 hover:shadow-[0_4px_12px_rgba(37,99,235,0.07)]"
+                    >
                       <div className="flex h-full flex-col justify-between gap-2">
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-[11px] font-semibold uppercase tracking-[0.045em] text-slate-500">
                             Student
                           </span>
-                          <Link
-                            href={studentProfileHref(targetInv.student_id)}
-                            aria-label={`View Profile ${targetInv.student_name}`}
-                            className="inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50/80 px-2 py-0.5 text-[11px] font-semibold text-blue-700 transition hover:border-blue-300 hover:bg-blue-100 print:hidden"
-                          >
-                            <User className="h-3 w-3" />
-                            <span>View Profile</span>
-                            <ArrowUpRight className="h-3 w-3" />
-                          </Link>
+                          <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-slate-300 transition-all duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-blue-600 print:hidden" />
                         </div>
-                        <Link
-                          href={studentProfileHref(targetInv.student_id)}
-                          title={`Open ${targetInv.student_name}'s full profile`}
-                          className="inline-flex items-center gap-1 text-2xl font-bold tracking-tight text-slate-900 transition hover:text-blue-700 hover:underline"
-                        >
-                          <span className="truncate">{targetInv.student_name}</span>
-                        </Link>
+                        <span className="block truncate text-2xl font-bold tracking-tight text-slate-900 transition group-hover:text-blue-700">
+                          {targetInv.student_name}
+                        </span>
                         <span className="border-t border-slate-100 pt-2 text-[11px] font-medium text-slate-500">
                           {`${targetInv.guardian_name ? `Guardian: ${targetInv.guardian_name} • ` : ""}Adm ${targetInv.admission_no} • ${targetInv.class_name} ${targetInv.section_name}`}
                         </span>
                       </div>
-                    </div>
+                    </Link>
                     <StatCard
                       label="Total Fee"
                       value={inr(totNet)}
