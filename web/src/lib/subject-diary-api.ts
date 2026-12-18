@@ -229,6 +229,11 @@ export interface GeneralMinutesOfMeetingResponse {
   };
   can_edit_meetings: boolean;
   sheet: SubjectDiarySheetRecord | null;
+  archive?: Array<{
+    session_id: string;
+    session_name: string;
+    meetings: Array<Record<string, unknown>>;
+  }>;
 }
 
 export function getGeneralMinutesOfMeeting(): Promise<GeneralMinutesOfMeetingResponse> {

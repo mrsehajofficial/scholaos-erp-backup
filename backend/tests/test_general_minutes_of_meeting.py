@@ -220,6 +220,13 @@ async def test_general_minutes_of_meeting_school_wide_and_admin_only(
     )
     assert forbid_delete.status_code == 403, forbid_delete.text
 
+    # Admin cannot wipe meeting records either
+    admin_delete = await client.delete(
+        f"/api/v1/register/subject-diary/allocations/{cs_evs_id}/sheets/minutes_of_meeting/default",
+        headers=h_admin,
+    )
+    assert admin_delete.status_code == 409, admin_delete.text
+
     # 2. Admin saves General Staff Minutes of Meeting once (not subject-wise)
     save_res = await client.put(
         "/api/v1/register/subject-diary/minutes-of-meeting",
@@ -274,3 +281,43 @@ async def test_general_minutes_of_meeting_school_wide_and_admin_only(
         gm_t3["sheet"]["entries_json"]["meetings"][0]["agenda"]
         == "General Monthly Staff Meeting — Exam & Diary Review"
     )
+
+
+def test_merge_meetings_is_append_only_and_keeps_revisions() -> None:
+    import uuid
+
+    from app.modules.register.subject_diary_service import _merge_meetings
+
+    actor = uuid.uuid4()
+    first = _merge_meetings(
+        [],
+        [
+            {"id": "a", "date": "2026-04-10", "agenda": "April staff meeting", "minutes": "Plan"},
+            {"id": "blank", "date": "2026-04-11", "agenda": "", "minutes": ""},
+        ],
+        actor_name="Admin",
+        actor_id=actor,
+    )
+    assert [m["id"] for m in first] == ["a"]  # blank placeholder ignored
+
+    # Saving a payload that only contains a NEW meeting must keep the old one
+    second = _merge_meetings(
+        first,
+        [{"id": "b", "date": "2026-05-02", "agenda": "May meeting", "minutes": "Exams"}],
+        actor_name="Admin",
+        actor_id=actor,
+    )
+    assert [m["id"] for m in second] == ["a", "b"]
+
+    # Editing keeps the previous version as a revision
+    third = _merge_meetings(
+        second,
+        [{"id": "a", "date": "2026-04-10", "agenda": "April staff meeting", "minutes": "Plan v2"}],
+        actor_name="Admin",
+        actor_id=actor,
+    )
+    a = next(m for m in third if m["id"] == "a")
+    assert a["minutes"] == "Plan v2"
+    assert len(a["revisions"]) == 1
+    assert a["revisions"][0]["minutes"] == "Plan"
+    assert len(third) == 2

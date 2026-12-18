@@ -77,3 +77,43 @@ class ProgressNoteUpdatePayload(BaseModel):
     tone: ProgressTone = "improving"
     highlights: list[str] = Field(default_factory=list)
     remarks: str = Field(default="", max_length=2000)
+
+
+ComplaintConsentMode = Literal["in_person", "phone", "written", "whatsapp"]
+
+
+class ComplaintCreatePayload(BaseModel):
+    complaint_date: date | None = None
+    student_id: uuid.UUID | None = None
+    student_name: str = Field(default="", max_length=160)
+    class_label: str = Field(default="", max_length=80)
+    complaint_details: str = Field(min_length=3, max_length=4000)
+    assigned_to_user_id: uuid.UUID | None = None
+
+
+class ComplaintUpdatePayload(BaseModel):
+    """Admin-only edits while a complaint is pending."""
+
+    complaint_details: str | None = Field(default=None, min_length=3, max_length=4000)
+    assigned_to_user_id: uuid.UUID | None = None
+    clear_assignment: bool = False
+    remarks: str | None = Field(default=None, max_length=2000)
+    resolution: str | None = Field(default=None, max_length=4000)
+
+
+class ComplaintNotePayload(BaseModel):
+    note: str = Field(min_length=2, max_length=2000)
+
+
+class ComplaintClosePayload(BaseModel):
+    resolution: str = Field(min_length=3, max_length=4000)
+    resolution_date: date | None = None
+    remarks: str = Field(default="", max_length=2000)
+    parent_consent_given: bool
+    parent_consent_by: str = Field(default="", max_length=160)
+    parent_consent_mode: ComplaintConsentMode | None = None
+    parent_consent_note: str = Field(default="", max_length=2000)
+
+
+class ComplaintReopenPayload(BaseModel):
+    reason: str = Field(min_length=3, max_length=2000)

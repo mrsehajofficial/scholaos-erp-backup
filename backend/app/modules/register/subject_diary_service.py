@@ -26,6 +26,7 @@ from app.modules.academics.models import (
     TimetableSlot,
 )
 from app.modules.academics.scopes import assert_can_access_student, get_teacher_profile
+from app.modules.audit.service import record_audit_event
 from app.modules.auth.dependencies import AuthPrincipal
 from app.modules.examinations.models import Assessment, Mark
 from app.modules.rbac.evaluator import compute_effective_access
@@ -94,8 +95,8 @@ async def _load_general_minutes_sheet(
                     "updated_at": stored.get("updated_at"),
                 }
 
-    # Backwards-compatible fallback to any legacy per-diary minutes_of_meeting row
-    legacy_row = (
+    # Backwards-compatible fallback: union every legacy per-diary minutes_of_meeting row
+    legacy_rows = (
         (
             await session.execute(
                 select(SubjectTeacherDiarySheet)
@@ -104,16 +105,78 @@ async def _load_general_minutes_sheet(
                     SubjectTeacherDiarySheet.academic_session_id == academic_session_id,
                     SubjectTeacherDiarySheet.page_type == "minutes_of_meeting",
                 )
-                .order_by(SubjectTeacherDiarySheet.updated_at.desc())
-                .limit(1)
+                .order_by(SubjectTeacherDiarySheet.updated_at.asc())
             )
         )
         .scalars()
-        .first()
+        .all()
     )
-    if legacy_row is not None:
-        return _serialize_diary_sheet(legacy_row)
-    return None
+    if not legacy_rows:
+        return None
+    by_id: dict[str, Any] = {}
+    for row in legacy_rows:
+        for m in (row.entries_json or {}).get("meetings") or []:
+            if isinstance(m, dict) and m.get("id"):
+                by_id[str(m["id"])] = m
+    sheet = _serialize_diary_sheet(legacy_rows[-1])
+    sheet["entries_json"] = {"meetings": list(by_id.values())}
+    return sheet
+
+
+_MEETING_FIELDS = ("date", "agenda", "chaired_by", "minutes")
+
+
+def _merge_meetings(
+    existing: list[Any],
+    incoming: list[Any],
+    *,
+    actor_name: str,
+    actor_id: uuid.UUID,
+) -> list[dict[str, Any]]:
+    """Append-only merge: meetings are never removed; edits keep prior versions as revisions."""
+    now_iso = datetime.now(UTC).isoformat()
+    merged: dict[str, dict[str, Any]] = {}
+    for m in existing:
+        if isinstance(m, dict) and m.get("id"):
+            merged[str(m["id"])] = dict(m)
+
+    for raw in incoming:
+        if not isinstance(raw, dict):
+            continue
+        mid = str(raw.get("id") or uuid.uuid4())
+        new_vals = {k: str(raw.get(k) or "").strip() for k in _MEETING_FIELDS}
+        old = merged.get(mid)
+        if old is None:
+            if not new_vals["agenda"] and not new_vals["minutes"]:
+                continue  # ignore blank placeholder rows
+            merged[mid] = {
+                "id": mid,
+                **new_vals,
+                "created_at": now_iso,
+                "created_by": actor_name,
+                "created_by_user_id": str(actor_id),
+                "revisions": [],
+            }
+            continue
+        if any(str(old.get(k) or "").strip() != new_vals[k] for k in _MEETING_FIELDS):
+            revisions = list(old.get("revisions") or [])
+            revisions.append(
+                {
+                    "saved_at": old.get("last_edited_at") or old.get("created_at"),
+                    "saved_by": old.get("last_edited_by") or old.get("created_by") or "",
+                    **{k: str(old.get(k) or "") for k in _MEETING_FIELDS},
+                }
+            )
+            old.update(new_vals)
+            old["revisions"] = revisions
+            old["last_edited_at"] = now_iso
+            old["last_edited_by"] = actor_name
+            merged[mid] = old
+
+    return sorted(
+        merged.values(),
+        key=lambda m: (str(m.get("date") or ""), str(m.get("created_at") or "")),
+    )
 
 
 async def _save_general_minutes_sheet(
@@ -123,6 +186,7 @@ async def _save_general_minutes_sheet(
     academic_session_id: uuid.UUID,
     payload: SubjectDiarySheetUpsertPayload,
     actor_user_id: uuid.UUID,
+    actor_name: str = "",
 ) -> dict[str, Any]:
     """Persist school-wide General Minutes of Meeting (visible to all teachers, Admin-only edit)."""
     settings_row = (
@@ -133,6 +197,7 @@ async def _save_general_minutes_sheet(
         session.add(settings_row)
         await session.flush()
 
+    existing_sheet = await _load_general_minutes_sheet(session, school_id, academic_session_id)
     now_iso = datetime.now(UTC).isoformat()
     sheet_obj: dict[str, Any] = {
         "id": f"gm-{academic_session_id}",
@@ -140,7 +205,14 @@ async def _save_general_minutes_sheet(
         "sheet_key": "default",
         "title": payload.title.strip() or "General Staff Minutes of Meeting",
         "columns_json": payload.columns_json or [],
-        "entries_json": payload.entries_json or {"meetings": []},
+        "entries_json": {
+            "meetings": _merge_meetings(
+                list(((existing_sheet or {}).get("entries_json") or {}).get("meetings") or []),
+                list((payload.entries_json or {}).get("meetings") or []),
+                actor_name=actor_name,
+                actor_id=actor_user_id,
+            )
+        },
         "meta_json": {
             **(payload.meta_json or {}),
             "scope": "school_wide",
@@ -174,6 +246,43 @@ async def _save_general_minutes_sheet(
     return sheet_obj
 
 
+async def _general_minutes_archive(
+    session: AsyncSession, school_id: uuid.UUID, active_session_id: uuid.UUID
+) -> list[dict[str, Any]]:
+    """Meetings recorded in earlier academic sessions (read-only history)."""
+    settings_row = (
+        await session.execute(select(SchoolSettings).where(SchoolSettings.school_id == school_id))
+    ).scalar_one_or_none()
+    cal = settings_row.academic_calendar_json if settings_row is not None else None
+    gm_map = cal.get("general_minutes_of_meeting") if isinstance(cal, dict) else None
+    if not isinstance(gm_map, dict):
+        return []
+    names = {
+        str(a.id): a.name
+        for a in (
+            await session.execute(
+                select(AcademicSession).where(AcademicSession.school_id == school_id)
+            )
+        )
+        .scalars()
+        .all()
+    }
+    out: list[dict[str, Any]] = []
+    for sid, stored in gm_map.items():
+        if sid == str(active_session_id) or not isinstance(stored, dict):
+            continue
+        meetings = (stored.get("entries_json") or {}).get("meetings") or []
+        if meetings:
+            out.append(
+                {
+                    "session_id": sid,
+                    "session_name": names.get(sid, "Earlier session"),
+                    "meetings": meetings,
+                }
+            )
+    return sorted(out, key=lambda r: r["session_name"], reverse=True)
+
+
 async def get_general_minutes_of_meeting(
     session: AsyncSession, principal: AuthPrincipal
 ) -> dict[str, Any]:
@@ -197,6 +306,7 @@ async def get_general_minutes_of_meeting(
         },
         "can_edit_meetings": _can_admin_edit(principal),
         "sheet": sheet,
+        "archive": await _general_minutes_archive(session, school_id, acad_session.id),
     }
 
 
@@ -218,13 +328,27 @@ async def upsert_general_minutes_of_meeting(
 
     school_id = require_school_id(principal)
     acad_session = await resolve_active_session(session, school_id)
-    return await _save_general_minutes_sheet(
+    saved = await _save_general_minutes_sheet(
         session,
         school_id=school_id,
         academic_session_id=acad_session.id,
         payload=payload,
         actor_user_id=principal.user.id,
+        actor_name=principal.user.full_name,
     )
+    await record_audit_event(
+        session,
+        actor=principal.user,
+        action="minutes_of_meeting.saved",
+        resource_type="minutes_of_meeting",
+        resource_id=acad_session.id,
+        school_id=school_id,
+        after_state={
+            "session": acad_session.name,
+            "meetings_count": len((saved.get("entries_json") or {}).get("meetings") or []),
+        },
+    )
+    return saved
 
 
 async def _get_allocation_and_access(
@@ -853,31 +977,14 @@ async def delete_subject_diary_sheet(
                 title="Admin Access Required",
                 detail="Only the School Administrator can modify general Minutes of Meeting.",
             )
-        acad_session = await resolve_active_session(session, school_id)
-        settings_row = (
-            await session.execute(
-                select(SchoolSettings).where(SchoolSettings.school_id == school_id)
-            )
-        ).scalar_one_or_none()
-        if settings_row is not None and isinstance(settings_row.academic_calendar_json, dict):
-            cur_cal = dict(settings_row.academic_calendar_json)
-            cur_gm = (
-                dict(cur_cal["general_minutes_of_meeting"])
-                if isinstance(cur_cal.get("general_minutes_of_meeting"), dict)
-                else {}
-            )
-            cur_gm.pop(str(acad_session.id), None)
-            cur_cal["general_minutes_of_meeting"] = cur_gm
-            settings_row.academic_calendar_json = cur_cal
-        await session.execute(
-            delete(SubjectTeacherDiarySheet).where(
-                SubjectTeacherDiarySheet.school_id == school_id,
-                SubjectTeacherDiarySheet.academic_session_id == acad_session.id,
-                SubjectTeacherDiarySheet.page_type == "minutes_of_meeting",
-            )
+        raise AppError(
+            status_code=status.HTTP_409_CONFLICT,
+            title="Meeting Records Are Permanent",
+            detail=(
+                "Minutes of Meeting are kept permanently. Add a new meeting record or "
+                "edit an existing one — earlier versions are preserved automatically."
+            ),
         )
-        await session.flush()
-        return {"deleted": True, "page_type": page_type, "sheet_key": "default"}
 
     (
         cs,

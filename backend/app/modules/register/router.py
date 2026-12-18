@@ -8,6 +8,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.modules.auth.dependencies import AuthPrincipal, get_current_principal
+from app.modules.register.complaint_service import (
+    add_complaint_note,
+    close_complaint,
+    complaint_lookups,
+    create_complaint,
+    get_complaint_detail,
+    list_complaints,
+    reopen_complaint,
+    update_complaint,
+)
 from app.modules.register.ldp_register_service import (
     delete_ldp_sheet,
     get_ldp_section_workspace,
@@ -16,6 +26,11 @@ from app.modules.register.ldp_register_service import (
     upsert_ldp_sheet,
 )
 from app.modules.register.schemas import (
+    ComplaintClosePayload,
+    ComplaintCreatePayload,
+    ComplaintNotePayload,
+    ComplaintReopenPayload,
+    ComplaintUpdatePayload,
     LdpRegisterPageType,
     LdpSheetUpsertPayload,
     ProgressNoteCreatePayload,
@@ -312,3 +327,102 @@ async def get_single_student_ldp_records(
 ) -> dict[str, Any]:
     """Return an individual student's LDP stage observations (/15) and duty allotments."""
     return await get_student_ldp_records(session, principal, student_id)
+
+
+# ==============================================================================
+# Register #4: Complaint Register (any staff registers, only Admin closes)
+# ==============================================================================
+
+
+@router.get("/complaints")
+async def get_complaint_register(
+    status_filter: str | None = Query(default=None, alias="status"),
+    q: str | None = Query(default=None, max_length=120),
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """List complaints (Admin/Principal: all; teachers: the ones they raised or are assigned)."""
+    return await list_complaints(session, principal, status_filter=status_filter, q=q)
+
+
+@router.get("/complaints/lookups")
+async def get_complaint_lookups(
+    q: str | None = Query(default=None, max_length=80),
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Student search and staff list used by the complaint form."""
+    return await complaint_lookups(session, principal, q)
+
+
+@router.post("/complaints", status_code=status.HTTP_201_CREATED)
+async def register_complaint(
+    payload: ComplaintCreatePayload,
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Register a new complaint (any staff member). It stays Pending until the Admin closes it."""
+    result = await create_complaint(session, principal, payload)
+    await session.commit()
+    return result
+
+
+@router.get("/complaints/{complaint_id}")
+async def get_single_complaint(
+    complaint_id: uuid.UUID,
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Complaint with its full, permanent history timeline."""
+    return await get_complaint_detail(session, principal, complaint_id)
+
+
+@router.post("/complaints/{complaint_id}/notes")
+async def add_note_to_complaint(
+    complaint_id: uuid.UUID,
+    payload: ComplaintNotePayload,
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    result = await add_complaint_note(session, principal, complaint_id, payload)
+    await session.commit()
+    return result
+
+
+@router.patch("/complaints/{complaint_id}")
+async def edit_complaint(
+    complaint_id: uuid.UUID,
+    payload: ComplaintUpdatePayload,
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Admin-only: assign, edit details/remarks while the complaint is pending."""
+    result = await update_complaint(session, principal, complaint_id, payload)
+    await session.commit()
+    return result
+
+
+@router.post("/complaints/{complaint_id}/close")
+async def close_single_complaint(
+    complaint_id: uuid.UUID,
+    payload: ComplaintClosePayload,
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Admin-only: close a complaint after the parent's permission is recorded."""
+    result = await close_complaint(session, principal, complaint_id, payload)
+    await session.commit()
+    return result
+
+
+@router.post("/complaints/{complaint_id}/reopen")
+async def reopen_single_complaint(
+    complaint_id: uuid.UUID,
+    payload: ComplaintReopenPayload,
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Admin-only: reopen a closed complaint (the previous closure stays in its history)."""
+    result = await reopen_complaint(session, principal, complaint_id, payload)
+    await session.commit()
+    return result

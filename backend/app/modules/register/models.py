@@ -5,11 +5,13 @@ from datetime import date, datetime
 from typing import Any
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     Date,
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
+    Integer,
     String,
     Text,
     UniqueConstraint,
@@ -307,4 +309,104 @@ class LdpObservationSheet(Base):
         nullable=False,
         server_default=func.now(),
         onupdate=func.now(),
+    )
+
+
+class Complaint(Base):
+    """Permanent Complaint Register entry (never deleted; closed entries keep full history)."""
+
+    __tablename__ = "complaints"
+    __table_args__ = (
+        UniqueConstraint("school_id", "complaint_no", name="uq_complaints_school_no"),
+        UniqueConstraint("school_id", "id", name="uq_complaints_school_id_id"),
+        CheckConstraint("status IN ('pending', 'closed')", name="ck_complaints_status_valid"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    school_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("schools.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    academic_session_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    complaint_no: Mapped[int] = mapped_column(Integer, nullable=False)
+    complaint_date: Mapped[date] = mapped_column(Date, nullable=False)
+    student_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("students.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    student_name: Mapped[str] = mapped_column(String(160), nullable=False)
+    class_label: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+    admission_no: Mapped[str] = mapped_column(String(48), nullable=False, default="")
+    guardian_name: Mapped[str] = mapped_column(String(160), nullable=False, default="")
+    complaint_details: Mapped[str] = mapped_column(Text, nullable=False)
+    raised_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    raised_by_name: Mapped[str] = mapped_column(String(160), nullable=False, default="")
+    assigned_to_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    assigned_to_name: Mapped[str] = mapped_column(String(160), nullable=False, default="")
+    status: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="pending", server_default="pending", index=True
+    )
+    resolution: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    resolution_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    remarks: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    parent_consent_given: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    parent_consent_by: Mapped[str] = mapped_column(String(160), nullable=False, default="")
+    parent_consent_mode: Mapped[str] = mapped_column(String(32), nullable=False, default="")
+    parent_consent_note: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    closed_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    closed_by_name: Mapped[str] = mapped_column(String(160), nullable=False, default="")
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    reopen_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+
+class ComplaintEvent(Base):
+    """Append-only history line for a complaint (registered / assigned / note / closed / ...)."""
+
+    __tablename__ = "complaint_events"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["school_id", "complaint_id"],
+            ["complaints.school_id", "complaints.id"],
+            name="fk_complaint_events_school_complaint",
+            ondelete="CASCADE",
+        ),
+        CheckConstraint(
+            "event_type IN ('registered', 'assigned', 'updated', 'note', 'closed', 'reopened')",
+            name="ck_complaint_events_type_valid",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    school_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("schools.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    complaint_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False, index=True)
+    event_type: Mapped[str] = mapped_column(String(24), nullable=False)
+    actor_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    actor_name: Mapped[str] = mapped_column(String(160), nullable=False, default="")
+    actor_role: Mapped[str] = mapped_column(String(32), nullable=False, default="")
+    note: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    data_json: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default="{}"
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
     )

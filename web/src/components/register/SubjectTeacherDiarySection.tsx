@@ -19,6 +19,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, Badge, Button, Card } from "@/components/ui/primitives";
 import {
   evaluateSplitMarks,
+  getGeneralMinutesOfMeeting,
   getSubjectDiaryWorkspace,
   isAbsentMark,
   listSubjectDiaryAllocations,
@@ -79,6 +80,56 @@ interface MeetingMinuteEntry {
   chaired_by: string;
   minutes: string;
   signature: string;
+  created_at?: string;
+  created_by?: string;
+  last_edited_at?: string;
+  last_edited_by?: string;
+  revisions?: MeetingRevision[];
+}
+
+interface MeetingRevision {
+  saved_at?: string | null;
+  saved_by?: string;
+  date: string;
+  agenda: string;
+  chaired_by: string;
+  minutes: string;
+}
+
+function formatStamp(iso?: string | null): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString("en-IN");
+}
+
+function MeetingHistory({ m }: { m: MeetingMinuteEntry }) {
+  const revs = m.revisions ?? [];
+  if (!m.created_at && revs.length === 0) return null;
+  return (
+    <details className="rounded-md border border-slate-200 bg-slate-50/60 px-3 py-2 text-[11px] text-slate-600 print:hidden">
+      <summary className="cursor-pointer font-semibold text-slate-700">
+        Record history — added {formatStamp(m.created_at)} by {m.created_by || "Administrator"}
+        {revs.length > 0 ? ` • ${revs.length} earlier version${revs.length > 1 ? "s" : ""}` : ""}
+      </summary>
+      <div className="mt-2 space-y-2">
+        {m.last_edited_at ? (
+          <p>
+            Last edited {formatStamp(m.last_edited_at)} by {m.last_edited_by || "Administrator"}
+          </p>
+        ) : null}
+        {[...revs].reverse().map((r, i) => (
+          <div key={`${r.saved_at ?? "v"}-${i}`} className="rounded border border-slate-200 bg-white p-2">
+            <p className="font-semibold text-slate-700">
+              Earlier version — saved {formatStamp(r.saved_at)}
+              {r.saved_by ? ` by ${r.saved_by}` : ""}
+            </p>
+            <p className="mt-0.5 font-medium text-slate-800">{r.agenda || "—"}</p>
+            <p className="whitespace-pre-wrap">{r.minutes || "—"}</p>
+          </div>
+        ))}
+      </div>
+    </details>
+  );
 }
 
 const CHECK_CYCLE = ["", "✓", "—", "✗", "Ab"] as const;
@@ -243,6 +294,9 @@ export function SubjectTeacherDiarySection() {
     null,
   );
   const [sessionName, setSessionName] = useState("");
+  const [minutesArchive, setMinutesArchive] = useState<
+    Array<{ session_id: string; session_name: string; meetings: MeetingMinuteEntry[] }>
+  >([]);
   const [selectedCsId, setSelectedCsId] = useState<string>("");
   const [workspace, setWorkspace] = useState<SubjectDiaryWorkspaceResponse | null>(null);
 
@@ -288,6 +342,21 @@ export function SubjectTeacherDiarySection() {
   useEffect(() => {
     void loadAllocations();
   }, [loadAllocations]);
+
+  useEffect(() => {
+    if (activeView !== "minutes_of_meeting") return;
+    let cancelled = false;
+    getGeneralMinutesOfMeeting()
+      .then((res) => {
+        if (!cancelled) setMinutesArchive((res.archive ?? []) as unknown as typeof minutesArchive);
+      })
+      .catch(() => {
+        if (!cancelled) setMinutesArchive([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeView]);
 
   const loadWorkspace = useCallback(async (csId: string) => {
     if (!csId) return;
@@ -709,7 +778,8 @@ export function SubjectTeacherDiarySection() {
               <span>
                 <strong>General School-Wide Staff Meetings</strong> — Not subject-wise. All
                 discussion points entered by the Administrator appear automatically across every
-                teacher&apos;s diary.
+                teacher&apos;s diary. Meeting records are permanent: new meetings keep adding up,
+                edits keep the earlier version, and nothing is ever deleted.
               </span>
             </div>
             {!canEditMeetings ? (
@@ -1925,8 +1995,7 @@ export function SubjectTeacherDiarySection() {
                                 }}
                                 className="rounded border border-slate-300 bg-white px-2 py-1 text-xs"
                               />
-                              {((draft.entries_json.meetings as MeetingMinuteEntry[]) ?? [])
-                                .length > 1 ? (
+                              {!m.created_at ? (
                                 <button
                                   type="button"
                                   onClick={() => {
@@ -2021,6 +2090,7 @@ export function SubjectTeacherDiarySection() {
                               className="w-full rounded border border-slate-300 bg-white p-2.5 text-xs leading-relaxed"
                             />
                           </div>
+                          <MeetingHistory m={m} />
                         </div>
                       ),
                     )}
@@ -2087,12 +2157,47 @@ export function SubjectTeacherDiarySection() {
                               {m.minutes || "—"}
                             </div>
                           </div>
+                          <MeetingHistory m={m} />
                         </div>
                       ))}
                     </div>
                   );
                 })()
               )}
+
+              {minutesArchive.length > 0 ? (
+                <div className="space-y-2 border-t border-slate-200 pt-4">
+                  <p className="text-xs font-extrabold text-slate-900">
+                    Earlier Sessions — Meeting Archive
+                  </p>
+                  {minutesArchive.map((arc) => (
+                    <details
+                      key={arc.session_id}
+                      className="rounded-lg border border-slate-200 bg-slate-50/50 px-3 py-2"
+                    >
+                      <summary className="cursor-pointer text-xs font-bold text-slate-800">
+                        Session {arc.session_name} • {arc.meetings.length} meeting
+                        {arc.meetings.length > 1 ? "s" : ""}
+                      </summary>
+                      <div className="mt-2 space-y-2">
+                        {arc.meetings.map((m, i) => (
+                          <div
+                            key={m.id || `${arc.session_id}-${i}`}
+                            className="rounded-md border border-slate-200 bg-white p-3 text-xs"
+                          >
+                            <p className="font-bold text-slate-900">
+                              {m.date || "—"} — {m.agenda || "General Staff Meeting"}
+                            </p>
+                            <p className="mt-1 whitespace-pre-wrap text-slate-700">
+                              {m.minutes || "—"}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    </details>
+                  ))}
+                </div>
+              ) : null}
             </div>
           ) : null}
         </Card>
