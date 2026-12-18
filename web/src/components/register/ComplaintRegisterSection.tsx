@@ -283,7 +283,16 @@ export function ComplaintRegisterSection() {
                     <td className="max-w-[260px] px-3 py-2.5 text-slate-700">
                       {c.complaint_details}
                     </td>
-                    <td className="px-3 py-2.5">{c.raised_by_name || "—"}</td>
+                    <td className="px-3 py-2.5">
+                      <div className="font-medium text-slate-900">
+                        {c.received_by_name || c.raised_by_name || "—"}
+                      </div>
+                      {c.raised_by_name && c.raised_by_name !== c.received_by_name ? (
+                        <div className="text-[11px] text-slate-500">
+                          Entered by {c.raised_by_name}
+                        </div>
+                      ) : null}
+                    </td>
                     <td className="px-3 py-2.5">{c.assigned_to_name || "—"}</td>
                     <td className="max-w-[220px] px-3 py-2.5 text-slate-700">
                       {c.status === "closed" ? c.resolution : "—"}
@@ -344,6 +353,8 @@ function RegisterForm({
   const [manualClass, setManualClass] = useState("");
   const [details, setDetails] = useState("");
   const [assignee, setAssignee] = useState("");
+  const [receiver, setReceiver] = useState("");
+  const [receiverOther, setReceiverOther] = useState("");
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -360,7 +371,8 @@ function RegisterForm({
   }, [query, picked]);
 
   const studentOk = picked !== null || manualName.trim().length > 0;
-  const canSubmit = studentOk && details.trim().length >= 3 && !saving;
+  const receiverOk = receiver !== "__other" || receiverOther.trim().length > 0;
+  const canSubmit = studentOk && receiverOk && details.trim().length >= 3 && !saving;
 
   async function submit() {
     setSaving(true);
@@ -373,6 +385,8 @@ function RegisterForm({
         class_label: picked ? undefined : manualClass.trim(),
         complaint_details: details.trim(),
         assigned_to_user_id: assignee || null,
+        received_by_user_id: receiver && receiver !== "__other" ? receiver : null,
+        received_by_name: receiver === "__other" ? receiverOther.trim() : undefined,
       });
       onCreated(created);
     } catch (err) {
@@ -477,6 +491,32 @@ function RegisterForm({
 
       <div className="grid gap-3 sm:grid-cols-2">
         <Select
+          label="Received By"
+          value={receiver}
+          onChange={(e) => setReceiver(e.target.value)}
+        >
+          <option value="">Myself (the person logged in)</option>
+          {staff.map((s) => (
+            <option key={s.user_id} value={s.user_id}>
+              {s.name}
+            </option>
+          ))}
+          <option value="__other">Someone else (type name)…</option>
+        </Select>
+        {receiver === "__other" ? (
+          <Input
+            label="Name of person who received it"
+            value={receiverOther}
+            onChange={(e) => setReceiverOther(e.target.value)}
+            placeholder="e.g. Front desk — Mrs. Rekha"
+          />
+        ) : (
+          <div />
+        )}
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Select
           label="Assign To (optional)"
           value={assignee}
           onChange={(e) => setAssignee(e.target.value)}
@@ -498,8 +538,9 @@ function RegisterForm({
         </div>
       </div>
       <p className="text-[11px] text-slate-500">
-        You will be recorded as the person who received this complaint. The Administrator is
-        notified and the complaint stays Pending until it is closed.
+        &quot;Received By&quot; is the person who took the complaint from the parent. Your own
+        login is always saved separately as who entered it. The Administrator is notified and the
+        complaint stays Pending until it is closed.
       </p>
     </Card>
   );
@@ -636,8 +677,14 @@ function ComplaintDetail({
         <div className="space-y-1 rounded-lg border border-slate-200 bg-slate-50/60 p-3 text-xs">
           <p>
             <span className="text-slate-500">Received by:</span>{" "}
-            <strong>{c.raised_by_name || "—"}</strong>
+            <strong>{c.received_by_name || c.raised_by_name || "—"}</strong>
           </p>
+          {c.raised_by_name && c.raised_by_name !== c.received_by_name ? (
+            <p>
+              <span className="text-slate-500">Entered in ERP by:</span>{" "}
+              <strong>{c.raised_by_name}</strong>
+            </p>
+          ) : null}
           <p>
             <span className="text-slate-500">Assigned to:</span>{" "}
             <strong>{c.assigned_to_name || "Not assigned"}</strong>

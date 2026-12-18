@@ -89,6 +89,9 @@ class ComplaintCreatePayload(BaseModel):
     class_label: str = Field(default="", max_length=80)
     complaint_details: str = Field(min_length=3, max_length=4000)
     assigned_to_user_id: uuid.UUID | None = None
+    # Who actually received the complaint (defaults to the logged-in person registering it)
+    received_by_user_id: uuid.UUID | None = None
+    received_by_name: str = Field(default="", max_length=160)
 
 
 class ComplaintUpdatePayload(BaseModel):

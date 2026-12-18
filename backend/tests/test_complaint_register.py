@@ -126,6 +126,7 @@ async def test_complaint_lifecycle_permissions_and_permanent_history(
     assert c["class_label"] == "1st - Uranus"
     assert c["guardian_name"] == "Bhal Singh"
     assert c["raised_by_name"] == "Gurpreet Kaur"
+    assert c["received_by_name"] == "Gurpreet Kaur"  # defaults to the person registering
     assert c["can_close"] is False
     assert [e["event_type"] for e in c["events"]] == ["registered"]
 
@@ -141,13 +142,29 @@ async def test_complaint_lifecycle_permissions_and_permanent_history(
     )
     assert r2.status_code == 201, r2.text
     assert r2.json()["complaint_no"] == 2
+    assert r2.json()["received_by_name"] == "Monika"
+
+    # Reception logs a complaint it received; typed receiver is kept, entry user stays separate
+    r3 = await client.post(
+        "/api/v1/register/complaints",
+        headers=h_t1,
+        json={
+            "student_name": "Sameer",
+            "class_label": "8th",
+            "complaint_details": "Will not continue in school.",
+            "received_by_name": "Front desk — Mrs. Rekha",
+        },
+    )
+    assert r3.status_code == 201, r3.text
+    assert r3.json()["received_by_name"] == "Front desk — Mrs. Rekha"
+    assert r3.json()["raised_by_name"] == "Gurpreet Kaur"
 
     # 2. Visibility: teachers see only what they raised/are assigned; admin sees all
     t2_list = (await client.get("/api/v1/register/complaints", headers=h_t2)).json()
     assert [x["complaint_no"] for x in t2_list["complaints"]] == [2]
     assert (await client.get(f"/api/v1/register/complaints/{cid}", headers=h_t2)).status_code == 404
     admin_list = (await client.get("/api/v1/register/complaints", headers=h_admin)).json()
-    assert admin_list["summary"]["pending"] == 2
+    assert admin_list["summary"]["pending"] == 3
     assert admin_list["is_admin"] is True
 
     # 3. Admin got notified

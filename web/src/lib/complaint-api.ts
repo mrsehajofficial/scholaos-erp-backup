@@ -31,6 +31,8 @@ export interface ComplaintRecord {
   guardian_name: string;
   complaint_details: string;
   raised_by_name: string;
+  received_by_user_id?: string | null;
+  received_by_name: string;
   assigned_to_user_id: string | null;
   assigned_to_name: string;
   status: ComplaintStatus;
@@ -94,6 +96,8 @@ export function createComplaint(payload: {
   class_label?: string;
   complaint_details: string;
   assigned_to_user_id?: string | null;
+  received_by_user_id?: string | null;
+  received_by_name?: string;
 }) {
   return apiRequest<ComplaintRecord>("/register/complaints", {
     method: "POST",

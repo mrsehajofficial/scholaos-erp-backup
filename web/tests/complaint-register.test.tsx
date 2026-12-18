@@ -21,6 +21,7 @@ function complaint(over: Record<string, unknown> = {}) {
     guardian_name: "Bhal Singh",
     complaint_details: "Using mobile phone in class.",
     raised_by_name: "Gurpreet Kaur",
+    received_by_name: "Front desk — Mrs. Rekha",
     assigned_to_user_id: null,
     assigned_to_name: "",
     status: "pending",
@@ -118,6 +119,9 @@ describe("ComplaintRegisterSection", () => {
     render(<ComplaintRegisterSection />);
     expect(await screen.findByText("Using mobile phone in class.")).toBeInTheDocument();
     expect(screen.getAllByText("Pending").length).toBeGreaterThan(0);
+    // who received it is shown, with who typed it into the ERP underneath
+    expect(screen.getAllByText("Front desk — Mrs. Rekha").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Entered by Gurpreet Kaur").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Closed").length).toBeGreaterThan(0);
     expect(screen.getByText("Now talking politely.")).toBeInTheDocument();
     expect(screen.getByText(/Mother — Mrs\. Devi/)).toBeInTheDocument();
@@ -181,6 +185,10 @@ describe("ComplaintRegisterSection", () => {
     fireEvent.change(screen.getByLabelText("Or type name (if not in ERP)"), {
       target: { value: "Ronit" },
     });
+    fireEvent.change(screen.getByLabelText("Received By"), { target: { value: "__other" } });
+    fireEvent.change(screen.getByLabelText("Name of person who received it"), {
+      target: { value: "Front desk — Mrs. Rekha" },
+    });
     fireEvent.change(screen.getByLabelText("Complaint Details"), {
       target: { value: "Parents say they will not continue in this school." },
     });
@@ -189,6 +197,7 @@ describe("ComplaintRegisterSection", () => {
     await waitFor(() => {
       const post = calls.find((c) => c.path === "/register/complaints" && c.body !== null);
       expect(post?.body?.student_name).toBe("Ronit");
+      expect(post?.body?.received_by_name).toBe("Front desk — Mrs. Rekha");
       expect(post?.body?.complaint_details).toContain("will not continue");
     });
   });

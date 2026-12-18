@@ -98,6 +98,8 @@ def _serialize(c: Complaint, *, viewer_id: uuid.UUID, admin: bool) -> dict[str, 
         "complaint_details": c.complaint_details,
         "raised_by_user_id": str(c.raised_by_user_id) if c.raised_by_user_id else None,
         "raised_by_name": c.raised_by_name,
+        "received_by_user_id": str(c.received_by_user_id) if c.received_by_user_id else None,
+        "received_by_name": c.received_by_name or c.raised_by_name,
         "assigned_to_user_id": str(c.assigned_to_user_id) if c.assigned_to_user_id else None,
         "assigned_to_name": c.assigned_to_name,
         "status": c.status,
@@ -194,7 +196,7 @@ async def _load(
     ).scalar_one_or_none()
     visible = c is not None and (
         _can_view_all(principal)
-        or principal.user.id in {c.raised_by_user_id, c.assigned_to_user_id}
+        or principal.user.id in {c.raised_by_user_id, c.received_by_user_id, c.assigned_to_user_id}
     )
     if c is None or not visible:
         raise AppError(
@@ -258,6 +260,7 @@ async def list_complaints(
         base = base.where(
             or_(
                 Complaint.raised_by_user_id == principal.user.id,
+                Complaint.received_by_user_id == principal.user.id,
                 Complaint.assigned_to_user_id == principal.user.id,
             )
         )
@@ -283,6 +286,7 @@ async def list_complaints(
                     r.admission_no,
                     r.complaint_details,
                     r.raised_by_name,
+                    r.received_by_name,
                     r.assigned_to_name,
                     r.resolution,
                 ]
@@ -421,6 +425,14 @@ async def create_complaint(
     if payload.assigned_to_user_id is not None:
         assignee = await _resolve_assignee(session, school_id, payload.assigned_to_user_id)
 
+    receiver_user_id: uuid.UUID | None = principal.user.id
+    receiver_name = principal.user.full_name
+    if payload.received_by_user_id is not None:
+        receiver = await _resolve_assignee(session, school_id, payload.received_by_user_id)
+        receiver_user_id, receiver_name = receiver.id, receiver.full_name
+    elif payload.received_by_name.strip():
+        receiver_user_id, receiver_name = None, payload.received_by_name.strip()
+
     next_no = (
         await session.execute(
             select(func.coalesce(func.max(Complaint.complaint_no), 0) + 1).where(
@@ -442,6 +454,8 @@ async def create_complaint(
         complaint_details=payload.complaint_details.strip(),
         raised_by_user_id=principal.user.id,
         raised_by_name=principal.user.full_name,
+        received_by_user_id=receiver_user_id,
+        received_by_name=receiver_name,
         assigned_to_user_id=assignee.id if assignee else None,
         assigned_to_name=assignee.full_name if assignee else "",
         status="pending",
@@ -460,6 +474,8 @@ async def create_complaint(
             "student_name": c.student_name,
             "class_label": c.class_label,
             "assigned_to": c.assigned_to_name,
+            "received_by": c.received_by_name,
+            "registered_by": c.raised_by_name,
         },
     )
     await record_audit_event(
@@ -474,6 +490,8 @@ async def create_complaint(
     recipients = await _admin_ids(session, school_id, exclude=principal.user.id)
     if assignee and assignee.id != principal.user.id:
         recipients.add(assignee.id)
+    if receiver_user_id and receiver_user_id != principal.user.id:
+        recipients.add(receiver_user_id)
     await _notify(
         session,
         school_id,
@@ -499,7 +517,11 @@ async def add_complaint_note(
 ) -> dict[str, Any]:
     c = await _load(session, principal, complaint_id)
     admin = is_complaint_admin(principal)
-    if not admin and principal.user.id not in {c.raised_by_user_id, c.assigned_to_user_id}:
+    if not admin and principal.user.id not in {
+        c.raised_by_user_id,
+        c.received_by_user_id,
+        c.assigned_to_user_id,
+    }:
         raise AppError(
             status_code=status.HTTP_403_FORBIDDEN,
             title="Not Allowed",
