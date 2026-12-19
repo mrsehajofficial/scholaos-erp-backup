@@ -33,6 +33,7 @@ from app.modules.rbac.router import router as rbac_router
 from app.modules.register.router import router as register_router
 from app.modules.reports.router import router as reports_router
 from app.modules.tenancy.router import platform_router, school_router
+from app.modules.tenancy.support_access import platform_support_router, school_support_router
 from app.modules.users.router import router as users_router
 
 
@@ -157,7 +158,9 @@ def create_app() -> FastAPI:
 
     app.include_router(auth_router, prefix=settings.api_v1_prefix)
     app.include_router(platform_router, prefix=settings.api_v1_prefix)
+    app.include_router(platform_support_router, prefix=settings.api_v1_prefix)
     app.include_router(school_router, prefix=settings.api_v1_prefix)
+    app.include_router(school_support_router, prefix=settings.api_v1_prefix)
     app.include_router(users_router, prefix=settings.api_v1_prefix)
     app.include_router(rbac_router, prefix=settings.api_v1_prefix)
     app.include_router(audit_router, prefix=settings.api_v1_prefix)

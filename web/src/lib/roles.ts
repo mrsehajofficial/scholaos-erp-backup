@@ -73,9 +73,12 @@ const STUDENT_NAV: RoleNavItem[] = [
 ];
 
 const SUPER_ADMIN_NAV: RoleNavItem[] = [
-  ADMIN_NAV[0],
-  { id: "security_forensics", label: "Security & Forensics", section: "Super Admin" },
-  ...ADMIN_NAV.slice(1),
+  { id: "overview", label: "Platform Overview", section: "Platform" },
+  { id: "schools", label: "Schools Directory", section: "Platform" },
+  { id: "billing", label: "Billing & Plans", section: "Platform" },
+  { id: "support_access", label: "School Access Grants", section: "Platform" },
+  { id: "security_forensics", label: "Security & Forensics", section: "Security" },
+  { id: "profile", label: "Profile", section: "Account" },
 ];
 
 export const ROLE_WORKSPACE_REGISTRY: Record<string, RoleWorkspaceConfig> = {
@@ -84,7 +87,7 @@ export const ROLE_WORKSPACE_REGISTRY: Record<string, RoleWorkspaceConfig> = {
     experience: "admin",
     routeSlug: "super-admin",
     displayName: "Super Admin",
-    tagline: "Live security forensics, school operations, people, academics, and finance",
+    tagline: "Multi-school platform console, billing, consent-gated support access, and forensics",
     navItems: SUPER_ADMIN_NAV,
   },
   school_admin: {

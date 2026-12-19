@@ -3,6 +3,7 @@
 import { DataExportCard } from "@/components/admin/DataExportCard";
 import { SubscriptionCard } from "@/components/admin/SubscriptionCard";
 import { SchoolBrandingCard } from "@/components/admin/SchoolBrandingCard";
+import { SchoolSupportAccessCard } from "@/components/admin/SchoolSupportAccessCard";
 import React, { useCallback, useEffect, useState } from "react";
 import { Alert, Badge, Button, Card, Input, PageHeader, Select } from "@/components/ui/primitives";
 import { AdminMigrationPanel } from "@/components/admin/AdminMigrationPanel";
@@ -328,6 +329,8 @@ export function AdminSettingsAndProfileFields() {
           </div>
         </form>
       </Card>
+
+      <SchoolSupportAccessCard />
 
       <AdminMigrationPanel />
     </div>

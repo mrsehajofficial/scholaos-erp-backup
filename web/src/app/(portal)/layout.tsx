@@ -17,6 +17,7 @@ import {
   GraduationCap,
   HeartHandshake,
   Image as ImageIcon,
+  KeyRound,
   LayoutDashboard,
   ListChecks,
   LogOut,
@@ -40,10 +41,22 @@ import { GlobalAIAssistantDrawer } from "@/components/ai/GlobalAIAssistantDrawer
 import { SubscriptionBanner } from "@/components/billing/SubscriptionBanner";
 import { useAuth } from "@/lib/auth-context";
 import { getApprovalsSummary } from "@/lib/approvals-api";
+import { type PlatformSchool, listPlatformSchools } from "@/lib/phase2-api";
+import {
+  SCHOOLS_LIST_CHANGED_EVENT,
+  SCHOOL_CHANGE_EVENT,
+  getSelectedSchoolId,
+  setSelectedSchoolId,
+} from "@/lib/platform-school-context";
 import { getUnreadSummary } from "@/lib/phase7-api";
 import { getRoleWorkspaceConfig } from "@/lib/roles";
 
 const NAV_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
+  overview: LayoutDashboard,
+  schools: Building2,
+  billing: CreditCard,
+  support_access: KeyRound,
+  platform_console: Building2,
   dashboard: LayoutDashboard,
   ai_assistant: Sparkles,
   approvals: ClipboardCheck,
@@ -88,7 +101,7 @@ function getInitials(name: string | undefined): string {
 }
 
 export default function PortalLayout({ children }: { children: React.ReactNode }) {
-  const { user, loading, logout } = useAuth();
+  const { user, loading, logout, refreshUser } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
   const params = useParams<{ role?: string; studentId?: string }>();
@@ -101,6 +114,8 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
   const [newToast, setNewToast] = useState<string | null>(null);
   const [newToastCategory, setNewToastCategory] = useState<string | null>(null);
   const [aiOpen, setAiOpen] = useState(false);
+  const [platformSchools, setPlatformSchools] = useState<PlatformSchool[]>([]);
+  const [selectedSchoolId, setLocalSelectedSchoolId] = useState<string>("");
 
   useEffect(() => {
     const onKey = (ev: KeyboardEvent) => {
@@ -138,15 +153,61 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
     }
   }, [loading, user, params.role, router]);
 
+  const isSuperAdmin = Boolean(
+    user && (user.is_platform_admin || user.primary_role === "super_admin"),
+  );
   const canApprove = Boolean(
-    user &&
-      (user.is_platform_admin ||
-        user.primary_role === "super_admin" ||
-        user.primary_role === "school_admin"),
+    user && (isSuperAdmin || user.primary_role === "school_admin"),
   );
 
   useEffect(() => {
-    if (!user) return;
+    if (!isSuperAdmin) return;
+    let cancelled = false;
+    setLocalSelectedSchoolId(getSelectedSchoolId() ?? user?.school?.id ?? "");
+
+    const fetchSchools = async () => {
+      try {
+        const res = await listPlatformSchools();
+        if (cancelled) return;
+        setPlatformSchools(res.items);
+        const stored = getSelectedSchoolId();
+        if (!stored && user?.school?.id) {
+          setLocalSelectedSchoolId(user.school.id);
+        } else if (stored && res.items.some((s) => s.id === stored)) {
+          setLocalSelectedSchoolId(stored);
+        } else if (res.items.length > 0 && !stored) {
+          setLocalSelectedSchoolId(res.items[0].id);
+        }
+      } catch {
+        /* ignore temporary network error */
+      }
+    };
+    void fetchSchools();
+
+    const onSchoolChange = (ev: Event) => {
+      const custom = ev as CustomEvent<string | null>;
+      setLocalSelectedSchoolId(custom.detail ?? getSelectedSchoolId() ?? "");
+    };
+    const onSchoolsListChanged = () => {
+      void fetchSchools();
+    };
+    window.addEventListener(SCHOOL_CHANGE_EVENT, onSchoolChange);
+    window.addEventListener(SCHOOLS_LIST_CHANGED_EVENT, onSchoolsListChanged);
+    return () => {
+      cancelled = true;
+      window.removeEventListener(SCHOOL_CHANGE_EVENT, onSchoolChange);
+      window.removeEventListener(SCHOOLS_LIST_CHANGED_EVENT, onSchoolsListChanged);
+    };
+  }, [isSuperAdmin, user?.school?.id]);
+
+  const handleSchoolSwitch = (nextSchoolId: string) => {
+    setLocalSelectedSchoolId(nextSchoolId);
+    setSelectedSchoolId(nextSchoolId);
+    void refreshUser();
+  };
+
+  useEffect(() => {
+    if (!user || isSuperAdmin) return;
     let cancelled = false;
     let lastLatestId: string | null | undefined;
     const poll = async () => {
@@ -184,7 +245,7 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
       window.removeEventListener("scholaos-approvals-changed", onChange);
       window.removeEventListener("focus", onChange);
     };
-  }, [user, canApprove]);
+  }, [user, isSuperAdmin, canApprove, selectedSchoolId]);
 
   useEffect(() => {
     if (!newToast) return;
@@ -536,7 +597,7 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
           </div>
 
           <div className="flex items-center gap-2.5">
-            {!isAiFullPageRoute ? (
+            {!isSuperAdmin && !isAiFullPageRoute ? (
               <button
                 type="button"
                 onClick={() => setAiOpen(true)}
@@ -561,35 +622,37 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
                 })}
               </span>
             </div>
-            <button
-              type="button"
-              onClick={() => navigateTo("notifications")}
-              className={`relative rounded-lg border p-2 transition ${
-                criticalUnreadCount > 0
-                  ? "border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100"
-                  : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900"
-              }`}
-              aria-label="Notifications"
-              title={
-                criticalUnreadCount > 0
-                  ? `${criticalUnreadCount} Critical Alert(s) Unread`
-                  : "Notifications"
-              }
-            >
-              {criticalUnreadCount > 0 ? (
-                <ShieldAlert className="h-4 w-4 text-rose-600" />
-              ) : (
-                <Bell className={`h-4 w-4 ${unreadCount > 0 ? "text-blue-600" : ""}`} />
-              )}
-              {unreadCount > 0 ? (
-                <>
-                  <span className="absolute -right-1 -top-1 h-4 min-w-4 animate-ping rounded-full bg-red-500 opacity-60" />
-                  <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-semibold text-white">
-                    {unreadCount > 99 ? "99+" : unreadCount}
-                  </span>
-                </>
-              ) : null}
-            </button>
+            {!isSuperAdmin ? (
+              <button
+                type="button"
+                onClick={() => navigateTo("notifications")}
+                className={`relative rounded-lg border p-2 transition ${
+                  criticalUnreadCount > 0
+                    ? "border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100"
+                    : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+                }`}
+                aria-label="Notifications"
+                title={
+                  criticalUnreadCount > 0
+                    ? `${criticalUnreadCount} Critical Alert(s) Unread`
+                    : "Notifications"
+                }
+              >
+                {criticalUnreadCount > 0 ? (
+                  <ShieldAlert className="h-4 w-4 text-rose-600" />
+                ) : (
+                  <Bell className={`h-4 w-4 ${unreadCount > 0 ? "text-blue-600" : ""}`} />
+                )}
+                {unreadCount > 0 ? (
+                  <>
+                    <span className="absolute -right-1 -top-1 h-4 min-w-4 animate-ping rounded-full bg-red-500 opacity-60" />
+                    <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-semibold text-white">
+                      {unreadCount > 99 ? "99+" : unreadCount}
+                    </span>
+                  </>
+                ) : null}
+              </button>
+            ) : null}
             {newToast ? (
               <button
                 type="button"

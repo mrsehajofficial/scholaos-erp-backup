@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { PlatformBillingPanel } from "@/components/billing/PlatformBillingPanel";
-import { Alert, Badge, Button, Card, Input, Select } from "@/components/ui/primitives";
+import { Alert, Badge, Button, Card, Input, PageHeader, Select } from "@/components/ui/primitives";
 import {
   type AuditLogItem,
   type PlatformSchool,
@@ -11,13 +11,25 @@ import {
   listPlatformSchools,
   updatePlatformSchoolStatus,
 } from "@/lib/phase2-api";
+import {
+  getSelectedSchoolId,
+  notifySchoolsListChanged,
+  setSelectedSchoolId,
+} from "@/lib/platform-school-context";
 
-export function SuperAdminWorkspace() {
+export function SuperAdminWorkspace({
+  activeSchoolId,
+  onOpenSchool,
+}: {
+  activeSchoolId?: string | null;
+  onOpenSchool?: (schoolId: string) => void;
+}) {
   const [schools, setSchools] = useState<PlatformSchool[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const currentSelectedId = activeSchoolId ?? getSelectedSchoolId();
 
   const [name, setName] = useState("");
   const [slug, setSlug] = useState("");
@@ -80,6 +92,7 @@ export function SuperAdminWorkspace() {
       setAdminName("");
       setAdminEmail("");
       setAdminPassword("");
+      notifySchoolsListChanged();
       await loadData();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to create school.");
@@ -97,6 +110,7 @@ export function SuperAdminWorkspace() {
     try {
       await updatePlatformSchoolStatus(school.id, nextStatus, `Platform action: ${nextStatus}`);
       setNotice(`Updated ${school.name} status to ${nextStatus}.`);
+      notifySchoolsListChanged();
       await loadData();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Status update failed.");
@@ -105,6 +119,10 @@ export function SuperAdminWorkspace() {
 
   return (
     <div className="space-y-6">
+      <PageHeader
+        title="Platform Console — All Schools"
+        subtitle="Manage all registered schools, subscriptions, billing, MRR/ARR, provisioning, and global audit logs"
+      />
       {error ? <Alert title="Platform operation error">{error}</Alert> : null}
       {notice ? (
         <Alert title="Platform updated" tone="success">
@@ -216,7 +234,14 @@ export function SuperAdminWorkspace() {
                 <tbody className="divide-y divide-slate-100">
                   {schools.map((school) => (
                     <tr key={school.id}>
-                      <td className="py-2.5 pr-3 font-medium">{school.name}</td>
+                      <td className="py-2.5 pr-3 font-medium">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span>{school.name}</span>
+                          {currentSelectedId === school.id ? (
+                            <Badge tone="blue">Selected</Badge>
+                          ) : null}
+                        </div>
+                      </td>
                       <td className="py-2.5 pr-3 text-xs text-slate-500">
                         {school.slug} • {school.code}
                       </td>
@@ -232,7 +257,17 @@ export function SuperAdminWorkspace() {
                           {school.status}
                         </Badge>
                       </td>
-                      <td className="py-2.5 text-right space-x-1">
+                      <td className="py-2.5 text-right space-x-1 whitespace-nowrap">
+                        <Button
+                          variant="primary"
+                          className="px-2.5 py-1 text-xs"
+                          onClick={() => {
+                            setSelectedSchoolId(school.id);
+                            onOpenSchool?.(school.id);
+                          }}
+                        >
+                          Open School
+                        </Button>
                         {school.status !== "active" ? (
                           <Button
                             variant="secondary"

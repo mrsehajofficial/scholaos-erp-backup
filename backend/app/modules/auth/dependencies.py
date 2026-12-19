@@ -229,6 +229,11 @@ async def get_current_principal(
 
         await enforce_subscription(session, request, user.school_id)
 
+    if user.is_platform_admin and eff_school is not None:
+        from app.modules.tenancy.support_access import enforce_super_admin_support_access
+
+        await enforce_super_admin_support_access(session, request, eff_school.id)
+
     return AuthPrincipal(
         user=user,
         jti=jti,

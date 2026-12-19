@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { AcademicStructurePanel } from "@/components/academics/academic-structure-panel";
 import { DailyHomeworkSection } from "@/components/academics/DailyHomeworkSection";
 import { StudentBehaviourSection } from "@/components/academics/StudentBehaviourSection";
@@ -28,13 +28,20 @@ import {
 import { AdminSettingsAndProfileFields } from "@/components/admin/AdminSettingsAndProfileFields";
 import { AdminStaffSection } from "@/components/admin/AdminStaffSection";
 import { SuperAdminForensicsPanel } from "@/components/admin/SuperAdminForensicsPanel";
+import { SuperAdminPortal } from "@/components/super-admin/SuperAdminPortal";
 import { MarksEntryPanel } from "@/components/examinations/marks-entry-panel";
 import { NotificationsView } from "@/components/shared/NotificationsView";
 import { ProfileHub } from "@/components/shared/ProfileHub";
 import { Badge, Button, PageHeader } from "@/components/ui/primitives";
 import { ExamControllerWorkspace } from "@/components/workspaces/exam-controller-workspace";
 import { SchoolAdminWorkspace } from "@/components/workspaces/school-admin-workspace";
+import { SuperAdminWorkspace } from "@/components/workspaces/super-admin-workspace";
 import { useAuth } from "@/lib/auth-context";
+import {
+  SCHOOL_CHANGE_EVENT,
+  getSelectedSchoolId,
+  setSelectedSchoolId,
+} from "@/lib/platform-school-context";
 
 export function AdminPortal({
   activeTab,
@@ -43,14 +50,52 @@ export function AdminPortal({
   activeTab: string;
   onNavigate: (tab: string) => void;
 }) {
-  const { user } = useAuth();
+  const { user, refreshUser } = useAuth();
   const [pendingLedgerStudentId, setPendingLedgerStudentId] = useState("");
+  const [selectedSchoolId, setLocalSelectedSchoolId] = useState<string | null>(() =>
+    getSelectedSchoolId(),
+  );
   const isSuperAdmin = Boolean(user?.is_platform_admin || user?.primary_role === "super_admin");
   const canManageAdmins = Boolean(isSuperAdmin || user?.primary_role === "school_admin");
   const tab = activeTab || "dashboard";
 
-  switch (tab) {
-    case "registers":
+  useEffect(() => {
+    if (!isSuperAdmin) return;
+    const onSchoolChange = (ev: Event) => {
+      const custom = ev as CustomEvent<string | null>;
+      setLocalSelectedSchoolId(custom.detail ?? getSelectedSchoolId());
+      setPendingLedgerStudentId("");
+    };
+    window.addEventListener(SCHOOL_CHANGE_EVENT, onSchoolChange);
+    return () => window.removeEventListener(SCHOOL_CHANGE_EVENT, onSchoolChange);
+  }, [isSuperAdmin]);
+
+  if (isSuperAdmin) {
+    return <SuperAdminPortal activeTab={activeTab} onNavigate={onNavigate} />;
+  }
+
+  const effectiveSchoolKey = selectedSchoolId || user?.school?.id || "default";
+
+  const handleOpenSchool = (schoolId: string) => {
+    setSelectedSchoolId(schoolId);
+    setLocalSelectedSchoolId(schoolId);
+    void refreshUser();
+    onNavigate("dashboard");
+  };
+
+  const renderTabContent = () => {
+    switch (tab) {
+      case "platform_console":
+        if (!isSuperAdmin) {
+          return <AdminDashboard onNavigate={onNavigate} />;
+        }
+        return (
+          <SuperAdminWorkspace
+            activeSchoolId={selectedSchoolId ?? user?.school?.id ?? null}
+            onOpenSchool={handleOpenSchool}
+          />
+        );
+      case "registers":
     case "record_register":
       return <SchoolRegistersHub />;
     case "ai_assistant":
@@ -166,25 +211,50 @@ export function AdminPortal({
       return <AdminSettingsAndProfileFields />;
     case "profile":
       return <ProfileHub roleExperience="admin" />;
-    default:
-      return (
-        <div className="space-y-4">
-          {isSuperAdmin ? (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-4 py-3">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <Badge tone="blue">SUPER ADMIN EXCLUSIVE</Badge>
-                <p className="text-xs font-medium text-slate-700">
-                  Live Security &amp; Forensic Audit Trail: Monitor real-time login IPs, failed
-                  attempts, mark changes, fee edits, and active sessions.
-                </p>
+      default:
+        return (
+          <div className="space-y-4">
+            {isSuperAdmin ? (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-4 py-3">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <Badge tone="blue">SUPER ADMIN EXCLUSIVE</Badge>
+                  <p className="text-xs font-medium text-slate-700">
+                    Live Security &amp; Forensic Audit Trail: Monitor real-time login IPs, failed
+                    attempts, mark changes, fee edits, and active sessions.
+                  </p>
+                </div>
+                <Button size="sm" onClick={() => onNavigate("security_forensics")}>
+                  Open Security &amp; Forensics
+                </Button>
               </div>
-              <Button size="sm" onClick={() => onNavigate("security_forensics")}>
-                Open Security &amp; Forensics
-              </Button>
-            </div>
-          ) : null}
-          <AdminDashboard onNavigate={onNavigate} />
+            ) : null}
+            <AdminDashboard onNavigate={onNavigate} />
+          </div>
+        );
+    }
+  };
+
+  const isPlatformWideTab = tab === "platform_console" || tab === "security_forensics";
+
+  if (isSuperAdmin && !isPlatformWideTab) {
+    return (
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-blue-200 bg-blue-50/70 px-4 py-2.5">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-blue-950">
+            <Badge tone="blue">MANAGING SCHOOL</Badge>
+            <span className="font-semibold">{user?.school?.name ?? "Select a school"}</span>
+            {user?.school?.slug ? (
+              <span className="text-blue-700">({user.school.slug})</span>
+            ) : null}
+          </div>
+          <Button variant="secondary" size="sm" onClick={() => onNavigate("platform_console")}>
+            ← All Schools &amp; Billing
+          </Button>
         </div>
-      );
+        <div key={effectiveSchoolKey}>{renderTabContent()}</div>
+      </div>
+    );
   }
+
+  return <>{renderTabContent()}</>;
 }

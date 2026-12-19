@@ -7,6 +7,7 @@ import {
   logoutRequest,
   verifyMfaLoginRequest,
 } from "@/lib/api-client";
+import { clearSelectedSchoolId } from "@/lib/platform-school-context";
 import type { AuthenticatedUser } from "@/types/auth";
 
 export interface LoginOutcome {
@@ -64,6 +65,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return { user: null, mfaRequired: true, challengeToken: res.challenge_token };
       }
       const resolvedUser = res.user ?? (await fetchMeRequest());
+      if (!resolvedUser.is_platform_admin && resolvedUser.primary_role !== "super_admin") {
+        clearSelectedSchoolId();
+      }
       setUser(resolvedUser);
       return { user: resolvedUser, mfaRequired: false, challengeToken: null };
     },
@@ -73,11 +77,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const verifyMfa = useCallback(async (challengeToken: string, code: string) => {
     const res = await verifyMfaLoginRequest(challengeToken, code);
     const resolvedUser = res.user ?? (await fetchMeRequest());
+    if (!resolvedUser.is_platform_admin && resolvedUser.primary_role !== "super_admin") {
+      clearSelectedSchoolId();
+    }
     setUser(resolvedUser);
     return resolvedUser;
   }, []);
 
   const logout = useCallback(async () => {
+    clearSelectedSchoolId();
     await logoutRequest();
     setUser(null);
   }, []);

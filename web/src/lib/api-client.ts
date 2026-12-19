@@ -1,3 +1,4 @@
+import { getSelectedSchoolId } from "@/lib/platform-school-context";
 import type {
   AuthenticatedUser,
   HealthReadyResponse,
@@ -76,6 +77,13 @@ async function parseError(response: Response): Promise<ApiError> {
   }
 }
 
+function withActiveSchoolHeader(headers: Headers): void {
+  const selectedSchoolId = getSelectedSchoolId();
+  if (selectedSchoolId && !headers.has("X-School-Id")) {
+    headers.set("X-School-Id", selectedSchoolId);
+  }
+}
+
 export async function apiRequest<T>(
   path: string,
   init: RequestInit = {},
@@ -86,6 +94,7 @@ export async function apiRequest<T>(
     headers.set("Content-Type", "application/json");
   }
   withCsrfHeader(headers, init.method);
+  withActiveSchoolHeader(headers);
 
   let response = await fetch(`${API_BASE}${path}`, {
     ...init,
@@ -101,6 +110,7 @@ export async function apiRequest<T>(
         retryHeaders.set("Content-Type", "application/json");
       }
       withCsrfHeader(retryHeaders, init.method);
+      withActiveSchoolHeader(retryHeaders);
       response = await fetch(`${API_BASE}${path}`, {
         ...init,
         credentials: "include",
