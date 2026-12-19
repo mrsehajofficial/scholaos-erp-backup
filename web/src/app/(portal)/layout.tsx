@@ -352,7 +352,7 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
             {!isMini ? (
               <div className="min-w-0">
                 <p className="truncate text-sm font-bold tracking-tight text-slate-900">
-                  {user.school?.name ?? "ScholaOS"}
+                  {isSuperAdmin ? "ScholaOS Platform" : (user.school?.name ?? "ScholaOS")}
                 </p>
                 <p className="truncate text-[11px] font-semibold text-blue-600">
                   {roleConfig.displayName}

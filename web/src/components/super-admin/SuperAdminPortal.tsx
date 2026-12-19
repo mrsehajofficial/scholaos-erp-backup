@@ -15,7 +15,8 @@ import { PlatformBillingPanel } from "@/components/billing/PlatformBillingPanel"
 import { MarksEntryPanel } from "@/components/examinations/marks-entry-panel";
 import { SchoolRegistersHub } from "@/components/register/SchoolRegistersHub";
 import { NotificationsView } from "@/components/shared/NotificationsView";
-import { ProfileHub } from "@/components/shared/ProfileHub";
+import { ChangePasswordCard } from "@/components/shared/ChangePasswordCard";
+import { SecuritySessionsPanel } from "@/components/shared/SecuritySessionsPanel";
 import { Alert, Badge, Button, Card, Input, PageHeader, Select } from "@/components/ui/primitives";
 import { SchoolAdminWorkspace } from "@/components/workspaces/school-admin-workspace";
 import { useAuth } from "@/lib/auth-context";
@@ -447,7 +448,42 @@ export function SuperAdminPortal({
   }
 
   if (tab === "profile") {
-    return <ProfileHub roleExperience="admin" />;
+    return (
+      <div className="space-y-5">
+        <PageHeader
+          title="Super Admin Account"
+          subtitle={`${user?.full_name ?? "Platform Super Admin"} • ScholaOS Platform Console`}
+        />
+        <Card className="space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-bold text-slate-900">Account Information</h2>
+            <Badge tone="blue">Platform Super Admin</Badge>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="space-y-0.5">
+              <p className="text-[11px] font-medium text-slate-500">Full Name</p>
+              <p className="text-sm font-semibold text-slate-900">
+                {user?.full_name ?? "Platform Super Admin"}
+              </p>
+            </div>
+            <div className="space-y-0.5">
+              <p className="text-[11px] font-medium text-slate-500">Email</p>
+              <p className="text-sm font-semibold text-slate-900">{user?.email ?? "—"}</p>
+            </div>
+            <div className="space-y-0.5">
+              <p className="text-[11px] font-medium text-slate-500">Scope</p>
+              <p className="text-sm font-semibold text-slate-900">All Schools (Platform Level)</p>
+            </div>
+            <div className="space-y-0.5">
+              <p className="text-[11px] font-medium text-slate-500">Data Privacy Mode</p>
+              <p className="text-sm font-semibold text-emerald-700">Consent-Gated Only</p>
+            </div>
+          </div>
+        </Card>
+        <ChangePasswordCard />
+        <SecuritySessionsPanel />
+      </div>
+    );
   }
 
   if (tab === "billing") {
