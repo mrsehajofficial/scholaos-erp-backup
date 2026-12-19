@@ -1,5 +1,3 @@
-import { SCHOOL_LOGO_DATA_URI } from "@/lib/school-logo";
-
 const esc = (s: string) =>
   s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c] ?? c);
 
@@ -7,6 +5,9 @@ export interface PrintableReceiptData {
   schoolName?: string;
   documentSubtitle?: string;
   logoUrl?: string;
+  schoolAddress?: string;
+  schoolPhone?: string;
+  receiptFooter?: string;
   receiptNumber: string;
   invoiceNumber?: string;
   sessionName?: string;
@@ -38,17 +39,19 @@ function formatReceiptDate(raw: string): string {
 
 function renderCopy(d: PrintableReceiptData, copyLabel: string): string {
   const classSection = [d.className, d.sectionName].filter(Boolean).join(" - ") || "—";
-  const schoolTitle = d.schoolName || "Cosmonaut International School";
+  const schoolTitle = d.schoolName || "School";
   const docSubtitle = d.documentSubtitle || "Fee Payment Receipt";
-  const logoSrc = d.logoUrl || SCHOOL_LOGO_DATA_URI;
+  const logoSrc = d.logoUrl || "";
+  const contactLine = [d.schoolAddress, d.schoolPhone].filter(Boolean).join(" • ");
 
   return `<div class="copy">
   <div class="h">
     <div class="h-top">
       <div class="brand">
-        <img class="logo" src="${esc(logoSrc)}" alt="${esc(schoolTitle)} Logo" />
+        ${logoSrc ? `<img class="logo" src="${esc(logoSrc)}" alt="${esc(schoolTitle)} Logo" />` : ""}
         <div class="brand-text">
           <h1>${esc(schoolTitle)}</h1>
+          ${contactLine ? `<p class="contact">${esc(contactLine)}</p>` : ""}
           <p>${esc(docSubtitle)}</p>
         </div>
       </div>
@@ -73,6 +76,7 @@ function renderCopy(d: PrintableReceiptData, copyLabel: string): string {
   </table>
   <div class="tot">${esc(d.amountLabel)}: ${esc(d.amountFormatted)}</div>
   <div class="sig"><span>Parent / Guardian</span><span>Authorised Signatory</span></div>
+  ${d.receiptFooter ? `<div class="foot">${esc(d.receiptFooter)}</div>` : ""}
 </div>`;
 }
 
@@ -93,6 +97,8 @@ body{font-family:Arial,Helvetica,sans-serif;color:#0f172a;margin:16px}
 .brand-text{min-width:0}
 .h h1{margin:0;font-size:15.5px;line-height:1.2}
 .h p{margin:2px 0 0;font-size:11px;color:#475569}
+.h p.contact{font-size:9.5px;color:#64748b}
+.foot{margin-top:8px;border-top:1px dashed #94a3b8;padding-top:5px;font-size:9.5px;color:#475569;text-align:center}
 .badge{font-size:10px;font-weight:700;letter-spacing:.05em;padding:2px 7px;border:1px solid #0f172a;border-radius:3px;white-space:nowrap;flex-shrink:0}
 table{width:100%;border-collapse:collapse;font-size:11.5px}
 td{padding:5px 7px;border:1px solid #cbd5e1;vertical-align:top}

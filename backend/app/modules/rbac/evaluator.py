@@ -71,18 +71,22 @@ async def compute_effective_access(session: AsyncSession, user: User) -> Effecti
 
     # 1. Role permissions from assigned UserRole rows
     user_roles = (
-        await session.execute(select(UserRole).where(UserRole.user_id == user.id))
-    ).scalars().all()
+        (await session.execute(select(UserRole).where(UserRole.user_id == user.id))).scalars().all()
+    )
 
     if user_roles:
         role_ids = [ur.role_id for ur in user_roles]
         ur_ids = [ur.id for ur in user_roles]
 
         scope_rows = (
-            await session.execute(
-                select(UserRoleScope).where(UserRoleScope.user_role_id.in_(ur_ids))
+            (
+                await session.execute(
+                    select(UserRoleScope).where(UserRoleScope.user_role_id.in_(ur_ids))
+                )
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
         scopes_by_ur: dict[uuid.UUID, list[ScopeGrant]] = {}
         for sr in scope_rows:
             scopes_by_ur.setdefault(sr.user_role_id, []).append(
@@ -110,22 +114,30 @@ async def compute_effective_access(session: AsyncSession, user: User) -> Effecti
     else:
         # Fallback to primary_role template in DB or static catalog
         role_row = (
-            await session.execute(
-                select(Role).where(
-                    Role.slug == user.primary_role,
-                    or_(Role.school_id == user.school_id, Role.school_id.is_(None)),
-                    Role.is_active.is_(True),
+            (
+                await session.execute(
+                    select(Role).where(
+                        Role.slug == user.primary_role,
+                        or_(Role.school_id == user.school_id, Role.school_id.is_(None)),
+                        Role.is_active.is_(True),
+                    )
                 )
             )
-        ).scalars().first()
+            .scalars()
+            .first()
+        )
         if role_row is not None:
             perm_codes = (
-                await session.execute(
-                    select(Permission.code)
-                    .join(RolePermission, RolePermission.permission_id == Permission.id)
-                    .where(RolePermission.role_id == role_row.id)
+                (
+                    await session.execute(
+                        select(Permission.code)
+                        .join(RolePermission, RolePermission.permission_id == Permission.id)
+                        .where(RolePermission.role_id == role_row.id)
+                    )
                 )
-            ).scalars().all()
+                .scalars()
+                .all()
+            )
             access.permissions.update(perm_codes)
         elif user.primary_role in SYSTEM_ROLE_DEFINITIONS:
             access.permissions.update(SYSTEM_ROLE_DEFINITIONS[user.primary_role][2])

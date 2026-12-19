@@ -1,5 +1,6 @@
 "use client";
 
+import { receiptBranding, useSchoolBranding } from "@/lib/school-branding";
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -190,6 +191,7 @@ export function AdminReportsSection({
   initialStudentId?: string;
   onConsumedInitialLedger?: () => void;
 } = {}) {
+  const schoolBranding = useSchoolBranding();
   const pathname = usePathname();
   const workspaceSlug = useMemo(() => {
     const src = pathname || (typeof window !== "undefined" ? window.location.pathname : "");
@@ -436,7 +438,7 @@ export function AdminReportsSection({
   }) {
     const receiptMisc = (p.misc_num ?? 0) > 0 ? (p.misc_num ?? 0) : (p.st_misc_fee ?? 0);
     openLandscapeReceiptWindow({
-      schoolName: "Cosmonaut International School",
+      ...receiptBranding(schoolBranding),
       receiptNumber: p.receipt_number,
       invoiceNumber: p.invoice_number,
       paidAt: p.paid_at,
@@ -1614,7 +1616,7 @@ export function AdminReportsSection({
                 const isMisc = row.kind === "invoice_misc";
                 const receiptMiscVal = row.misc > 0 ? row.misc : totMisc;
                 openLandscapeReceiptWindow({
-                  schoolName: "Cosmonaut International School",
+                  ...receiptBranding(schoolBranding),
                   documentSubtitle: isPayment
                     ? "Fee Payment Receipt"
                     : isConc

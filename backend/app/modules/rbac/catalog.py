@@ -77,9 +77,7 @@ PERMISSION_CATALOG: tuple[PermissionDef, ...] = (
         "academics.subjects.manage", "academics", "Manage subjects and teacher allocations"
     ),
     PermissionDef("academics.timetables.manage", "academics", "Create and edit class timetables"),
-    PermissionDef(
-        "academics.timetables.view", "academics", "View timetables", supports_scope=True
-    ),
+    PermissionDef("academics.timetables.view", "academics", "View timetables", supports_scope=True),
     PermissionDef(
         "academics.syllabus.manage",
         "academics",
@@ -130,9 +128,7 @@ PERMISSION_CATALOG: tuple[PermissionDef, ...] = (
     ),
     # Homework, Assignments & Materials
     PermissionDef("homework.manage", "learning", "Create and manage homework", supports_scope=True),
-    PermissionDef(
-        "homework.view", "learning", "View homework and deadlines", supports_scope=True
-    ),
+    PermissionDef("homework.view", "learning", "View homework and deadlines", supports_scope=True),
     PermissionDef(
         "assignments.manage", "learning", "Create and grade assignments", supports_scope=True
     ),
@@ -151,12 +147,8 @@ PERMISSION_CATALOG: tuple[PermissionDef, ...] = (
         "Edit draft examinations and schedules",
         supports_scope=True,
     ),
-    PermissionDef(
-        "exams.view", "examinations", "View examination schedules", supports_scope=True
-    ),
-    PermissionDef(
-        "exams.grading.configure", "examinations", "Configure grading systems and bands"
-    ),
+    PermissionDef("exams.view", "examinations", "View examination schedules", supports_scope=True),
+    PermissionDef("exams.grading.configure", "examinations", "Configure grading systems and bands"),
     PermissionDef("marks.enter", "examinations", "Enter assessment marks", supports_scope=True),
     PermissionDef(
         "marks.submit",
@@ -164,9 +156,7 @@ PERMISSION_CATALOG: tuple[PermissionDef, ...] = (
         "Submit assessment marks for review",
         supports_scope=True,
     ),
-    PermissionDef(
-        "marks.review", "examinations", "Review submitted marks and audit missing marks"
-    ),
+    PermissionDef("marks.review", "examinations", "Review submitted marks and audit missing marks"),
     PermissionDef("marks.approve", "examinations", "Approve verified examination marks"),
     PermissionDef("results.publish", "examinations", "Publish approved examination results"),
     PermissionDef(
@@ -175,9 +165,7 @@ PERMISSION_CATALOG: tuple[PermissionDef, ...] = (
         "Request auditable amendment on published marks",
         supports_scope=True,
     ),
-    PermissionDef(
-        "marks.amend.approve", "examinations", "Approve amendment on published marks"
-    ),
+    PermissionDef("marks.amend.approve", "examinations", "Approve amendment on published marks"),
     # Report Cards & Academic Analytics
     PermissionDef(
         "report_cards.generate",
@@ -188,9 +176,7 @@ PERMISSION_CATALOG: tuple[PermissionDef, ...] = (
     PermissionDef(
         "report_cards.view", "reports", "View and download report cards", supports_scope=True
     ),
-    PermissionDef(
-        "analytics.school.view", "analytics", "View school-wide academic intelligence"
-    ),
+    PermissionDef("analytics.school.view", "analytics", "View school-wide academic intelligence"),
     PermissionDef(
         "analytics.class.view",
         "analytics",
@@ -649,9 +635,7 @@ async def ensure_rbac_catalog(session: AsyncSession) -> None:
 
     existing_sys_roles = {
         r.slug: r
-        for r in (
-            await session.execute(select(Role).where(Role.school_id.is_(None)))
-        )
+        for r in (await session.execute(select(Role).where(Role.school_id.is_(None))))
         .scalars()
         .all()
     }
@@ -674,9 +658,7 @@ async def ensure_rbac_catalog(session: AsyncSession) -> None:
         current_perm_ids = set(
             (
                 await session.execute(
-                    select(RolePermission.permission_id).where(
-                        RolePermission.role_id == role.id
-                    )
+                    select(RolePermission.permission_id).where(RolePermission.role_id == role.id)
                 )
             )
             .scalars()

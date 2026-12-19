@@ -1,11 +1,12 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Alert, Button, Input } from "@/components/ui/primitives";
 import { ApiError } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import { getRoleWorkspaceConfig } from "@/lib/roles";
+import { detectSchoolCode, rememberSchoolCode } from "@/lib/school-code";
 
 export function LoginForm() {
   const { login, verifyMfa } = useAuth();
@@ -13,6 +14,8 @@ export function LoginForm() {
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [schoolCode, setSchoolCode] = useState("");
+  const [showSchoolCode, setShowSchoolCode] = useState(false);
   const [challengeToken, setChallengeToken] = useState<string | null>(null);
   const [mfaCode, setMfaCode] = useState("");
   const [fieldErrors, setFieldErrors] = useState<{
@@ -21,6 +24,14 @@ export function LoginForm() {
   }>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    const detected = detectSchoolCode();
+    if (detected) {
+      setSchoolCode(detected);
+      setShowSchoolCode(true);
+    }
+  }, []);
 
   const validate = () => {
     const errors: typeof fieldErrors = {};
@@ -62,8 +73,9 @@ export function LoginForm() {
       const outcome = await login({
         email: email.trim(),
         password,
-        schoolSlug: null,
+        schoolSlug: schoolCode.trim().toLowerCase() || null,
       });
+      if (schoolCode.trim()) rememberSchoolCode(schoolCode.trim().toLowerCase());
       if (outcome.mfaRequired && outcome.challengeToken) {
         setChallengeToken(outcome.challengeToken);
         return;
@@ -74,6 +86,7 @@ export function LoginForm() {
       }
     } catch (err) {
       if (err instanceof ApiError) {
+        if (/school code/i.test(err.message)) setShowSchoolCode(true);
         setSubmitError(err.message);
       } else {
         setSubmitError("Unable to reach the ScholaOS authentication service.");
@@ -152,6 +165,25 @@ export function LoginForm() {
         error={fieldErrors.password}
         autoComplete="current-password"
       />
+
+      {showSchoolCode ? (
+        <Input
+          label="School Code"
+          name="school_code"
+          placeholder="e.g. greenvalley"
+          value={schoolCode}
+          onChange={(e) => setSchoolCode(e.target.value)}
+          autoComplete="organization"
+        />
+      ) : (
+        <button
+          type="button"
+          onClick={() => setShowSchoolCode(true)}
+          className="cursor-pointer text-xs font-semibold text-blue-700 hover:underline"
+        >
+          I have a school code
+        </button>
+      )}
 
       <Button type="submit" className="w-full" disabled={submitting}>
         {submitting ? "Verifying credentials..." : "Sign in to workspace"}

@@ -1,5 +1,6 @@
 "use client";
 
+import { receiptBranding, useSchoolBranding } from "@/lib/school-branding";
 import { ArrowUpRight, BookOpenText } from "lucide-react";
 import React, { useEffect, useMemo, useState } from "react";
 import { Alert, Button, Card } from "@/components/ui/primitives";
@@ -59,6 +60,7 @@ export function FeeCollectionCounter({
   onCollected?: () => void;
   onOpenStudentLedger?: (studentId: string) => void;
 }) {
+  const schoolBranding = useSchoolBranding();
   const [sessions, setSessions] = useState<AcademicSessionItem[]>([]);
   const [sections, setSections] = useState<SectionItem[]>([]);
   const [students, setStudents] = useState<StudentItem[]>([]);
@@ -209,7 +211,8 @@ export function FeeCollectionCounter({
         .filter(Boolean)
         .join(", ") || "—";
     openLandscapeReceiptWindow({
-      schoolName: schoolName || "Cosmonaut International School",
+      ...receiptBranding(schoolBranding),
+      ...(schoolName ? { schoolName } : {}),
       receiptNumber: receipt.receipt_number,
       sessionName: receipt.session_name,
       paidAt: receipt.paid_at,

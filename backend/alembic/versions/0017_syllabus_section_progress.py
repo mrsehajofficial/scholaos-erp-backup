@@ -80,32 +80,19 @@ def upgrade() -> None:
             name="fk_stsp_school_section",
             ondelete="CASCADE",
         ),
-        sa.ForeignKeyConstraint(
-            ["updated_by_user_id"], ["users.id"], ondelete="SET NULL"
-        ),
+        sa.ForeignKeyConstraint(["updated_by_user_id"], ["users.id"], ondelete="SET NULL"),
         sa.PrimaryKeyConstraint("id"),
-        sa.UniqueConstraint(
-            "school_id", "topic_id", "section_id", name="uq_stsp_topic_section"
-        ),
+        sa.UniqueConstraint("school_id", "topic_id", "section_id", name="uq_stsp_topic_section"),
     )
-    op.create_index(
-        "ix_stsp_school_id", "syllabus_topic_section_progress", ["school_id"]
-    )
+    op.create_index("ix_stsp_school_id", "syllabus_topic_section_progress", ["school_id"])
     op.create_index("ix_stsp_topic_id", "syllabus_topic_section_progress", ["topic_id"])
-    op.create_index(
-        "ix_stsp_section_id", "syllabus_topic_section_progress", ["section_id"]
-    )
+    op.create_index("ix_stsp_section_id", "syllabus_topic_section_progress", ["section_id"])
 
     op.execute(
-        "GRANT SELECT, INSERT, UPDATE, DELETE "
-        "ON syllabus_topic_section_progress TO erp_app;"
+        "GRANT SELECT, INSERT, UPDATE, DELETE ON syllabus_topic_section_progress TO erp_app;"
     )
-    op.execute(
-        "ALTER TABLE syllabus_topic_section_progress ENABLE ROW LEVEL SECURITY;"
-    )
-    op.execute(
-        "ALTER TABLE syllabus_topic_section_progress FORCE ROW LEVEL SECURITY;"
-    )
+    op.execute("ALTER TABLE syllabus_topic_section_progress ENABLE ROW LEVEL SECURITY;")
+    op.execute("ALTER TABLE syllabus_topic_section_progress FORCE ROW LEVEL SECURITY;")
     op.execute(
         """
         CREATE POLICY syllabus_topic_section_progress_tenant_isolation

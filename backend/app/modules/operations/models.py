@@ -185,9 +185,7 @@ class TransportScheduleItem(Base):
     school_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("schools.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    record_type: Mapped[str] = mapped_column(
-        String(24), nullable=False, default="trip_schedule"
-    )
+    record_type: Mapped[str] = mapped_column(String(24), nullable=False, default="trip_schedule")
     bus_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("transport_buses.id", ondelete="SET NULL"),
@@ -203,9 +201,7 @@ class TransportScheduleItem(Base):
     arrival_time: Mapped[str] = mapped_column(String(24), nullable=False, default="")
     maintenance_type: Mapped[str] = mapped_column(String(80), nullable=False, default="")
     scheduled_date: Mapped[date | None] = mapped_column(Date, nullable=True)
-    cost: Mapped[Decimal] = mapped_column(
-        Numeric(14, 2), nullable=False, default=Decimal("0.00")
-    )
+    cost: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False, default=Decimal("0.00"))
     status: Mapped[str] = mapped_column(String(24), nullable=False, default="active")
     notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
     created_at: Mapped[datetime] = mapped_column(

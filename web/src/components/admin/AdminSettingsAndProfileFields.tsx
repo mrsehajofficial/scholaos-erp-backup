@@ -1,5 +1,8 @@
 "use client";
 
+import { DataExportCard } from "@/components/admin/DataExportCard";
+import { SubscriptionCard } from "@/components/admin/SubscriptionCard";
+import { SchoolBrandingCard } from "@/components/admin/SchoolBrandingCard";
 import React, { useCallback, useEffect, useState } from "react";
 import { Alert, Badge, Button, Card, Input, PageHeader, Select } from "@/components/ui/primitives";
 import { AdminMigrationPanel } from "@/components/admin/AdminMigrationPanel";
@@ -104,6 +107,10 @@ export function AdminSettingsAndProfileFields() {
         title="Settings & Profile Field Management"
         subtitle="Configure school defaults and customize Teacher & Student profile fields safely"
       />
+
+      <SchoolBrandingCard />
+      <SubscriptionCard />
+      <DataExportCard />
 
       {error ? <Alert title="Settings error">{error}</Alert> : null}
       {notice ? (

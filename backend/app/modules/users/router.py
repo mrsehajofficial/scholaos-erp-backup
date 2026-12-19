@@ -58,9 +58,7 @@ async def list_school_users(
         )
 
     stmt = select(User).where(User.school_id == principal.school_id)
-    count_stmt = (
-        select(func.count()).select_from(User).where(User.school_id == principal.school_id)
-    )
+    count_stmt = select(func.count()).select_from(User).where(User.school_id == principal.school_id)
     if not is_super_admin_principal(principal):
         stealth_filter = (User.is_platform_admin.is_(False)) & (User.primary_role != "super_admin")
         stmt = stmt.where(stealth_filter)
@@ -637,9 +635,7 @@ async def toggle_school_user_admin_role(
         )
 
     target_user = (
-        await session.execute(
-            select(User).where(User.id == user_id, User.school_id == school_id)
-        )
+        await session.execute(select(User).where(User.id == user_id, User.school_id == school_id))
     ).scalar_one_or_none()
     if target_user is None:
         raise AppError(

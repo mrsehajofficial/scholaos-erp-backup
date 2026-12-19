@@ -37,6 +37,7 @@ import {
 import { useParams, usePathname, useRouter } from "next/navigation";
 import React, { useEffect, useMemo, useState } from "react";
 import { GlobalAIAssistantDrawer } from "@/components/ai/GlobalAIAssistantDrawer";
+import { SubscriptionBanner } from "@/components/billing/SubscriptionBanner";
 import { useAuth } from "@/lib/auth-context";
 import { getApprovalsSummary } from "@/lib/approvals-api";
 import { getUnreadSummary } from "@/lib/phase7-api";
@@ -643,7 +644,10 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
         </header>
 
         <main className="min-w-0 flex-1 p-4 lg:p-6">
-          <div className="mx-auto min-w-0 max-w-7xl">{children}</div>
+          <div className="mx-auto min-w-0 max-w-7xl">
+            <SubscriptionBanner />
+            {children}
+          </div>
         </main>
       </div>
 

@@ -84,9 +84,7 @@ def upgrade() -> None:
     op.create_index("ix_sbr_section_id", "student_behaviour_records", ["section_id"])
     op.create_index("ix_sbr_observed_date", "student_behaviour_records", ["observed_date"])
 
-    op.execute(
-        "GRANT SELECT, INSERT, UPDATE, DELETE ON student_behaviour_records TO erp_app;"
-    )
+    op.execute("GRANT SELECT, INSERT, UPDATE, DELETE ON student_behaviour_records TO erp_app;")
     op.execute("ALTER TABLE student_behaviour_records ENABLE ROW LEVEL SECURITY;")
     op.execute("ALTER TABLE student_behaviour_records FORCE ROW LEVEL SECURITY;")
     op.execute(

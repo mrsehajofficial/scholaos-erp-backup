@@ -110,9 +110,7 @@ async def enrich_demo(school_slug: str = "greenfield-demo", allow_prod: bool = F
 
             subj_math = (
                 await session.execute(
-                    select(Subject).where(
-                        Subject.school_id == school.id, Subject.code == "MATH"
-                    )
+                    select(Subject).where(Subject.school_id == school.id, Subject.code == "MATH")
                 )
             ).scalar_one_or_none()
             if subj_math is None:
@@ -293,9 +291,7 @@ async def enrich_demo(school_slug: str = "greenfield-demo", allow_prod: bool = F
             # Fee Head, Invoices & Payments
             fh = (
                 await session.execute(
-                    select(FeeHead).where(
-                        FeeHead.school_id == school.id, FeeHead.code == "TUITION"
-                    )
+                    select(FeeHead).where(FeeHead.school_id == school.id, FeeHead.code == "TUITION")
                 )
             ).scalar_one_or_none()
             if fh is None:

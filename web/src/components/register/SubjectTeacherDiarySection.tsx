@@ -1,5 +1,6 @@
 "use client";
 
+import { useSchoolBranding } from "@/lib/school-branding";
 import {
   ArrowLeft,
   ArrowRight,
@@ -287,6 +288,7 @@ function buildDefaultGeneralMinutesDraft(
 }
 
 export function SubjectTeacherDiarySection() {
+  const { name: schoolDisplayName } = useSchoolBranding();
   const [allocations, setAllocations] = useState<SubjectDiaryAllocationSummary[]>([]);
   const [isInspector, setIsInspector] = useState(false);
   const [canEditMeetingsGlobal, setCanEditMeetingsGlobal] = useState(false);
@@ -921,7 +923,7 @@ export function SubjectTeacherDiarySection() {
         <Card className="mx-auto max-w-4xl border-2 border-slate-300 bg-white p-6 shadow-sm">
           <div className="mb-5 text-center">
             <p className="text-[11px] font-bold uppercase tracking-widest text-slate-500">
-              Cosmonaut International School • Subject Teacher Diary
+              {schoolDisplayName} • Subject Teacher Diary
             </p>
             <h2 className="mt-1 font-serif text-2xl font-black tracking-wide text-slate-900">
               Index

@@ -1,5 +1,6 @@
 "use client";
 
+import { useSchoolBranding } from "@/lib/school-branding";
 import {
   Bot,
   Check,
@@ -40,6 +41,7 @@ export function AIAssistantWorkspace({
   roleExperience: "admin" | "teacher" | "student";
   initialConvId?: string;
 }) {
+  const { name: schoolDisplayName } = useSchoolBranding();
   const [conversations, setConversations] = useState<AIConvSummary[]>([]);
   const [activeConvId, setActiveConvId] = useState<string>(initialConvId ?? "");
   const [threadSearch, setThreadSearch] = useState("");
@@ -599,7 +601,7 @@ export function AIAssistantWorkspace({
                   </div>
                   <div>
                     <h3 className="text-base font-bold text-slate-900">
-                      Ask any question across Cosmonaut International School ERP
+                      Ask any question across {schoolDisplayName} ERP
                     </h3>
                     <p className="mt-1 text-xs leading-relaxed text-slate-600">
                       Powered by live read-only PostgreSQL SQL generation + hybrid semantic search

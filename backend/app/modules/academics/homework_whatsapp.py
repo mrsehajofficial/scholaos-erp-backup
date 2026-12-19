@@ -955,7 +955,7 @@ async def post_homework_and_dispatch_whatsapp(
     school = (
         await session.execute(select(School).where(School.id == school_id))
     ).scalar_one_or_none()
-    school_name = school.name if school else "Cosmonaut International School"
+    school_name = school.name if school else "School"
     now_local = get_school_now(school.timezone if school else "Asia/Kolkata")
 
     all_allocs = await _load_active_class_subjects_for_school(session, school_id)

@@ -30,9 +30,7 @@ async def _login(
 async def test_super_admin_school_lifecycle_and_authorization(
     client: AsyncClient, seeded_tenants: dict[str, str]
 ) -> None:
-    sa_auth = await _login(
-        client, email="superadmin@scholaos.edu", password="SuperPass#2026!"
-    )
+    sa_auth = await _login(client, email="superadmin@scholaos.edu", password="SuperPass#2026!")
     sa_headers = {"Authorization": f"Bearer {sa_auth['access_token']}"}
 
     # Non-super-admin (Principal) must be rejected from /platform/*
@@ -117,9 +115,7 @@ async def test_super_admin_school_lifecycle_and_authorization(
 async def test_strict_cross_tenant_isolation_api_and_postgres_rls(
     client: AsyncClient, seeded_tenants: dict[str, str]
 ) -> None:
-    sa_auth = await _login(
-        client, email="superadmin@scholaos.edu", password="SuperPass#2026!"
-    )
+    sa_auth = await _login(client, email="superadmin@scholaos.edu", password="SuperPass#2026!")
     sa_headers = {"Authorization": f"Bearer {sa_auth['access_token']}"}
 
     # Create School A and School B with their own School Admins
@@ -222,9 +218,7 @@ async def test_strict_cross_tenant_isolation_api_and_postgres_rls(
 async def test_custom_role_overrides_and_delegations(
     client: AsyncClient, seeded_tenants: dict[str, str]
 ) -> None:
-    sa_auth = await _login(
-        client, email="superadmin@scholaos.edu", password="SuperPass#2026!"
-    )
+    sa_auth = await _login(client, email="superadmin@scholaos.edu", password="SuperPass#2026!")
     sa_headers = {"Authorization": f"Bearer {sa_auth['access_token']}"}
     await client.post(
         "/api/v1/platform/schools",
@@ -330,9 +324,7 @@ async def test_custom_role_overrides_and_delegations(
 
     # Revoking delegation immediately blocks access again (403)
     assert (
-        await client.post(
-            f"/api/v1/rbac/delegations/{deleg_id}/revoke", headers=admin_headers
-        )
+        await client.post(f"/api/v1/rbac/delegations/{deleg_id}/revoke", headers=admin_headers)
     ).status_code == 200
     assert (
         await client.patch(
@@ -367,9 +359,7 @@ async def test_custom_role_overrides_and_delegations(
 async def test_audit_logs_are_append_only_for_erp_app(
     client: AsyncClient, seeded_tenants: dict[str, str]
 ) -> None:
-    sa_auth = await _login(
-        client, email="superadmin@scholaos.edu", password="SuperPass#2026!"
-    )
+    sa_auth = await _login(client, email="superadmin@scholaos.edu", password="SuperPass#2026!")
     sa_headers = {"Authorization": f"Bearer {sa_auth['access_token']}"}
     await client.post(
         "/api/v1/platform/schools",

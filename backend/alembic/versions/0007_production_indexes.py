@@ -5,6 +5,7 @@ Revises: 0006_phase7_notifications_ai
 Create Date: 2026-12-10 08:00:00.000000
 
 """
+
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -63,9 +64,5 @@ def downgrade() -> None:
         table_name="attendance_records",
         if_exists=True,
     )
-    op.drop_index(
-        "ix_assessments_assigned_teacher_id", table_name="assessments", if_exists=True
-    )
-    op.drop_index(
-        "ix_assessments_academic_session_id", table_name="assessments", if_exists=True
-    )
+    op.drop_index("ix_assessments_assigned_teacher_id", table_name="assessments", if_exists=True)
+    op.drop_index("ix_assessments_academic_session_id", table_name="assessments", if_exists=True)

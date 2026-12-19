@@ -280,9 +280,7 @@ async def test_exam_workflow_missing_vs_zero_and_published_immutability(
             f"/api/v1/examinations/assessments/{aid}/marks",
             headers=t_h,
             json={
-                "entries": [
-                    {"student_id": st1["id"], "status": "present", "marks_obtained": "49"}
-                ]
+                "entries": [{"student_id": st1["id"], "status": "present", "marks_obtained": "49"}]
             },
         )
     ).status_code == 409

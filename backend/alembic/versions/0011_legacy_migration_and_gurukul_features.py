@@ -8,8 +8,9 @@ Create Date: 2026-12-11
 from collections.abc import Sequence
 
 import sqlalchemy as sa
-from alembic import op
 from sqlalchemy.dialects import postgresql
+
+from alembic import op
 
 revision: str = "0011_legacy_migration_gurukul"
 down_revision: str | None = "0010_session_security_mfa"
@@ -34,16 +35,36 @@ def upgrade() -> None:
         "migration_jobs",
         sa.Column("id", postgresql.UUID(as_uuid=True), nullable=False),
         sa.Column("school_id", postgresql.UUID(as_uuid=True), nullable=False),
-        sa.Column("source_system", sa.String(length=80), nullable=False, server_default="cis.gurukulerp.in"),
+        sa.Column(
+            "source_system",
+            sa.String(length=80),
+            nullable=False,
+            server_default="cis.gurukulerp.in",
+        ),
         sa.Column("source_format", sa.String(length=16), nullable=False, server_default="csv"),
         sa.Column("entity_type", sa.String(length=32), nullable=False),
         sa.Column("status", sa.String(length=24), nullable=False, server_default="preview_ready"),
-        sa.Column("summary_json", postgresql.JSONB(astext_type=sa.Text()), nullable=False, server_default=sa.text("'{}'::jsonb")),
-        sa.Column("reconciliation_json", postgresql.JSONB(astext_type=sa.Text()), nullable=False, server_default=sa.text("'{}'::jsonb")),
+        sa.Column(
+            "summary_json",
+            postgresql.JSONB(astext_type=sa.Text()),
+            nullable=False,
+            server_default=sa.text("'{}'::jsonb"),
+        ),
+        sa.Column(
+            "reconciliation_json",
+            postgresql.JSONB(astext_type=sa.Text()),
+            nullable=False,
+            server_default=sa.text("'{}'::jsonb"),
+        ),
         sa.Column("created_by", postgresql.UUID(as_uuid=True), nullable=True),
         sa.Column("approved_by", postgresql.UUID(as_uuid=True), nullable=True),
         sa.Column("approved_at", sa.DateTime(timezone=True), nullable=True),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
         sa.ForeignKeyConstraint(["approved_by"], ["users.id"], ondelete="SET NULL"),
         sa.ForeignKeyConstraint(["created_by"], ["users.id"], ondelete="SET NULL"),
         sa.ForeignKeyConstraint(["school_id"], ["schools.id"], ondelete="CASCADE"),
@@ -59,12 +80,34 @@ def upgrade() -> None:
         sa.Column("entity_type", sa.String(length=32), nullable=False),
         sa.Column("row_index", sa.Integer(), nullable=False),
         sa.Column("legacy_id", sa.String(length=120), nullable=True),
-        sa.Column("raw_payload", postgresql.JSONB(astext_type=sa.Text()), nullable=False, server_default=sa.text("'{}'::jsonb")),
-        sa.Column("mapped_payload", postgresql.JSONB(astext_type=sa.Text()), nullable=False, server_default=sa.text("'{}'::jsonb")),
-        sa.Column("validation_status", sa.String(length=24), nullable=False, server_default="ready"),
-        sa.Column("errors_json", postgresql.JSONB(astext_type=sa.Text()), nullable=False, server_default=sa.text("'[]'::jsonb")),
+        sa.Column(
+            "raw_payload",
+            postgresql.JSONB(astext_type=sa.Text()),
+            nullable=False,
+            server_default=sa.text("'{}'::jsonb"),
+        ),
+        sa.Column(
+            "mapped_payload",
+            postgresql.JSONB(astext_type=sa.Text()),
+            nullable=False,
+            server_default=sa.text("'{}'::jsonb"),
+        ),
+        sa.Column(
+            "validation_status", sa.String(length=24), nullable=False, server_default="ready"
+        ),
+        sa.Column(
+            "errors_json",
+            postgresql.JSONB(astext_type=sa.Text()),
+            nullable=False,
+            server_default=sa.text("'[]'::jsonb"),
+        ),
         sa.Column("target_record_id", postgresql.UUID(as_uuid=True), nullable=True),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
         sa.ForeignKeyConstraint(["job_id"], ["migration_jobs.id"], ondelete="CASCADE"),
         sa.ForeignKeyConstraint(["school_id"], ["schools.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
@@ -76,15 +119,27 @@ def upgrade() -> None:
         "legacy_id_mappings",
         sa.Column("id", postgresql.UUID(as_uuid=True), nullable=False),
         sa.Column("school_id", postgresql.UUID(as_uuid=True), nullable=False),
-        sa.Column("source_system", sa.String(length=80), nullable=False, server_default="cis.gurukulerp.in"),
+        sa.Column(
+            "source_system",
+            sa.String(length=80),
+            nullable=False,
+            server_default="cis.gurukulerp.in",
+        ),
         sa.Column("entity_type", sa.String(length=32), nullable=False),
         sa.Column("legacy_id", sa.String(length=120), nullable=False),
         sa.Column("target_uuid", postgresql.UUID(as_uuid=True), nullable=False),
         sa.Column("notes", sa.Text(), nullable=False, server_default=""),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
         sa.ForeignKeyConstraint(["school_id"], ["schools.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
-        sa.UniqueConstraint("school_id", "source_system", "entity_type", "legacy_id", name="uq_legacy_id_map"),
+        sa.UniqueConstraint(
+            "school_id", "source_system", "entity_type", "legacy_id", name="uq_legacy_id_map"
+        ),
     )
     op.create_index("ix_legacy_id_mappings_school_id", "legacy_id_mappings", ["school_id"])
 
@@ -100,7 +155,12 @@ def upgrade() -> None:
         sa.Column("expected_return_time", sa.DateTime(timezone=True), nullable=True),
         sa.Column("status", sa.String(length=24), nullable=False, server_default="issued"),
         sa.Column("issued_by", postgresql.UUID(as_uuid=True), nullable=True),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
         sa.ForeignKeyConstraint(["issued_by"], ["users.id"], ondelete="SET NULL"),
         sa.ForeignKeyConstraint(["school_id"], ["schools.id"], ondelete="CASCADE"),
         sa.ForeignKeyConstraint(["student_id"], ["students.id"], ondelete="CASCADE"),
@@ -119,7 +179,12 @@ def upgrade() -> None:
         sa.Column("issue_date", sa.Date(), nullable=False),
         sa.Column("remarks", sa.Text(), nullable=False, server_default=""),
         sa.Column("issued_by", postgresql.UUID(as_uuid=True), nullable=True),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
         sa.ForeignKeyConstraint(["issued_by"], ["users.id"], ondelete="SET NULL"),
         sa.ForeignKeyConstraint(["school_id"], ["schools.id"], ondelete="CASCADE"),
         sa.ForeignKeyConstraint(["student_id"], ["students.id"], ondelete="CASCADE"),
@@ -137,7 +202,12 @@ def upgrade() -> None:
         sa.Column("event_date", sa.Date(), nullable=False),
         sa.Column("description", sa.Text(), nullable=False, server_default=""),
         sa.Column("created_by", postgresql.UUID(as_uuid=True), nullable=True),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
         sa.ForeignKeyConstraint(["created_by"], ["users.id"], ondelete="SET NULL"),
         sa.ForeignKeyConstraint(["school_id"], ["schools.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
@@ -152,7 +222,12 @@ def upgrade() -> None:
         sa.Column("quote_text", sa.Text(), nullable=False),
         sa.Column("author_name", sa.String(length=120), nullable=False, server_default=""),
         sa.Column("created_by", postgresql.UUID(as_uuid=True), nullable=True),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
         sa.ForeignKeyConstraint(["created_by"], ["users.id"], ondelete="SET NULL"),
         sa.ForeignKeyConstraint(["school_id"], ["schools.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
@@ -170,7 +245,12 @@ def upgrade() -> None:
         sa.Column("achieved_date", sa.Date(), nullable=False),
         sa.Column("description", sa.Text(), nullable=False, server_default=""),
         sa.Column("created_by", postgresql.UUID(as_uuid=True), nullable=True),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
         sa.ForeignKeyConstraint(["created_by"], ["users.id"], ondelete="SET NULL"),
         sa.ForeignKeyConstraint(["school_id"], ["schools.id"], ondelete="CASCADE"),
         sa.ForeignKeyConstraint(["student_id"], ["students.id"], ondelete="SET NULL"),
@@ -189,7 +269,12 @@ def upgrade() -> None:
         sa.Column("resource_url", sa.String(length=500), nullable=False, server_default=""),
         sa.Column("notes", sa.Text(), nullable=False, server_default=""),
         sa.Column("created_by", postgresql.UUID(as_uuid=True), nullable=True),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
         sa.ForeignKeyConstraint(["class_id"], ["classes.id"], ondelete="SET NULL"),
         sa.ForeignKeyConstraint(["created_by"], ["users.id"], ondelete="SET NULL"),
         sa.ForeignKeyConstraint(["school_id"], ["schools.id"], ondelete="CASCADE"),

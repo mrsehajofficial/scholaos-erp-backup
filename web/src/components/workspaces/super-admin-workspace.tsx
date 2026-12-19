@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { Alert, Badge, Button, Card, Input } from "@/components/ui/primitives";
+import { PlatformBillingPanel } from "@/components/billing/PlatformBillingPanel";
+import { Alert, Badge, Button, Card, Input, Select } from "@/components/ui/primitives";
 import {
   type AuditLogItem,
   type PlatformSchool,
@@ -24,6 +25,8 @@ export function SuperAdminWorkspace() {
   const [adminName, setAdminName] = useState("");
   const [adminEmail, setAdminEmail] = useState("");
   const [adminPassword, setAdminPassword] = useState("");
+  const [newPlan, setNewPlan] = useState("growth");
+  const [newTrialDays, setNewTrialDays] = useState("14");
   const [creating, setCreating] = useState(false);
 
   const loadData = useCallback(async () => {
@@ -59,6 +62,8 @@ export function SuperAdminWorkspace() {
         code: code.trim().toUpperCase(),
         currency_code: "INR",
         timezone: "Asia/Kolkata",
+        plan_code: newPlan,
+        trial_days: Number(newTrialDays) || 0,
         initial_admin:
           adminEmail.trim() && adminPassword
             ? {
@@ -106,6 +111,8 @@ export function SuperAdminWorkspace() {
           {notice}
         </Alert>
       ) : null}
+
+      <PlatformBillingPanel />
 
       <div className="grid gap-6 lg:grid-cols-12">
         <Card className="space-y-4 lg:col-span-5">
@@ -159,6 +166,20 @@ export function SuperAdminWorkspace() {
                 value={adminPassword}
                 onChange={(e) => setAdminPassword(e.target.value)}
                 placeholder="Min 10 chars"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <Select label="Plan" value={newPlan} onChange={(e) => setNewPlan(e.target.value)}>
+                <option value="starter">Starter</option>
+                <option value="growth">Growth</option>
+                <option value="scale">Scale</option>
+              </Select>
+              <Input
+                label="Free trial (days)"
+                type="number"
+                min={0}
+                value={newTrialDays}
+                onChange={(e) => setNewTrialDays(e.target.value)}
               />
             </div>
             <Button type="submit" disabled={creating} className="w-full">

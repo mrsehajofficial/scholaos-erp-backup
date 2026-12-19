@@ -23,9 +23,7 @@ class ToggleAdminRoleRequest(BaseModel):
 
 
 def is_super_admin_principal(principal: AuthPrincipal) -> bool:
-    return bool(
-        principal.user.is_platform_admin or principal.user.primary_role == "super_admin"
-    )
+    return bool(principal.user.is_platform_admin or principal.user.primary_role == "super_admin")
 
 
 def assert_strict_admin_or_superadmin(principal: AuthPrincipal) -> None:
@@ -43,11 +41,7 @@ def assert_strict_admin_or_superadmin(principal: AuthPrincipal) -> None:
 async def _get_system_role(session: AsyncSession, slug: str) -> Role:
     await ensure_rbac_catalog(session)
     role_row = (
-        (
-            await session.execute(
-                select(Role).where(Role.slug == slug, Role.school_id.is_(None))
-            )
-        )
+        (await session.execute(select(Role).where(Role.slug == slug, Role.school_id.is_(None))))
         .scalars()
         .first()
     )

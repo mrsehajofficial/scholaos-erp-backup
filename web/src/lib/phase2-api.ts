@@ -84,6 +84,8 @@ export function createPlatformSchool(payload: {
   currency_code: string;
   timezone: string;
   initial_admin?: { full_name: string; email: string; password: string };
+  plan_code?: string;
+  trial_days?: number;
 }) {
   return apiRequest<PlatformSchool>("/platform/schools", {
     method: "POST",

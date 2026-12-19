@@ -224,6 +224,11 @@ async def get_current_principal(
                 .first()
             )
 
+    if user.school_id is not None:
+        from app.modules.billing.service import enforce_subscription
+
+        await enforce_subscription(session, request, user.school_id)
+
     return AuthPrincipal(
         user=user,
         jti=jti,

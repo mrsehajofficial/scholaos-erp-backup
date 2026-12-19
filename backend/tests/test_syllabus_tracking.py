@@ -103,6 +103,12 @@ async def test_two_semester_syllabus_duration_division_milestones_and_rbac(
 
     ah = await login("admin@cis-syllabus.edu", "AdminPass#2026!")
     th = await login("math.teacher@cis-syllabus.edu", "TeacherPass#2026!")
+    # This test covers duration division, milestones and RBAC. Admin-approval of teacher marks is
+    # covered by test_syllabus_mark_approval.py, so run this scenario with approval switched off.
+    off = await client.put(
+        "/api/v1/academics/syllabus/mark-settings", headers=ah, json={"requires_approval": False}
+    )
+    assert off.status_code == 200, off.text
     sh = await login("student10@cis-syllabus.edu", "StudentPass#2026!")
 
     # Create Academic Session, 2 Classes (10th & 9th), Sections, 2 Subjects (Math & Science)
@@ -375,18 +381,14 @@ async def test_two_semester_syllabus_duration_division_milestones_and_rbac(
     assert subj_math["id"] in st_ov["class_subjects_map"][cls_10["id"]]
     st_class_names = {c["class_name"] for c in st_ov["chapters"]}
     assert st_class_names == {"10th"}
-    math_prog = next(
-        p for p in st_ov["subject_progress"] if p["subject_code"] == "MATH"
-    )
+    math_prog = next(p for p in st_ov["subject_progress"] if p["subject_code"] == "MATH")
     assert math_prog["teacher_display"] == "Math Teacher"
     assert math_prog["sem1_total"] == 4
     assert math_prog["sem1_completed"] == 1
     assert math_prog["sem1_pending"] == 3
     assert math_prog["sem1_completion_pct"] == 25.0
 
-    sci_prog = next(
-        p for p in st_ov["subject_progress"] if p["subject_code"] == "SCI"
-    )
+    sci_prog = next(p for p in st_ov["subject_progress"] if p["subject_code"] == "SCI")
     assert sci_prog["teacher_display"] == "Not Assigned"
 
     # Admin assigns a teacher to 10th Science via /syllabus/assign-teacher
@@ -489,9 +491,7 @@ async def test_two_semester_syllabus_duration_division_milestones_and_rbac(
     ).json()
     assert ov_10_sched["schedule"]["scope_level"] == "class"
     assert ov_10_sched["schedule"]["sem1_total_days"] == 122
-    sem1_10_days = [
-        c["allocated_days"] for c in ov_10_sched["chapters"] if c["semester"] == 1
-    ]
+    sem1_10_days = [c["allocated_days"] for c in ov_10_sched["chapters"] if c["semester"] == 1]
     assert sum(sem1_10_days) == 122
 
     ov_9_sched = (
@@ -557,9 +557,7 @@ async def test_two_semester_syllabus_duration_division_milestones_and_rbac(
     ch1_weighted = next(c for c in ov_weighted["chapters"] if c["id"] == ch1_id)
     assert ch1_weighted["is_custom_timing"] is False
     assert ch1_weighted["allocated_days"] == 91
-    assert sum(
-        c["allocated_days"] for c in ov_weighted["chapters"] if c["semester"] == 1
-    ) == 182
+    assert sum(c["allocated_days"] for c in ov_weighted["chapters"] if c["semester"] == 1) == 182
 
     # 9. Section-wise separate progress & section-scoped teacher RBAC (9th Neptune vs Uranus)
     sec_9_nep = (
@@ -636,9 +634,7 @@ async def test_two_semester_syllabus_duration_division_milestones_and_rbac(
             headers=ah,
         )
     ).json()
-    sec_rows_9 = {
-        r["section_name"]: r for r in ov_9_sec["section_subject_progress"]
-    }
+    sec_rows_9 = {r["section_name"]: r for r in ov_9_sec["section_subject_progress"]}
     assert set(sec_rows_9.keys()) == {"Neptune", "Uranus"}
     assert sec_rows_9["Neptune"]["teacher_display"] == "Math Teacher"
     assert sec_rows_9["Neptune"]["sem1_completed"] == 1

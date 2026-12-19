@@ -30,9 +30,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.execute(
-        "DELETE FROM class_register_sheets WHERE page_type = 'exam_results_term2';"
-    )
+    op.execute("DELETE FROM class_register_sheets WHERE page_type = 'exam_results_term2';")
     op.drop_constraint("ck_crs_page_type_valid", "class_register_sheets", type_="check")
     op.create_check_constraint(
         "ck_crs_page_type_valid",

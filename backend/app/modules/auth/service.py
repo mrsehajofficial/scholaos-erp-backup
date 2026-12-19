@@ -239,20 +239,42 @@ async def authenticate_user(
             user_stmt = None  # already resolved
             user = platform_user
         else:
-            # Single-school convenience: if exactly 1 active school exists, auto-resolve it
-            active_schools = (
-                (await session.execute(select(School).where(School.status == "active").limit(2)))
+            # No school code given: find the school from the e-mail address.
+            # One matching account -> use it (normal failed-login/lockout rules still apply).
+            # Several schools share the e-mail -> the password decides; if the password also
+            # matches in more than one school the user must enter a school code.
+            candidates = list(
+                (
+                    await session.execute(
+                        select(User)
+                        .join(School, School.id == User.school_id)
+                        .where(User.email.ilike(normalized_email), School.status == "active")
+                        .limit(6)
+                    )
+                )
                 .scalars()
                 .all()
             )
-            if len(active_schools) == 1:
-                sole_school = active_schools[0]
-                await set_tenant_context(session, school_id=sole_school.id, is_platform_admin=False)
-                user_stmt = select(User).where(
-                    User.school_id == sole_school.id, User.email.ilike(normalized_email)
-                )
-            else:
-                user = None
+            user_stmt = None
+            user = None
+            if len(candidates) == 1:
+                user = candidates[0]
+            elif len(candidates) > 1:
+                matched = [c for c in candidates if verify_password(password, c.password_hash)[0]]
+                if len(matched) == 1:
+                    user = matched[0]
+                elif len(matched) > 1:
+                    raise AppError(
+                        status_code=status.HTTP_409_CONFLICT,
+                        title="School Code Required",
+                        detail=(
+                            "This e-mail is registered with more than one school. "
+                            "Enter your school code to sign in."
+                        ),
+                        error_type="https://scholaos.dev/errors/school-code-required",
+                    )
+            if user is not None:
+                await set_tenant_context(session, school_id=user.school_id, is_platform_admin=False)
 
     if user_stmt is not None:
         user = (await session.execute(user_stmt)).scalar_one_or_none()

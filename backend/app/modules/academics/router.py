@@ -117,6 +117,7 @@ from app.modules.academics.student_import import (
 )
 from app.modules.audit.service import record_audit_event
 from app.modules.auth.dependencies import AuthPrincipal, get_current_principal
+from app.modules.billing.service import assert_student_capacity
 from app.modules.migrations.adapters import parse_legacy_payload
 from app.modules.rbac.evaluator import (
     EffectiveAccess,
@@ -1333,6 +1334,7 @@ async def admit_student(
 ) -> StudentItem:
     principal, _ = auth
     school_id = _require_school(principal)
+    await assert_student_capacity(session, school_id)
     st = Student(
         school_id=school_id,
         user_id=payload.user_id,
@@ -1965,6 +1967,7 @@ async def import_students_csv(
     """Bulk student add & update (upsert) from Excel (.xlsx), CSV, or JSON rows."""
     principal, access = auth
     school_id = _require_school(principal)
+    await assert_student_capacity(session, school_id)
 
     if payload.mode == "upsert" and "students.update" not in access.permissions:
         raise AppError(
@@ -5085,7 +5088,7 @@ async def send_test_homework_whatsapp(
 
     msg = (
         payload.message
-        or f"✅ *{school.name if school else 'Cosmonaut International School'}*\n"
+        or f"✅ *{school.name if school else 'School'}*\n"
         "ScholaOS ERP Homework & Missing-Homework WhatsApp integration test successful."
     )
     res = await send_whatsapp_batch(cfg, [norm_ph], msg)

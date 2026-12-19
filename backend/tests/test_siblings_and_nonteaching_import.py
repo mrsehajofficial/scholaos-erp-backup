@@ -556,9 +556,7 @@ async def test_transportation_five_tabs_end_to_end(client: AsyncClient) -> None:
     )
     assert route_res.status_code == 201, route_res.text
     route_id = route_res.json()["id"]
-    routes_list = (
-        await client.get("/api/v1/operations/transport/routes", headers=headers)
-    ).json()
+    routes_list = (await client.get("/api/v1/operations/transport/routes", headers=headers)).json()
     assert len(routes_list) == 1
     assert routes_list[0]["bus_number"] == "BUS-07"
     assert routes_list[0]["vehicle_number"] == "HR-55-AB-7707"
@@ -666,4 +664,3 @@ async def test_transportation_five_tabs_end_to_end(client: AsyncClient) -> None:
         await client.get("/api/v1/operations/transport/allocations", headers=headers)
     ).json()
     assert len(remaining_allocs) == 1
-

@@ -42,8 +42,7 @@ def _build_sparse_gurukul_xlsx(rows: list[dict[str, str]]) -> str:
 
     sheet_rows: list[str] = []
     header_cells = "".join(
-        f'<c r="{col_letters[i]}1" t="str"><v>{xml_esc(h)}</v></c>'
-        for i, h in enumerate(headers)
+        f'<c r="{col_letters[i]}1" t="str"><v>{xml_esc(h)}</v></c>' for i, h in enumerate(headers)
     )
     sheet_rows.append(f'<row r="1">{header_cells}</row>')
 

@@ -169,11 +169,7 @@ async def list_transport_buses(
         .all()
     )
     routes = (
-        (
-            await session.execute(
-                select(TransportRoute).where(TransportRoute.school_id == school_id)
-            )
-        )
+        (await session.execute(select(TransportRoute).where(TransportRoute.school_id == school_id)))
         .scalars()
         .all()
     )
@@ -191,9 +187,7 @@ async def list_transport_buses(
             .group_by(StudentTransportAllocation.route_id)
         )
     ).all()
-    alloc_by_route = {
-        r_id: (int(cnt), Decimal(str(rev))) for r_id, cnt, rev in alloc_rows
-    }
+    alloc_by_route = {r_id: (int(cnt), Decimal(str(rev))) for r_id, cnt, rev in alloc_rows}
 
     routes_by_bus: dict[uuid.UUID, list[TransportRoute]] = {}
     for rt in routes:
@@ -664,9 +658,7 @@ async def list_transport_schedules(
             "id": str(item.id),
             "record_type": item.record_type,
             "bus_id": str(item.bus_id) if item.bus_id else None,
-            "bus_label": (
-                f"{b_num} ({b_reg})" if b_num and b_reg else (b_num or "")
-            ),
+            "bus_label": (f"{b_num} ({b_reg})" if b_num and b_reg else (b_num or "")),
             "route_id": str(item.route_id) if item.route_id else None,
             "route_label": f"{r_code} — {r_name}" if r_code and r_name else "",
             "shift_label": item.shift_label,
@@ -885,15 +877,13 @@ async def allocate_transport(
 ) -> dict[str, Any]:
     principal, _ = auth
     school_id = _require_school(principal)
-    _, resolved_stop_id, resolved_stop_label, resolved_fee = (
-        await _resolve_allocation_stop_and_fee(
-            session,
-            school_id,
-            payload.route_id,
-            payload.stop_id,
-            payload.pickup_stop,
-            payload.monthly_fee,
-        )
+    _, resolved_stop_id, resolved_stop_label, resolved_fee = await _resolve_allocation_stop_and_fee(
+        session,
+        school_id,
+        payload.route_id,
+        payload.stop_id,
+        payload.pickup_stop,
+        payload.monthly_fee,
     )
 
     existing = (
@@ -942,15 +932,18 @@ async def bulk_allocate_transport(
 ) -> dict[str, Any]:
     principal, _ = auth
     school_id = _require_school(principal)
-    route, resolved_stop_id, resolved_stop_label, resolved_fee = (
-        await _resolve_allocation_stop_and_fee(
-            session,
-            school_id,
-            payload.route_id,
-            payload.stop_id,
-            payload.pickup_stop,
-            payload.monthly_fee,
-        )
+    (
+        route,
+        resolved_stop_id,
+        resolved_stop_label,
+        resolved_fee,
+    ) = await _resolve_allocation_stop_and_fee(
+        session,
+        school_id,
+        payload.route_id,
+        payload.stop_id,
+        payload.pickup_stop,
+        payload.monthly_fee,
     )
 
     unique_sids = list(dict.fromkeys(payload.student_ids))

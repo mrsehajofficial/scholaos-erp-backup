@@ -30,30 +30,16 @@ def upgrade() -> None:
         sa.Column("id", postgresql.UUID(as_uuid=True), nullable=False),
         sa.Column("school_id", postgresql.UUID(as_uuid=True), nullable=False),
         sa.Column("bus_number", sa.String(length=32), nullable=False),
-        sa.Column(
-            "registration_no", sa.String(length=48), nullable=False, server_default=""
-        ),
-        sa.Column(
-            "driver_name", sa.String(length=120), nullable=False, server_default=""
-        ),
-        sa.Column(
-            "driver_phone", sa.String(length=32), nullable=False, server_default=""
-        ),
-        sa.Column(
-            "conductor_name", sa.String(length=120), nullable=False, server_default=""
-        ),
-        sa.Column(
-            "conductor_phone", sa.String(length=32), nullable=False, server_default=""
-        ),
+        sa.Column("registration_no", sa.String(length=48), nullable=False, server_default=""),
+        sa.Column("driver_name", sa.String(length=120), nullable=False, server_default=""),
+        sa.Column("driver_phone", sa.String(length=32), nullable=False, server_default=""),
+        sa.Column("conductor_name", sa.String(length=120), nullable=False, server_default=""),
+        sa.Column("conductor_phone", sa.String(length=32), nullable=False, server_default=""),
         sa.Column("capacity", sa.Integer(), nullable=False, server_default="40"),
-        sa.Column(
-            "fuel_type", sa.String(length=24), nullable=False, server_default="Diesel"
-        ),
+        sa.Column("fuel_type", sa.String(length=24), nullable=False, server_default="Diesel"),
         sa.Column("insurance_expiry", sa.Date(), nullable=True),
         sa.Column("fitness_expiry", sa.Date(), nullable=True),
-        sa.Column(
-            "status", sa.String(length=24), nullable=False, server_default="active"
-        ),
+        sa.Column("status", sa.String(length=24), nullable=False, server_default="active"),
         sa.Column("notes", sa.Text(), nullable=False, server_default=""),
         sa.Column(
             "created_at",
@@ -65,13 +51,9 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(["school_id"], ["schools.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("school_id", "id", name="uq_transport_buses_school_id_id"),
-        sa.UniqueConstraint(
-            "school_id", "bus_number", name="uq_transport_buses_number"
-        ),
+        sa.UniqueConstraint("school_id", "bus_number", name="uq_transport_buses_number"),
     )
-    op.create_index(
-        "ix_transport_buses_school_id", "transport_buses", ["school_id"]
-    )
+    op.create_index("ix_transport_buses_school_id", "transport_buses", ["school_id"])
 
     op.add_column(
         "transport_routes",
@@ -79,27 +61,19 @@ def upgrade() -> None:
     )
     op.add_column(
         "transport_routes",
-        sa.Column(
-            "start_point", sa.String(length=120), nullable=False, server_default=""
-        ),
+        sa.Column("start_point", sa.String(length=120), nullable=False, server_default=""),
     )
     op.add_column(
         "transport_routes",
-        sa.Column(
-            "end_point", sa.String(length=120), nullable=False, server_default=""
-        ),
+        sa.Column("end_point", sa.String(length=120), nullable=False, server_default=""),
     )
     op.add_column(
         "transport_routes",
-        sa.Column(
-            "driver_phone", sa.String(length=32), nullable=False, server_default=""
-        ),
+        sa.Column("driver_phone", sa.String(length=32), nullable=False, server_default=""),
     )
     op.add_column(
         "transport_routes",
-        sa.Column(
-            "status", sa.String(length=24), nullable=False, server_default="active"
-        ),
+        sa.Column("status", sa.String(length=24), nullable=False, server_default="active"),
     )
     op.create_foreign_key(
         "fk_transport_routes_bus_id",
@@ -123,21 +97,15 @@ def upgrade() -> None:
             nullable=False,
             server_default="0.00",
         ),
-        sa.Column(
-            "pickup_time", sa.String(length=24), nullable=False, server_default=""
-        ),
-        sa.Column(
-            "drop_time", sa.String(length=24), nullable=False, server_default=""
-        ),
+        sa.Column("pickup_time", sa.String(length=24), nullable=False, server_default=""),
+        sa.Column("drop_time", sa.String(length=24), nullable=False, server_default=""),
         sa.Column(
             "created_at",
             sa.DateTime(timezone=True),
             server_default=sa.text("now()"),
             nullable=False,
         ),
-        sa.CheckConstraint(
-            "monthly_charge >= 0", name="ck_trans_stop_charge_non_neg"
-        ),
+        sa.CheckConstraint("monthly_charge >= 0", name="ck_trans_stop_charge_non_neg"),
         sa.ForeignKeyConstraint(["school_id"], ["schools.id"], ondelete="CASCADE"),
         sa.ForeignKeyConstraint(
             ["school_id", "route_id"],
@@ -176,12 +144,8 @@ def upgrade() -> None:
             nullable=False,
             server_default="Morning Pickup",
         ),
-        sa.Column(
-            "departure_time", sa.String(length=24), nullable=False, server_default=""
-        ),
-        sa.Column(
-            "arrival_time", sa.String(length=24), nullable=False, server_default=""
-        ),
+        sa.Column("departure_time", sa.String(length=24), nullable=False, server_default=""),
+        sa.Column("arrival_time", sa.String(length=24), nullable=False, server_default=""),
         sa.Column(
             "maintenance_type",
             sa.String(length=80),
@@ -195,9 +159,7 @@ def upgrade() -> None:
             nullable=False,
             server_default="0.00",
         ),
-        sa.Column(
-            "status", sa.String(length=24), nullable=False, server_default="active"
-        ),
+        sa.Column("status", sa.String(length=24), nullable=False, server_default="active"),
         sa.Column("notes", sa.Text(), nullable=False, server_default=""),
         sa.Column(
             "created_at",
@@ -206,15 +168,11 @@ def upgrade() -> None:
             nullable=False,
         ),
         sa.ForeignKeyConstraint(["bus_id"], ["transport_buses.id"], ondelete="SET NULL"),
-        sa.ForeignKeyConstraint(
-            ["route_id"], ["transport_routes.id"], ondelete="SET NULL"
-        ),
+        sa.ForeignKeyConstraint(["route_id"], ["transport_routes.id"], ondelete="SET NULL"),
         sa.ForeignKeyConstraint(["school_id"], ["schools.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
     )
-    op.create_index(
-        "ix_transport_schedules_school_id", "transport_schedules", ["school_id"]
-    )
+    op.create_index("ix_transport_schedules_school_id", "transport_schedules", ["school_id"])
 
     op.add_column(
         "student_transport_allocations",
@@ -270,16 +228,12 @@ def downgrade() -> None:
         op.execute(f"DROP POLICY IF EXISTS {tbl}_tenant_isolation ON {tbl};")
         op.drop_table(tbl)
 
-    op.drop_constraint(
-        "fk_transport_routes_bus_id", "transport_routes", type_="foreignkey"
-    )
+    op.drop_constraint("fk_transport_routes_bus_id", "transport_routes", type_="foreignkey")
     op.drop_column("transport_routes", "status")
     op.drop_column("transport_routes", "driver_phone")
     op.drop_column("transport_routes", "end_point")
     op.drop_column("transport_routes", "start_point")
     op.drop_column("transport_routes", "bus_id")
 
-    op.execute(
-        "DROP POLICY IF EXISTS transport_buses_tenant_isolation ON transport_buses;"
-    )
+    op.execute("DROP POLICY IF EXISTS transport_buses_tenant_isolation ON transport_buses;")
     op.drop_table("transport_buses")

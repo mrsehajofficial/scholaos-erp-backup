@@ -123,7 +123,7 @@ export const REGISTER_INDEX_PAGES: RegisterPageMeta[] = [
   {
     id: "foundation_assessment",
     indexNo: 11,
-    title: "Cosmonaut Foundation / Oral Test",
+    title: "Foundation / Oral Test",
     shortTitle: "Oral / Foundation",
     simpleHint:
       "Enter Oral / Foundation assessment marks for each subject (or AB for Absent). Total and % calculate automatically.",

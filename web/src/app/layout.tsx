@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { AuthProvider } from "@/lib/auth-context";
 
@@ -6,6 +6,15 @@ export const metadata: Metadata = {
   title: "ScholaOS — Next-Generation School ERP",
   description:
     "School enterprise platform for academics, student & staff attendance, examinations, analytics, and finance.",
+  applicationName: "ScholaOS",
+  icons: { icon: "/icons/icon-192.png", apple: "/icons/apple-touch-icon.png" },
+  appleWebApp: { capable: true, title: "ScholaOS", statusBarStyle: "default" },
+};
+
+export const viewport: Viewport = {
+  themeColor: "#2563eb",
+  width: "device-width",
+  initialScale: 1,
 };
 
 const LIGHT_ONLY_CLEANUP_SCRIPT = `

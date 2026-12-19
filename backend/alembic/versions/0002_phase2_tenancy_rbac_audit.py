@@ -10,8 +10,9 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 import sqlalchemy as sa
-from alembic import op
 from sqlalchemy.dialects import postgresql
+
+from alembic import op
 
 revision: str = "0002_phase2_tenancy_rbac_audit"
 down_revision: str | Sequence[str] | None = "0001_phase1_foundation"
@@ -95,9 +96,7 @@ def upgrade() -> None:
         sa.Column("code", sa.String(length=100), nullable=False),
         sa.Column("domain", sa.String(length=50), nullable=False),
         sa.Column("description", sa.String(length=255), nullable=False),
-        sa.Column(
-            "supports_scope", sa.Boolean(), nullable=False, server_default=sa.text("false")
-        ),
+        sa.Column("supports_scope", sa.Boolean(), nullable=False, server_default=sa.text("false")),
         sa.PrimaryKeyConstraint("id", name="pk_permissions"),
         sa.UniqueConstraint("code", name="uq_permissions_code"),
     )

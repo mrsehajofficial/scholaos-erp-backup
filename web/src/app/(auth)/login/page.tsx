@@ -1,6 +1,7 @@
 import { GraduationCap } from "lucide-react";
 import React from "react";
 import { LoginForm } from "@/components/auth/login-form";
+import { SchoolIdentity } from "@/components/auth/SchoolIdentity";
 import { Card } from "@/components/ui/primitives";
 
 export default function LoginPage() {
@@ -56,6 +57,7 @@ export default function LoginPage() {
         </div>
 
         <div className="mx-auto w-full max-w-md space-y-6">
+          <SchoolIdentity />
           <div>
             <h2 className="text-2xl font-bold tracking-tight text-slate-900">Sign in</h2>
             <p className="mt-1 text-sm text-slate-500">

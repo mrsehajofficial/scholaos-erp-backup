@@ -638,9 +638,7 @@ class SyllabusOverviewResponse(BaseModel):
     available_subjects: list[SubjectItem]
     summary: SyllabusSummaryMetrics
     subject_progress: list[SyllabusClassSubjectProgressItem]
-    section_subject_progress: list[SyllabusSectionSubjectProgressItem] = Field(
-        default_factory=list
-    )
+    section_subject_progress: list[SyllabusSectionSubjectProgressItem] = Field(default_factory=list)
     chapters: list[SyllabusChapterDetailItem]
 
 

@@ -76,9 +76,7 @@ async def run_import(json_path: str, db_url: str) -> None:
             students_by_adm = {
                 s.admission_no.strip().lower(): s
                 for s in (
-                    await session.execute(
-                        select(Student).where(Student.school_id == school_id)
-                    )
+                    await session.execute(select(Student).where(Student.school_id == school_id))
                 )
                 .scalars()
                 .all()
@@ -125,9 +123,13 @@ async def run_import(json_path: str, db_url: str) -> None:
                 subtotal = _q2(led.get("totalAmount"))
                 target_balance = _q2(led.get("balance"))
                 credit_entries = [
-                    e for e in (led.get("entries") or []) if _q2(e.get("creditAmount")) > Decimal("0.00")
+                    e
+                    for e in (led.get("entries") or [])
+                    if _q2(e.get("creditAmount")) > Decimal("0.00")
                 ]
-                paid_amount = sum((_q2(e.get("creditAmount")) for e in credit_entries), Decimal("0.00"))
+                paid_amount = sum(
+                    (_q2(e.get("creditAmount")) for e in credit_entries), Decimal("0.00")
+                )
                 concession_amount = max(
                     Decimal("0.00"),
                     (subtotal - target_balance - paid_amount).quantize(Decimal("0.01")),
@@ -236,7 +238,11 @@ async def run_import(json_path: str, db_url: str) -> None:
                 for e in credit_entries:
                     amt = _q2(e.get("creditAmount"))
                     raw_rcp = str(e.get("receiptNumber") or "").strip()
-                    rcp = raw_rcp if raw_rcp and raw_rcp not in used_receipts else f"LEG-{str(e.get('_id', uuid.uuid4().hex))[-8:].upper()}"
+                    rcp = (
+                        raw_rcp
+                        if raw_rcp and raw_rcp not in used_receipts
+                        else f"LEG-{str(e.get('_id', uuid.uuid4().hex))[-8:].upper()}"
+                    )
                     while rcp in used_receipts:
                         rcp = f"LEG-{uuid.uuid4().hex[:8].upper()}"
                     used_receipts.add(rcp)

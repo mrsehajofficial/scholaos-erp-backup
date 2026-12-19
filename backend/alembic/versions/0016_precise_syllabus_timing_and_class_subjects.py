@@ -55,9 +55,7 @@ def upgrade() -> None:
             ondelete="CASCADE",
         ),
         sa.PrimaryKeyConstraint("id"),
-        sa.UniqueConstraint(
-            "school_id", "class_id", "subject_id", name="uq_class_curr_subj"
-        ),
+        sa.UniqueConstraint("school_id", "class_id", "subject_id", name="uq_class_curr_subj"),
     )
     op.create_index(
         "ix_class_curriculum_subjects_school_id",
@@ -75,9 +73,7 @@ def upgrade() -> None:
         ["subject_id"],
     )
 
-    op.execute(
-        "GRANT SELECT, INSERT, UPDATE, DELETE ON class_curriculum_subjects TO erp_app;"
-    )
+    op.execute("GRANT SELECT, INSERT, UPDATE, DELETE ON class_curriculum_subjects TO erp_app;")
     op.execute("ALTER TABLE class_curriculum_subjects ENABLE ROW LEVEL SECURITY;")
     op.execute("ALTER TABLE class_curriculum_subjects FORCE ROW LEVEL SECURITY;")
     op.execute(
@@ -160,9 +156,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.drop_constraint(
-        "ck_syllabus_custom_dates_valid", "syllabus_topics", type_="check"
-    )
+    op.drop_constraint("ck_syllabus_custom_dates_valid", "syllabus_topics", type_="check")
     op.drop_column("syllabus_topics", "custom_end_date")
     op.drop_column("syllabus_topics", "custom_start_date")
 
@@ -172,12 +166,8 @@ def downgrade() -> None:
         "syllabus_semester_schedules",
         type_="check",
     )
-    op.drop_constraint(
-        "fk_syl_sem_subject", "syllabus_semester_schedules", type_="foreignkey"
-    )
-    op.drop_constraint(
-        "fk_syl_sem_class", "syllabus_semester_schedules", type_="foreignkey"
-    )
+    op.drop_constraint("fk_syl_sem_subject", "syllabus_semester_schedules", type_="foreignkey")
+    op.drop_constraint("fk_syl_sem_class", "syllabus_semester_schedules", type_="foreignkey")
     op.drop_column("syllabus_semester_schedules", "subject_id")
     op.drop_column("syllabus_semester_schedules", "class_id")
     op.create_unique_constraint(

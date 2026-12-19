@@ -146,12 +146,16 @@ async def performance_explorer(
     # Determine academic session
     if academic_session_id is None:
         active_sess = (
-            await session.execute(
-                select(AcademicSession)
-                .where(AcademicSession.school_id == school_id)
-                .order_by(AcademicSession.is_active.desc(), AcademicSession.start_date.desc())
+            (
+                await session.execute(
+                    select(AcademicSession)
+                    .where(AcademicSession.school_id == school_id)
+                    .order_by(AcademicSession.is_active.desc(), AcademicSession.start_date.desc())
+                )
             )
-        ).scalars().first()
+            .scalars()
+            .first()
+        )
         if active_sess is not None:
             academic_session_id = active_sess.id
 

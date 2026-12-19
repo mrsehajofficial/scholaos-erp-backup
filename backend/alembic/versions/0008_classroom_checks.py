@@ -8,6 +8,7 @@ Create Date: 2026-12-10
 from collections.abc import Sequence
 
 import sqlalchemy as sa
+
 from alembic import op
 
 revision: str = "0008_classroom_checks"
@@ -17,7 +18,9 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
-    op.add_column("attendance_records", sa.Column("homework_completed", sa.Boolean(), nullable=True))
+    op.add_column(
+        "attendance_records", sa.Column("homework_completed", sa.Boolean(), nullable=True)
+    )
     op.add_column("attendance_records", sa.Column("book_completed", sa.Boolean(), nullable=True))
     op.add_column("attendance_records", sa.Column("uniform_proper", sa.Boolean(), nullable=True))
     op.add_column(

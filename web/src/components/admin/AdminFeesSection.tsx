@@ -402,7 +402,6 @@ export function AdminFeesSection({
           <FeeCollectionCounter
             classes={classes}
             feeStructures={feeStructures}
-            schoolName="Cosmonaut International School"
             onCollected={() => void load()}
             onOpenStudentLedger={onOpenStudentLedger}
           />

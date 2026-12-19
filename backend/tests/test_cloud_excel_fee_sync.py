@@ -54,20 +54,14 @@ def _build_sample_xlsx(rows: list[list[str]]) -> bytes:
             cells: list[str] = []
             for c_idx, val in enumerate(r):
                 col_chr = chr(ord("A") + c_idx)
-                esc = (
-                    val.replace("&", "&amp;")
-                    .replace("<", "&lt;")
-                    .replace(">", "&gt;")
-                )
-                cells.append(
-                    f'<c r="{col_chr}{r_idx}" t="inlineStr"><is><t>{esc}</t></is></c>'
-                )
+                esc = val.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+                cells.append(f'<c r="{col_chr}{r_idx}" t="inlineStr"><is><t>{esc}</t></is></c>')
             row_xmls.append(f'<row r="{r_idx}">{"".join(cells)}</row>')
         zf.writestr(
             "xl/worksheets/sheet1.xml",
             '<?xml version="1.0" encoding="UTF-8"?>'
             '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-            f'<sheetData>{"".join(row_xmls)}</sheetData></worksheet>',
+            f"<sheetData>{''.join(row_xmls)}</sheetData></worksheet>",
         )
     return buf.getvalue()
 
@@ -77,7 +71,7 @@ def test_cloud_url_resolution_gdrive_gsheets_onedrive() -> None:
         resolve_cloud_excel_download_url(
             "https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrSt/view?usp=sharing"
         )
-        == "https://drive.google.com/uc?export=download&id=1AbCdEfGhIjKlMnOpQrSt"
+        == "https://drive.google.com/uc?export=download&confirm=t&id=1AbCdEfGhIjKlMnOpQrSt"
     )
     assert (
         resolve_cloud_excel_download_url(

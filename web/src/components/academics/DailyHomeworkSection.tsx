@@ -1,5 +1,6 @@
 "use client";
 
+import { useSchoolBranding } from "@/lib/school-branding";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Alert,
@@ -145,6 +146,7 @@ export function DailyHomeworkSection({
 }: {
   roleMode: "teacher" | "admin" | "student";
 }) {
+  const { name: schoolDisplayName } = useSchoolBranding();
   const [data, setData] = useState<DailyHomeworkTrackerResponse | null>(null);
   const [targetDate, setTargetDate] = useState<string>("");
   const [loading, setLoading] = useState(true);
@@ -987,7 +989,7 @@ export function DailyHomeworkSection({
                     </div>
                     <div className="whitespace-pre-line rounded-xl border border-emerald-200 bg-white p-3.5 font-sans text-xs leading-relaxed text-slate-800 shadow-xs">
                       {sec.items.length <= 1
-                        ? `📚 *Cosmonaut International School — Daily Homework*
+                        ? `📚 *${schoolDisplayName} — Daily Homework*
 *Date:* ${targetDate || "Today"}
 *Class & Section:* ${sec.sectionLabel}
 *Subject:* ${sec.items[0]?.subjectName ?? "Subject"}
@@ -998,7 +1000,7 @@ export function DailyHomeworkSection({
 ${sec.items[0]?.draft.instructions.trim() || "(Enter homework instructions)"}
 
 *Submission Due Date:* ${sec.items[0]?.draft.dueDate || defaultDue}`
-                        : `📚 *Cosmonaut International School — Daily Homework*
+                        : `📚 *${schoolDisplayName} — Daily Homework*
 *Date:* ${targetDate || "Today"}
 *Class & Section:* ${sec.sectionLabel}
 *Teacher:* ${sec.teacherName}

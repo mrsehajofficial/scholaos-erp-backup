@@ -256,9 +256,7 @@ async def test_class_record_register_end_to_end_autofill_and_rbac(
     assert other_list.status_code == 200
     assert other_list.json()["sections"] == []
 
-    denied_ws = await client.get(
-        f"/api/v1/register/sections/{sec_id}/workspace", headers=other_hdr
-    )
+    denied_ws = await client.get(f"/api/v1/register/sections/{sec_id}/workspace", headers=other_hdr)
     assert denied_ws.status_code == 403
 
     # Cross-tenant admin gets 404 due to tenant isolation
@@ -268,9 +266,7 @@ async def test_class_record_register_end_to_end_autofill_and_rbac(
     assert foreign_ws.status_code == 404
 
     # 2. Workspace auto-fills Student Profile, Sibling link, and Monthly Attendance from ERP
-    ws_res = await client.get(
-        f"/api/v1/register/sections/{sec_id}/workspace", headers=incharge_hdr
-    )
+    ws_res = await client.get(f"/api/v1/register/sections/{sec_id}/workspace", headers=incharge_hdr)
     assert ws_res.status_code == 200
     ws = ws_res.json()
     assert ws["section"]["can_edit"] is True
@@ -346,9 +342,7 @@ async def test_class_record_register_end_to_end_autofill_and_rbac(
         json={
             "title": "Term-2 (SA-2)",
             "columns_json": [{"id": "eng", "label": "English", "max_marks": 100}],
-            "entries_json": {
-                div_id: {"sa_marks": {"eng": {"written": "74", "oral": "19"}}}
-            },
+            "entries_json": {div_id: {"sa_marks": {"eng": {"written": "74", "oral": "19"}}}},
             "meta_json": {"exam_layout": "sa_term"},
         },
     )

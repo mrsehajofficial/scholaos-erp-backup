@@ -120,9 +120,7 @@ async def test_phase6_decimal_finance_ledger_refund_payroll_and_operations(
         )
     ).json()
     async with get_session_factory()() as db:
-        await set_tenant_context(
-            db, school_id=None, is_platform_admin=True
-        )
+        await set_tenant_context(db, school_id=None, is_platform_admin=True)
         st_row = await db.get(Staff, staff_rec["id"])
         assert st_row is not None
         st_row.base_salary = 2000
@@ -162,11 +160,21 @@ async def test_phase6_decimal_finance_ledger_refund_payroll_and_operations(
     assert inv["subtotal"] == "1000.00"
     assert inv["balance"] == "1000.00"
 
-    # 2. Concession 100.00 => net 900.00
-    conc = (
+    # 2a. An accountant's concession request goes to the Admin for approval (not applied yet)
+    pending = (
         await client.post(
             f"/api/v1/finance/invoices/{inv['id']}/concessions",
             headers=_hdrs(acc_tok),
+            json={"invoice_id": inv["id"], "amount": "100.00", "reason": "Merit scholarship"},
+        )
+    ).json()
+    assert pending["status"] == "pending_approval"
+
+    # 2b. Admin applies a concession directly: 100.00 => net 900.00
+    conc = (
+        await client.post(
+            f"/api/v1/finance/invoices/{inv['id']}/concessions",
+            headers=_hdrs(a_admin),
             json={"invoice_id": inv["id"], "amount": "100.00", "reason": "Merit scholarship"},
         )
     ).json()
@@ -238,9 +246,7 @@ async def test_phase6_decimal_finance_ledger_refund_payroll_and_operations(
     recon_deny = await client.get("/api/v1/finance/reconciliation", headers=_hdrs(st_tok))
     assert recon_deny.status_code == 403
 
-    recon = (
-        await client.get("/api/v1/finance/reconciliation", headers=_hdrs(acc_tok))
-    ).json()
+    recon = (await client.get("/api/v1/finance/reconciliation", headers=_hdrs(acc_tok))).json()
     assert recon["ledger_balanced"] is True
     assert recon["total_debits"] == recon["total_credits"]
     assert recon["total_collected"] == "400.00"

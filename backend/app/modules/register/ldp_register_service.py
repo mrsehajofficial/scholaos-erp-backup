@@ -525,7 +525,7 @@ async def get_student_ldp_records(
 ) -> dict[str, Any]:
     """Extract an individual student's LDP Duty Allotments and 15-mark Stage Observations."""
     school_id = require_school_id(principal)
-    access = await compute_effective_access(session, principal=principal)
+    access = await compute_effective_access(session, principal.user)
     await assert_can_access_student(session, principal, access, student_id)
     acad_session = await resolve_active_session(session, school_id)
 

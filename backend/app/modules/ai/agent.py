@@ -770,7 +770,7 @@ async def run_erp_ai_agent(
     is_teacher = not is_admin and role in {"teacher", "class_teacher"}
     is_student_or_parent = not is_admin and not is_teacher
 
-    school_name = principal.school.name if principal.school else "Cosmonaut International School"
+    school_name = principal.school.name if principal.school else "School"
     today_iso = date.today().isoformat()
 
     teacher_incharge_sec_ids: set[uuid.UUID] = set()

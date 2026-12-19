@@ -1,5 +1,6 @@
 "use client";
 
+import { OnboardingChecklist } from "@/components/admin/OnboardingChecklist";
 import { ArrowRight, Calendar, Sparkles } from "lucide-react";
 import { useRouter } from "next/navigation";
 import React, { useEffect, useState } from "react";
@@ -160,6 +161,7 @@ export function AdminDashboard({ onNavigate }: { onNavigate: (tab: string) => vo
 
   return (
     <div className="space-y-6">
+      <OnboardingChecklist onNavigate={onNavigate} />
       <PageHeader
         title="Institutional Overview"
         subtitle="Real-time metrics across student enrollments, faculty, attendance, examinations, and finance"

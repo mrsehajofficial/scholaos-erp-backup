@@ -61,9 +61,7 @@ def upgrade() -> None:
         ["school_id"],
     )
 
-    op.execute(
-        "GRANT SELECT, INSERT, UPDATE, DELETE ON syllabus_semester_schedules TO erp_app;"
-    )
+    op.execute("GRANT SELECT, INSERT, UPDATE, DELETE ON syllabus_semester_schedules TO erp_app;")
     op.execute("ALTER TABLE syllabus_semester_schedules ENABLE ROW LEVEL SECURITY;")
     op.execute("ALTER TABLE syllabus_semester_schedules FORCE ROW LEVEL SECURITY;")
     op.execute(
@@ -95,27 +93,19 @@ def upgrade() -> None:
     )
     op.add_column(
         "syllabus_topics",
-        sa.Column(
-            "reading_completed", sa.Boolean(), nullable=False, server_default="false"
-        ),
+        sa.Column("reading_completed", sa.Boolean(), nullable=False, server_default="false"),
     )
     op.add_column(
         "syllabus_topics",
-        sa.Column(
-            "notebook_completed", sa.Boolean(), nullable=False, server_default="false"
-        ),
+        sa.Column("notebook_completed", sa.Boolean(), nullable=False, server_default="false"),
     )
     op.add_column(
         "syllabus_topics",
-        sa.Column(
-            "test_completed", sa.Boolean(), nullable=False, server_default="false"
-        ),
+        sa.Column("test_completed", sa.Boolean(), nullable=False, server_default="false"),
     )
     op.add_column(
         "syllabus_topics",
-        sa.Column(
-            "unit_test_completed", sa.Boolean(), nullable=False, server_default="false"
-        ),
+        sa.Column("unit_test_completed", sa.Boolean(), nullable=False, server_default="false"),
     )
     op.add_column(
         "syllabus_topics",
@@ -151,21 +141,17 @@ def upgrade() -> None:
         ondelete="SET NULL",
     )
     op.execute(
-        "CREATE INDEX IF NOT EXISTS ix_syllabus_topics_class_id "
-        "ON syllabus_topics (class_id);"
+        "CREATE INDEX IF NOT EXISTS ix_syllabus_topics_class_id ON syllabus_topics (class_id);"
     )
     op.execute(
-        "CREATE INDEX IF NOT EXISTS ix_syllabus_topics_subject_id "
-        "ON syllabus_topics (subject_id);"
+        "CREATE INDEX IF NOT EXISTS ix_syllabus_topics_subject_id ON syllabus_topics (subject_id);"
     )
 
 
 def downgrade() -> None:
     op.execute("DROP INDEX IF EXISTS ix_syllabus_topics_subject_id;")
     op.execute("DROP INDEX IF EXISTS ix_syllabus_topics_class_id;")
-    op.drop_constraint(
-        "fk_syllabus_topics_updated_by", "syllabus_topics", type_="foreignkey"
-    )
+    op.drop_constraint("fk_syllabus_topics_updated_by", "syllabus_topics", type_="foreignkey")
     op.drop_constraint("ck_syllabus_semester_valid", "syllabus_topics", type_="check")
     for col in (
         "updated_at",

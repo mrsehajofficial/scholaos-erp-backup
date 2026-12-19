@@ -2,12 +2,12 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, Depends, Request, Response, status
+from fastapi import APIRouter, Depends, Query, Request, Response, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
-from app.core.database import get_db
+from app.core.database import get_db, set_tenant_context
 from app.core.exceptions import AppError
 from app.core.redis import check_rate_limit
 from app.core.security import extract_client_ip, generate_csrf_token
@@ -43,6 +43,7 @@ from app.modules.auth.service import (
     verify_mfa_challenge_login,
 )
 from app.modules.rbac.evaluator import compute_effective_access
+from app.modules.tenancy.models import School
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
@@ -379,3 +380,45 @@ async def mfa_verify_login(
         _set_auth_cookies(response, result)
         result.refresh_token = ""
     return result
+
+
+@router.get("/school-info")
+async def public_school_info(
+    request: Request,
+    slug: str = Query(min_length=2, max_length=80),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, str]:
+    """Public, minimal school identity for the login page (name, logo, colour only)."""
+    settings = get_settings()
+    allowed, retry_after = await check_rate_limit(
+        f"auth:school-info:{extract_client_ip(request)}",
+        limit=max(settings.login_rate_limit_requests, 30),
+        window_seconds=settings.login_rate_limit_window_seconds,
+    )
+    if not allowed:
+        raise AppError(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            title="Too Many Requests",
+            detail="Please try again shortly.",
+            headers={"Retry-After": str(retry_after)},
+        )
+    await set_tenant_context(session, school_id=None, is_platform_admin=True)
+    school = (
+        await session.execute(
+            select(School).where(School.slug == slug.strip().lower(), School.status == "active")
+        )
+    ).scalar_one_or_none()
+    if school is None:
+        raise AppError(
+            status_code=status.HTTP_404_NOT_FOUND,
+            title="School Not Found",
+            detail="No active school uses this code.",
+        )
+    b = school.branding_json or {}
+    return {
+        "slug": school.slug,
+        "name": school.name,
+        "tagline": str(b.get("tagline", "")),
+        "primary_color": str(b.get("primary_color", "")),
+        "logo_data_url": str(b.get("logo_data_url", "")),
+    }

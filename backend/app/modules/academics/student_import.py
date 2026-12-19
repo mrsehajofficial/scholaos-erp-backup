@@ -172,9 +172,7 @@ def normalize_student_import_row(raw_row: dict[str, Any]) -> dict[str, Any]:
     father_val, has_father = pick(
         "father_name", "fathers_name", "father_s_name", "father", "guardian_name"
     )
-    mother_val, has_mother = pick(
-        "mother_name", "mothers_name", "mother_s_name", "mother"
-    )
+    mother_val, has_mother = pick("mother_name", "mothers_name", "mother_s_name", "mother")
     cat_val, has_cat = pick("category", "caste_category", "social_category")
     fin_val, has_fin = pick("financial", "financial_status", "economic_status", "bpl_apl")
     status_val, has_status = pick("status", "student_status")

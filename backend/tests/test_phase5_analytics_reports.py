@@ -49,9 +49,7 @@ def _hdrs(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 
 
-async def _setup_phase5_fixture(
-    client: AsyncClient, session: AsyncSession
-) -> dict[str, object]:
+async def _setup_phase5_fixture(client: AsyncClient, session: AsyncSession) -> dict[str, object]:
     sa_tok = await _login(client, "superadmin@scholaos.edu", "SuperPass#2026!")
     mk_school = await client.post(
         "/api/v1/platform/schools",
@@ -73,9 +71,7 @@ async def _setup_phase5_fixture(
     ).scalar_one()
 
     admin_tok = await _login(client, "admin@p5.demo", "Pass!12345", "phase5-academy")
-    await set_tenant_context(
-        session, school_id=str(school.id), is_platform_admin=False
-    )
+    await set_tenant_context(session, school_id=str(school.id), is_platform_admin=False)
 
     async def _mk_user(email: str, name: str, role_slug: str) -> uuid.UUID:
         r = await client.post(

@@ -239,9 +239,7 @@ async def test_syllabus_mark_admin_approval_toggle(client: AsyncClient) -> None:
 
     # Extra subject not allocated to teacher must NOT appear in teacher's syllabus overview
     subj2 = (
-        await client.post(
-            f"{base}/subjects", headers=ah, json={"name": "History", "code": "HIS"}
-        )
+        await client.post(f"{base}/subjects", headers=ah, json={"name": "History", "code": "HIS"})
     ).json()
     t_ov = (await client.get(f"{base}/syllabus/overview", headers=th)).json()
     assert t_ov["is_teacher_scoped"] is True

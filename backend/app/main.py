@@ -21,10 +21,13 @@ from app.modules.approvals.router import router as approvals_router
 from app.modules.attendance.router import router as attendance_router
 from app.modules.audit.router import router as audit_router
 from app.modules.auth.router import router as auth_router
+from app.modules.billing.router import platform_router as billing_platform_router
+from app.modules.billing.router import router as billing_router
 from app.modules.examinations.router import router as examinations_router
 from app.modules.finance.router import router as finance_router
 from app.modules.migrations.router import router as migrations_router
 from app.modules.notifications.router import router as notifications_router
+from app.modules.onboarding.router import router as onboarding_router
 from app.modules.operations.router import router as operations_router
 from app.modules.rbac.router import router as rbac_router
 from app.modules.register.router import router as register_router
@@ -170,6 +173,9 @@ def create_app() -> FastAPI:
     app.include_router(approvals_router, prefix=settings.api_v1_prefix)
     app.include_router(register_router, prefix=settings.api_v1_prefix)
     app.include_router(ai_router, prefix=settings.api_v1_prefix)
+    app.include_router(billing_router, prefix=settings.api_v1_prefix)
+    app.include_router(onboarding_router, prefix=settings.api_v1_prefix)
+    app.include_router(billing_platform_router, prefix=settings.api_v1_prefix)
     return app
 
 

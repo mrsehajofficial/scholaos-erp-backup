@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import uuid
 from datetime import date, timedelta
 from decimal import Decimal
@@ -20,6 +21,7 @@ from app.modules.rbac.evaluator import EffectiveAccess, require_permission, requ
 from app.modules.rbac.models import Role, UserRole
 from app.modules.tenancy.models import School, SchoolSettings
 from app.modules.tenancy.schemas import (
+    SchoolBrandingRequest,
     SchoolCreateRequest,
     SchoolItem,
     SchoolListResponse,
@@ -132,6 +134,12 @@ async def create_school(
     settings_row = SchoolSettings(school_id=school.id, attendance_mode="both")
     session.add(settings_row)
 
+    from app.modules.billing.router import ensure_trial_subscription
+
+    await ensure_trial_subscription(
+        session, school.id, plan_code=payload.plan_code, trial_days=payload.trial_days
+    )
+
     user_count = 0
     if payload.initial_admin is not None:
         pw_errors = validate_password_strength(payload.initial_admin.password)
@@ -233,6 +241,12 @@ async def update_school(
     if payload.timezone is not None:
         school.timezone = payload.timezone.strip()
     if payload.branding_json is not None:
+        if len(json.dumps(payload.branding_json)) > 600_000:
+            raise AppError(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                title="Branding Too Large",
+                detail="School branding data is too large (limit about 600 KB).",
+            )
         school.branding_json = payload.branding_json
     await session.flush()
     await session.refresh(school)
@@ -445,6 +459,66 @@ async def update_school_settings(
         notification_defaults=settings_row.notification_defaults or {},
         academic_calendar_json=settings_row.academic_calendar_json or {},
     )
+
+
+_BRANDING_TEXT_KEYS = (
+    "tagline",
+    "address",
+    "phone",
+    "email",
+    "website",
+    "affiliation_no",
+    "receipt_footer",
+    "primary_color",
+    "logo_data_url",
+)
+
+
+@school_router.put("/branding")
+async def update_school_branding(
+    payload: SchoolBrandingRequest,
+    request: Request,
+    auth: tuple[AuthPrincipal, EffectiveAccess] = Depends(require_permission("settings.manage")),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """School profile used on receipts, report cards, login page, AI and WhatsApp messages."""
+    principal, _ = auth
+    if principal.school_id is None or principal.school is None:
+        raise AppError(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            title="No Tenant Bound",
+            detail="Requires a school-scoped user.",
+            error_type="https://scholaos.dev/errors/invalid-context",
+        )
+    school = principal.school
+    branding = dict(school.branding_json or {})
+    changed: list[str] = []
+    if payload.school_name is not None and payload.school_name.strip() != school.name:
+        school.name = payload.school_name.strip()
+        changed.append("school_name")
+    for key in _BRANDING_TEXT_KEYS:
+        value = getattr(payload, key)
+        if value is None:
+            continue
+        value = value.strip()
+        if value:
+            branding[key] = value
+        else:
+            branding.pop(key, None)
+        changed.append(key)
+    school.branding_json = branding
+    await session.flush()
+    await record_audit_event(
+        session,
+        actor=principal.user,
+        action="school.branding.update",
+        resource_type="school",
+        resource_id=school.id,
+        school_id=school.id,
+        after_state={"changed": changed},
+        request=request,
+    )
+    return {"school_name": school.name, "branding_json": branding}
 
 
 @school_router.get("/dashboard")

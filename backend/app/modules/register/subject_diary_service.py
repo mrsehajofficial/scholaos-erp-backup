@@ -1028,7 +1028,7 @@ async def get_student_subject_diary_records(
 ) -> dict[str, Any]:
     """Return subject-by-subject Subject Teacher Diary checks, tests, and results for 1 student."""
     school_id = require_school_id(principal)
-    access = await compute_effective_access(session, principal=principal)
+    access = await compute_effective_access(session, principal.user)
     await assert_can_access_student(session, principal, access, student_id)
     acad_session = await resolve_active_session(session, school_id)
 

@@ -78,8 +78,8 @@ async def list_permissions(
             ~Permission.code.like("platform.%"),
         )
     rows = (
-        await session.execute(stmt.order_by(Permission.domain, Permission.code))
-    ).scalars().all()
+        (await session.execute(stmt.order_by(Permission.domain, Permission.code))).scalars().all()
+    )
     return [
         PermissionItem(
             id=p.id,
@@ -101,15 +101,19 @@ async def list_roles(
     principal, _ = auth
     await ensure_rbac_catalog(session)
     roles = (
-        await session.execute(
-            select(Role)
-            .where(
-                or_(Role.school_id.is_(None), Role.school_id == principal.school_id),
-                Role.slug != "super_admin",
+        (
+            await session.execute(
+                select(Role)
+                .where(
+                    or_(Role.school_id.is_(None), Role.school_id == principal.school_id),
+                    Role.slug != "super_admin",
+                )
+                .order_by(Role.is_system.desc(), Role.name.asc())
             )
-            .order_by(Role.is_system.desc(), Role.name.asc())
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     return [await _load_role_item(session, role) for role in roles]
 
 
@@ -157,10 +161,14 @@ async def create_custom_role(
         )
 
     perms = (
-        await session.execute(
-            select(Permission).where(Permission.code.in_(payload.permission_codes))
+        (
+            await session.execute(
+                select(Permission).where(Permission.code.in_(payload.permission_codes))
+            )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     if len(perms) != len(set(payload.permission_codes)):
         raise AppError(
             status_code=422,
@@ -232,10 +240,14 @@ async def update_custom_role_permissions(
         )
 
     perms = (
-        await session.execute(
-            select(Permission).where(Permission.code.in_(payload.permission_codes))
+        (
+            await session.execute(
+                select(Permission).where(Permission.code.in_(payload.permission_codes))
+            )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     if len(perms) != len(set(payload.permission_codes)):
         raise AppError(
             status_code=422,

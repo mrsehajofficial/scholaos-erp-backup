@@ -8,8 +8,9 @@ Create Date: 2026-12-10
 from collections.abc import Sequence
 
 import sqlalchemy as sa
-from alembic import op
 from sqlalchemy.dialects import postgresql
+
+from alembic import op
 
 revision: str = "0009_designations_profile_fields"
 down_revision: str | None = "0008_classroom_checks"
@@ -39,15 +40,21 @@ def upgrade() -> None:
             server_default=sa.text("now()"),
             nullable=False,
         ),
-        sa.CheckConstraint("category IN ('teacher', 'non_teacher')", name="ck_designation_category"),
+        sa.CheckConstraint(
+            "category IN ('teacher', 'non_teacher')", name="ck_designation_category"
+        ),
         sa.ForeignKeyConstraint(["school_id"], ["schools.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("school_id", "id", name="uq_designations_school_id_id"),
-        sa.UniqueConstraint("school_id", "name", "category", name="uq_designations_school_name_cat"),
+        sa.UniqueConstraint(
+            "school_id", "name", "category", name="uq_designations_school_name_cat"
+        ),
     )
     op.create_index("ix_designations_school_id", "designations", ["school_id"])
 
-    op.add_column("staff", sa.Column("designation_id", postgresql.UUID(as_uuid=True), nullable=True))
+    op.add_column(
+        "staff", sa.Column("designation_id", postgresql.UUID(as_uuid=True), nullable=True)
+    )
     op.add_column("staff", sa.Column("phone", sa.String(length=32), nullable=True))
     op.add_column("staff", sa.Column("gender", sa.String(length=24), nullable=True))
     op.add_column("staff", sa.Column("state", sa.String(length=80), nullable=True))
@@ -125,7 +132,9 @@ def upgrade() -> None:
         ),
         sa.ForeignKeyConstraint(["school_id"], ["schools.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
-        sa.UniqueConstraint("school_id", "field_id", "entity_id", name="uq_pfv_school_field_entity"),
+        sa.UniqueConstraint(
+            "school_id", "field_id", "entity_id", name="uq_pfv_school_field_entity"
+        ),
     )
     op.create_index("ix_profile_field_values_school_id", "profile_field_values", ["school_id"])
     op.create_index("ix_profile_field_values_field_id", "profile_field_values", ["field_id"])
@@ -204,9 +213,7 @@ def downgrade() -> None:
     op.drop_index("ix_profile_field_values_field_id", table_name="profile_field_values")
     op.drop_index("ix_profile_field_values_school_id", table_name="profile_field_values")
     op.drop_table("profile_field_values")
-    op.drop_index(
-        "ix_profile_field_definitions_school_id", table_name="profile_field_definitions"
-    )
+    op.drop_index("ix_profile_field_definitions_school_id", table_name="profile_field_definitions")
     op.drop_table("profile_field_definitions")
     op.drop_column("students", "category")
     op.drop_column("students", "address")

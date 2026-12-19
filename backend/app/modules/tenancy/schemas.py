@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 
 class InitialAdminCreate(BaseModel):
@@ -25,6 +25,8 @@ class SchoolCreateRequest(BaseModel):
     timezone: str = Field(default="Asia/Kolkata", min_length=2, max_length=64)
     branding_json: dict[str, Any] = Field(default_factory=dict)
     initial_admin: InitialAdminCreate | None = None
+    plan_code: str = Field(default="growth", min_length=2, max_length=32)
+    trial_days: int = Field(default=14, ge=0, le=90)
 
 
 class SchoolUpdateRequest(BaseModel):
@@ -87,3 +89,32 @@ class SchoolSettingsUpdateRequest(BaseModel):
     branding_json: dict[str, Any] | None = None
     exam_workflow_config: dict[str, Any] | None = None
     notification_defaults: dict[str, Any] | None = None
+
+
+_LOGO_PREFIXES = ("data:image/png;base64,", "data:image/jpeg;base64,", "data:image/webp;base64,")
+MAX_LOGO_DATA_URL_CHARS = 450_000
+
+
+class SchoolBrandingRequest(BaseModel):
+    """School identity shown on receipts, report cards, login page and messages."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    school_name: str | None = Field(default=None, min_length=2, max_length=200)
+    tagline: str | None = Field(default=None, max_length=160)
+    address: str | None = Field(default=None, max_length=400)
+    phone: str | None = Field(default=None, max_length=60)
+    email: str | None = Field(default=None, max_length=160)
+    website: str | None = Field(default=None, max_length=160)
+    affiliation_no: str | None = Field(default=None, max_length=80)
+    receipt_footer: str | None = Field(default=None, max_length=300)
+    primary_color: str | None = Field(default=None, pattern=r"^(#[0-9a-fA-F]{6})?$")
+    # PNG/JPEG/WebP data URL (resize in the browser first). Empty string removes the logo.
+    logo_data_url: str | None = Field(default=None, max_length=MAX_LOGO_DATA_URL_CHARS)
+
+    @field_validator("logo_data_url")
+    @classmethod
+    def _check_logo(cls, v: str | None) -> str | None:
+        if v and not v.startswith(_LOGO_PREFIXES):
+            raise ValueError("Logo must be a PNG, JPEG or WebP image.")
+        return v

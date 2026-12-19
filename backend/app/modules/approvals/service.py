@@ -147,8 +147,10 @@ async def void_payment_atomic(
     amt = Decimal(str(payment.amount)).quantize(Decimal("0.01"))
     payment.status = "voided"
     inv.paid_amount = max(Decimal("0.00"), (inv.paid_amount - amt).quantize(Decimal("0.01")))
-    inv.status = "paid" if inv.paid_amount >= inv.net_amount else (
-        "partial" if inv.paid_amount > Decimal("0.00") else "pending"
+    inv.status = (
+        "paid"
+        if inv.paid_amount >= inv.net_amount
+        else ("partial" if inv.paid_amount > Decimal("0.00") else "pending")
     )
     grp = uuid.uuid4()
     session.add_all(
@@ -320,13 +322,17 @@ async def decide_central_approval(
         rec_uuids = [uuid.UUID(str(x)) for x in ids_raw]
         if rec_uuids:
             rows = (
-                await session.execute(
-                    select(StudentBehaviourRecord).where(
-                        StudentBehaviourRecord.school_id == school_id,
-                        StudentBehaviourRecord.id.in_(rec_uuids),
+                (
+                    await session.execute(
+                        select(StudentBehaviourRecord).where(
+                            StudentBehaviourRecord.school_id == school_id,
+                            StudentBehaviourRecord.id.in_(rec_uuids),
+                        )
                     )
                 )
-            ).scalars().all()
+                .scalars()
+                .all()
+            )
             for r in rows:
                 r.approval_status = new_status
 
