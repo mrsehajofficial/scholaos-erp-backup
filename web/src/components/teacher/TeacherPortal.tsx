@@ -13,6 +13,7 @@ import { BarChartCard, LineChartCard } from "@/components/charts/Charts";
 import { MarksEntryPanel } from "@/components/examinations/marks-entry-panel";
 import { NotificationsView } from "@/components/shared/NotificationsView";
 import { PerformanceAnalyticsView } from "@/components/shared/PerformanceAnalyticsView";
+import { TeacherPerformanceBoard } from "@/components/performance/TeacherPerformanceBoard";
 import { ProfileHub } from "@/components/shared/ProfileHub";
 import { WeeklyScheduleView } from "@/components/shared/WeeklyScheduleView";
 import { Badge, Button, Card, PageHeader, StatCard } from "@/components/ui/primitives";
@@ -517,7 +518,12 @@ export function TeacherPortal({
   }
 
   if (tab === "my_performance") {
-    return <PerformanceAnalyticsView mode="teacher" titleOverride="My Teaching Performance Analytics" />;
+    return (
+      <div className="space-y-6">
+        <TeacherPerformanceBoard roleMode="teacher" />
+        <PerformanceAnalyticsView mode="teacher" titleOverride="My Subject Exam Analytics" />
+      </div>
+    );
   }
 
   if (tab === "notifications") {

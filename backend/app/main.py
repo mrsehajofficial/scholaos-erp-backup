@@ -17,6 +17,7 @@ from app.core.security import verify_csrf_token
 from app.modules.academics.router import router as academics_router
 from app.modules.ai.router import router as ai_router
 from app.modules.analytics.router import router as analytics_router
+from app.modules.analytics.teacher_performance import teacher_perf_router
 from app.modules.approvals.router import router as approvals_router
 from app.modules.attendance.router import router as attendance_router
 from app.modules.audit.router import router as audit_router
@@ -168,6 +169,7 @@ def create_app() -> FastAPI:
     app.include_router(attendance_router, prefix=settings.api_v1_prefix)
     app.include_router(examinations_router, prefix=settings.api_v1_prefix)
     app.include_router(analytics_router, prefix=settings.api_v1_prefix)
+    app.include_router(teacher_perf_router, prefix=settings.api_v1_prefix)
     app.include_router(reports_router, prefix=settings.api_v1_prefix)
     app.include_router(finance_router, prefix=settings.api_v1_prefix)
     app.include_router(migrations_router, prefix=settings.api_v1_prefix)

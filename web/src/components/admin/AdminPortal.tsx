@@ -29,6 +29,7 @@ import { AdminSettingsAndProfileFields } from "@/components/admin/AdminSettingsA
 import { AdminStaffSection } from "@/components/admin/AdminStaffSection";
 import { SuperAdminForensicsPanel } from "@/components/admin/SuperAdminForensicsPanel";
 import { SuperAdminPortal } from "@/components/super-admin/SuperAdminPortal";
+import { TeacherPerformanceBoard } from "@/components/performance/TeacherPerformanceBoard";
 import { MarksEntryPanel } from "@/components/examinations/marks-entry-panel";
 import { NotificationsView } from "@/components/shared/NotificationsView";
 import { ProfileHub } from "@/components/shared/ProfileHub";
@@ -157,9 +158,11 @@ export function AdminPortal({
       return <DailyHomeworkSection roleMode="admin" />;
     case "syllabus":
       return <SyllabusTrackingSection roleMode="admin" canApproveMarks={canManageAdmins} />;
-    case "attendance":
-      return <AdminStaffSection initialSubPage="attendance" attendanceOnly={true} />;
-    case "behaviour":
+      case "attendance":
+        return <AdminStaffSection initialSubPage="attendance" attendanceOnly={true} />;
+      case "teacher_performance":
+        return <TeacherPerformanceBoard roleMode="admin" />;
+      case "behaviour":
       return <StudentBehaviourSection roleMode="admin" />;
     case "examination":
       return (

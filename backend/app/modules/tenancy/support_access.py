@@ -208,6 +208,7 @@ def required_scope_for_request(method: str, path: str) -> str | None:
             "/api/v1/report-cards",
             "/api/v1/register",
             "/api/v1/analytics",
+            "/api/v1/teacher-performance",
             "/api/v1/approvals",
         )
     ):
