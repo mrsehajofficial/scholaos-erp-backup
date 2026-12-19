@@ -26,7 +26,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base, get_db
 from app.core.exceptions import AppError
-from app.modules.academics.models import Section, Staff, Subject, Teacher
+from app.modules.academics.models import Section, Staff, Subject
 from app.modules.attendance.models import StaffAttendanceRecord
 from app.modules.audit.service import record_audit_event
 from app.modules.auth.dependencies import AuthPrincipal, get_current_principal
@@ -830,12 +830,11 @@ async def get_teacher_leaderboard(
     month_key, start, end, cutoff = _parse_month(month)
     today = date.today()
 
-    # Prefer active teaching staff joined with Teacher; fall back to all active staff if none
+    # Include all active teaching and non-teaching staff in performance & behaviour tracking
     teacher_rows = (
         (
             await session.execute(
                 select(Staff)
-                .join(Teacher, Teacher.staff_id == Staff.id)
                 .where(Staff.school_id == school_id, Staff.employment_status == "active")
                 .order_by(Staff.full_name.asc())
             )
@@ -843,18 +842,6 @@ async def get_teacher_leaderboard(
         .scalars()
         .all()
     )
-    if not teacher_rows:
-        teacher_rows = (
-            (
-                await session.execute(
-                    select(Staff)
-                    .where(Staff.school_id == school_id, Staff.employment_status == "active")
-                    .order_by(Staff.full_name.asc())
-                )
-            )
-            .scalars()
-            .all()
-        )
 
     staff_ids = [s.id for s in teacher_rows]
     staff_map = {s.id: s for s in teacher_rows}
@@ -1154,7 +1141,13 @@ async def get_teacher_yearly_trend(
             .first()
         )
     if staff is None:
-        return {"year": target_year, "staff_id": None, "staff_name": "", "trend": "flat", "months": []}
+        return {
+            "year": target_year,
+            "staff_id": None,
+            "staff_name": "",
+            "trend": "flat",
+            "months": [],
+        }
 
     # Fetch whole year records in 4 fast queries
     att_rows = (
