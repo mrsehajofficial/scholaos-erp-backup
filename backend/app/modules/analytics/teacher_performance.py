@@ -740,12 +740,15 @@ async def get_teacher_leaderboard(
         if r.staff_id in dl_by_staff:
             dl_by_staff[r.staff_id].append(r)
 
-    def _leave_score(lv: float) -> float:
+    def _leave_score(lv: float, *, is_month_completed: bool) -> float:
         if lv == 0.0:
-            return 1.0
+            # Default baseline is 0 during an ongoing month; award +1 only after
+            # a full month completes with zero leaves taken.
+            return 1.0 if is_month_completed else 0.0
         chargeable = max(0.0, lv - CL_ALLOWANCE_PER_MONTH)
         return round(-chargeable * 0.5, 2)
 
+    is_month_completed = end < today
     my_staff = await _find_my_staff(session, school_id, principal.user.id)
     leaderboard: list[dict[str, Any]] = []
 
@@ -781,7 +784,7 @@ async def get_teacher_leaderboard(
                 )
 
         chargeable_leaves = max(0.0, leaves - CL_ALLOWANCE_PER_MONTH)
-        leave_score = _leave_score(leaves)
+        leave_score = _leave_score(leaves, is_month_completed=is_month_completed)
 
         missed_dls = [d for d in s_dl if (not d.is_completed) and (d.deadline_date < today)]
         syllabus_score = round(-float(len(missed_dls)), 2)
@@ -805,11 +808,11 @@ async def get_teacher_leaderboard(
         )
         total_score = round(leave_score + syllabus_score + behaviour_score + complaint_score, 2)
 
-        # Build daily cumulative number-line progression from Day 1 -> cutoff
+        # Build daily cumulative number-line progression from Day 1 -> cutoff (baseline = 0)
         progression: list[dict[str, Any]] = []
         running_leaves = 0.0
-        prev_leave_score = 1.0  # Starts with +1 unused-CL bonus on day 1
-        running_score = 1.0
+        prev_leave_score = 0.0
+        running_score = 0.0
         beh_by_date: dict[date, float] = {}
         for b in s_beh:
             beh_by_date[b.record_date] = beh_by_date.get(b.record_date, 0.0) + float(b.score_delta)
@@ -832,9 +835,12 @@ async def get_teacher_leaderboard(
             )
             if day_cursor in daily_leave_events:
                 running_leaves += daily_leave_events[day_cursor]
-                new_lv_score = _leave_score(running_leaves)
+                new_lv_score = _leave_score(running_leaves, is_month_completed=False)
                 day_delta += new_lv_score - prev_leave_score
                 prev_leave_score = new_lv_score
+            if is_month_completed and day_cursor == end and running_leaves == 0.0:
+                day_delta += 1.0
+                prev_leave_score = 1.0
             running_score = round(running_score + day_delta, 2)
             progression.append(
                 {
@@ -1014,8 +1020,12 @@ async def get_teacher_yearly_trend(
                 leaves += 1.0
             elif a.status == "half_day":
                 leaves += 0.5
+        month_end = date(target_year, m, calendar.monthrange(target_year, m)[1])
+        month_completed = month_end < today
         leave_score = (
-            1.0 if leaves == 0.0 else round(-max(0.0, leaves - CL_ALLOWANCE_PER_MONTH) * 0.5, 2)
+            (1.0 if month_completed else 0.0)
+            if leaves == 0.0
+            else round(-max(0.0, leaves - CL_ALLOWANCE_PER_MONTH) * 0.5, 2)
         )
         missed_dls = sum(
             1

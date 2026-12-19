@@ -306,6 +306,7 @@ export function TeacherPerformanceBoard({
   const [behaviour, setBehaviour] = useState<TeacherBehaviourItem[]>([]);
   const [deadlines, setDeadlines] = useState<TeacherDeadlineItem[]>([]);
   const [selectedStaffId, setSelectedStaffId] = useState<string>("");
+  const [profileModalStaffId, setProfileModalStaffId] = useState<string | null>(null);
   const [yearly, setYearly] = useState<TeacherYearlyTrendResponse | null>(null);
   const [yearlyYear, setYearlyYear] = useState<number>(() => new Date().getFullYear());
   const [loading, setLoading] = useState(true);
@@ -360,6 +361,15 @@ export function TeacherPerformanceBoard({
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
+
+  useEffect(() => {
+    if (!profileModalStaffId) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setProfileModalStaffId(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [profileModalStaffId]);
 
   useEffect(() => {
     if (!selectedStaffId) return;
@@ -484,7 +494,7 @@ export function TeacherPerformanceBoard({
           }
           subtitle={
             board
-              ? `Monthly number-line scoring (${board.period_start} to ${board.period_end}) • 0 Leaves (no CL): +1 • 1 CL: 0 • Extra leave: -0.5 each • Complaint resolved before deadline: +1 • Missed syllabus deadline: -1 • Uniform / English / Misbehaviour: -1 • Exceptional: +1`
+              ? `Default net score: 0 (${board.period_start} to ${board.period_end}) • Full month 0 leaves (no CL): +1 • 1 CL: 0 • Extra leave: -0.5 each • Complaint on time: +1 • Missed deadline: -1 • Uniform / English / Misbehaviour: -1 • Exceptional: +1`
               : "Monthly number-line scoring centered around 0"
           }
         />
@@ -564,12 +574,20 @@ export function TeacherPerformanceBoard({
                       </Badge>
                     </td>
                     <td className="py-2.5 pr-3">
-                      <p className="font-semibold text-slate-900">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setSelectedStaffId(row.staff_id);
+                          setProfileModalStaffId(row.staff_id);
+                        }}
+                        className="text-left font-semibold text-blue-700 hover:text-blue-900 hover:underline"
+                      >
                         {row.staff_name}
                         {row.is_me ? (
                           <span className="ml-1.5 text-[10px] font-bold text-blue-600">(You)</span>
                         ) : null}
-                      </p>
+                      </button>
                       <p className="text-[11px] text-slate-500">
                         {row.employee_code} • {row.designation}
                       </p>
@@ -986,6 +1004,253 @@ export function TeacherPerformanceBoard({
           </table>
         </div>
       </Card>
+
+      {profileModalStaffId && selectedTeacher && selectedTeacher.staff_id === profileModalStaffId ? (
+        <div
+          className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/50 p-4 sm:p-6"
+          onClick={() => setProfileModalStaffId(null)}
+        >
+          <div
+            className="my-4 w-full max-w-4xl space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-3">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge
+                    tone={
+                      selectedTeacher.rank === 1
+                        ? "green"
+                        : selectedTeacher.rank <= 3
+                          ? "blue"
+                          : "neutral"
+                    }
+                  >
+                    Rank #{selectedTeacher.rank}
+                  </Badge>
+                  <h2 className="text-lg font-bold text-slate-900">
+                    {selectedTeacher.staff_name}
+                  </h2>
+                </div>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  {selectedTeacher.employee_code} • {selectedTeacher.designation} • Performance Stats
+                  for {month}
+                </p>
+              </div>
+              <div className="flex items-center gap-3">
+                <div className="text-right">
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                    Net Score
+                  </p>
+                  <p
+                    className={`text-xl font-bold tabular-nums ${
+                      selectedTeacher.total_score > 0
+                        ? "text-emerald-700"
+                        : selectedTeacher.total_score < 0
+                          ? "text-rose-700"
+                          : "text-slate-900"
+                    }`}
+                  >
+                    {formatScore(selectedTeacher.total_score)}
+                  </p>
+                </div>
+                <Button variant="secondary" size="sm" onClick={() => setProfileModalStaffId(null)}>
+                  Close
+                </Button>
+              </div>
+            </div>
+
+            <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+                <p className="text-[11px] font-medium text-slate-500">Leaves (CL: 1/mo)</p>
+                <p className="mt-0.5 text-sm font-bold text-slate-900">
+                  {selectedTeacher.leaves_count} leave(s) •{" "}
+                  <span
+                    className={
+                      selectedTeacher.leave_score > 0
+                        ? "text-emerald-700"
+                        : selectedTeacher.leave_score < 0
+                          ? "text-rose-700"
+                          : "text-slate-700"
+                    }
+                  >
+                    {formatScore(selectedTeacher.leave_score)}
+                  </span>
+                </p>
+              </div>
+              <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+                <p className="text-[11px] font-medium text-slate-500">Syllabus Deadlines</p>
+                <p className="mt-0.5 text-sm font-bold text-slate-900">
+                  {selectedTeacher.missed_deadlines_count}/{selectedTeacher.total_deadlines_count}{" "}
+                  missed •{" "}
+                  <span
+                    className={
+                      selectedTeacher.syllabus_score < 0 ? "text-rose-700" : "text-slate-700"
+                    }
+                  >
+                    {formatScore(selectedTeacher.syllabus_score)}
+                  </span>
+                </p>
+              </div>
+              <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+                <p className="text-[11px] font-medium text-slate-500">Complaints On-Time</p>
+                <p className="mt-0.5 text-sm font-bold text-slate-900">
+                  {selectedTeacher.complaints_resolved_on_time} resolved •{" "}
+                  <span
+                    className={
+                      selectedTeacher.complaint_score > 0 ? "text-emerald-700" : "text-slate-700"
+                    }
+                  >
+                    {formatScore(selectedTeacher.complaint_score)}
+                  </span>
+                </p>
+              </div>
+              <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+                <p className="text-[11px] font-medium text-slate-500">Exceptional Work</p>
+                <p className="mt-0.5 text-sm font-bold text-emerald-700">
+                  {formatScore(selectedTeacher.exceptional_score)}
+                </p>
+              </div>
+              <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+                <p className="text-[11px] font-medium text-slate-500">Uniform</p>
+                <p
+                  className={`mt-0.5 text-sm font-bold ${
+                    selectedTeacher.uniform_score < 0 ? "text-rose-700" : "text-slate-700"
+                  }`}
+                >
+                  {formatScore(selectedTeacher.uniform_score)}
+                </p>
+              </div>
+              <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+                <p className="text-[11px] font-medium text-slate-500">English Speaking</p>
+                <p
+                  className={`mt-0.5 text-sm font-bold ${
+                    selectedTeacher.english_score < 0 ? "text-rose-700" : "text-slate-700"
+                  }`}
+                >
+                  {formatScore(selectedTeacher.english_score)}
+                </p>
+              </div>
+              <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+                <p className="text-[11px] font-medium text-slate-500">Misbehaviour</p>
+                <p
+                  className={`mt-0.5 text-sm font-bold ${
+                    selectedTeacher.misbehaviour_score < 0 ? "text-rose-700" : "text-slate-700"
+                  }`}
+                >
+                  {formatScore(selectedTeacher.misbehaviour_score)}
+                </p>
+              </div>
+              <div className="flex flex-col justify-center rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+                <p className="mb-1 text-[11px] font-medium text-slate-500">Number Line</p>
+                <NumberLineBar
+                  score={selectedTeacher.total_score}
+                  min={-rangeBound}
+                  max={rangeBound}
+                />
+              </div>
+            </div>
+
+            <div className="grid gap-4 lg:grid-cols-2">
+              <div className="rounded-xl border border-slate-200 p-3">
+                <p className="mb-1 text-xs font-bold text-slate-800">
+                  Monthly Progression ({month})
+                </p>
+                <NumberLineProgressionChart
+                  data={selectedTeacher.progression}
+                  month={month}
+                  bound={rangeBound}
+                />
+              </div>
+              <div className="rounded-xl border border-slate-200 p-3">
+                <div className="mb-1 flex items-center justify-between gap-2">
+                  <p className="text-xs font-bold text-slate-800">
+                    Yearly Trend ({yearly?.year ?? yearlyYear})
+                  </p>
+                  {yearly ? (
+                    <Badge
+                      tone={
+                        yearly.trend === "increasing"
+                          ? "green"
+                          : yearly.trend === "decreasing"
+                            ? "red"
+                            : "neutral"
+                      }
+                    >
+                      {yearly.trend === "increasing"
+                        ? "Increasing ↑"
+                        : yearly.trend === "decreasing"
+                          ? "Decreasing ↓"
+                          : "Steady →"}
+                    </Badge>
+                  ) : null}
+                </div>
+                {yearly && yearly.months.length > 0 ? (
+                  <YearlyTrendLineChart months={yearly.months} />
+                ) : (
+                  <p className="py-10 text-center text-xs text-slate-500">Loading yearly trend...</p>
+                )}
+              </div>
+            </div>
+
+            <div className="grid gap-4 lg:grid-cols-2">
+              <div className="space-y-2 rounded-xl border border-slate-200 p-3">
+                <p className="text-xs font-bold text-slate-800">
+                  Behaviour &amp; Recognition Entries ({month})
+                </p>
+                {behaviour.filter((b) => b.staff_id === selectedTeacher.staff_id).length === 0 ? (
+                  <p className="text-xs text-slate-500">No entries recorded this month.</p>
+                ) : (
+                  <div className="divide-y divide-slate-100 text-xs">
+                    {behaviour
+                      .filter((b) => b.staff_id === selectedTeacher.staff_id)
+                      .map((b) => (
+                        <div key={b.id} className="flex items-start justify-between gap-2 py-1.5">
+                          <div>
+                            <p className="font-semibold text-slate-800">{b.category_label}</p>
+                            <p className="text-[11px] text-slate-500">
+                              {b.record_date} • {b.reason}
+                            </p>
+                          </div>
+                          <Badge tone={b.score_delta > 0 ? "green" : "red"}>
+                            {formatScore(b.score_delta)}
+                          </Badge>
+                        </div>
+                      ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-2 rounded-xl border border-slate-200 p-3">
+                <p className="text-xs font-bold text-slate-800">Syllabus Deadlines ({month})</p>
+                {deadlines.filter((d) => d.staff_id === selectedTeacher.staff_id).length === 0 ? (
+                  <p className="text-xs text-slate-500">No deadlines set this month.</p>
+                ) : (
+                  <div className="divide-y divide-slate-100 text-xs">
+                    {deadlines
+                      .filter((d) => d.staff_id === selectedTeacher.staff_id)
+                      .map((d) => (
+                        <div key={d.id} className="flex items-start justify-between gap-2 py-1.5">
+                          <div>
+                            <p className="font-semibold text-slate-800">{d.title}</p>
+                            <p className="text-[11px] text-slate-500">Due: {d.deadline_date}</p>
+                          </div>
+                          {d.is_completed ? (
+                            <Badge tone="green">Completed</Badge>
+                          ) : d.is_overdue ? (
+                            <Badge tone="red">Overdue (-1)</Badge>
+                          ) : (
+                            <Badge tone="amber">Upcoming</Badge>
+                          )}
+                        </div>
+                      ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }
