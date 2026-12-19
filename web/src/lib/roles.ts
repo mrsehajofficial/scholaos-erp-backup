@@ -73,6 +73,14 @@ const STUDENT_NAV: RoleNavItem[] = [
   { id: "profile", label: "Profile", section: "Account" },
 ];
 
+const RECEPTIONIST_NAV: RoleNavItem[] = [
+  { id: "dashboard", label: "Dashboard", section: "Overview" },
+  { id: "students", label: "Students", section: "People" },
+  { id: "attendance", label: "Teacher Attendance", section: "Academics" },
+  { id: "notifications", label: "Notifications", section: "Communication" },
+  { id: "profile", label: "Profile", section: "Account" },
+];
+
 const SUPER_ADMIN_NAV: RoleNavItem[] = [
   { id: "overview", label: "Platform Overview", section: "Platform" },
   { id: "schools", label: "Schools Directory", section: "Platform" },
@@ -130,6 +138,14 @@ export const ROLE_WORKSPACE_REGISTRY: Record<string, RoleWorkspaceConfig> = {
     displayName: "Accountant",
     tagline: "Fee structures, collections, receipts, salary payroll, and reconciliation",
     navItems: ADMIN_NAV,
+  },
+  receptionist: {
+    role: "receptionist",
+    experience: "admin",
+    routeSlug: "receptionist",
+    displayName: "Receptionist / Clerk",
+    tagline: "Front-desk admissions, student directory, staff attendance view, and notices",
+    navItems: RECEPTIONIST_NAV,
   },
   teacher: {
     role: "teacher",

@@ -76,5 +76,17 @@ describe("Distinct Role Workspace Registry", () => {
     expect(superAdminNav).not.toContain("staff");
     expect(superAdminNav).not.toContain("notifications");
     expect(superAdminNav).not.toContain("registers");
+
+    const receptionistNav = getRoleWorkspaceConfig("receptionist").navItems.map((i) => i.id);
+    expect(receptionistNav).toEqual([
+      "dashboard",
+      "students",
+      "attendance",
+      "notifications",
+      "profile",
+    ]);
+    expect(receptionistNav).not.toContain("staff");
+    expect(receptionistNav).not.toContain("fees");
+    expect(receptionistNav).not.toContain("settings");
   });
 });
