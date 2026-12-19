@@ -36,6 +36,11 @@ export interface TeacherDeadlineItem {
   penalty: number;
   completed_at: string | null;
   notes: string;
+  change_request_status?: "none" | "pending" | "approved" | "rejected";
+  requested_action?: "edit" | "delete" | null;
+  requested_title?: string | null;
+  requested_deadline_date?: string | null;
+  change_request_reason?: string;
   created_at: string;
 }
 
@@ -182,3 +187,26 @@ export const deleteTeacherDeadline = (deadlineId: string) =>
   apiRequest<void>(`/teacher-performance/deadlines/${encodeURIComponent(deadlineId)}`, {
     method: "DELETE",
   });
+
+export const requestTeacherDeadlineChange = (
+  deadlineId: string,
+  payload: {
+    action: "edit" | "delete";
+    requested_title?: string;
+    requested_deadline_date?: string;
+    reason: string;
+  },
+) =>
+  apiRequest<TeacherDeadlineItem>(
+    `/teacher-performance/deadlines/${encodeURIComponent(deadlineId)}/request-change`,
+    { method: "POST", body: JSON.stringify(payload) },
+  );
+
+export const reviewTeacherDeadlineChange = (
+  deadlineId: string,
+  payload: { decision: "approve" | "reject"; admin_note?: string },
+) =>
+  apiRequest<TeacherDeadlineItem | { status: string; id: string }>(
+    `/teacher-performance/deadlines/${encodeURIComponent(deadlineId)}/review-change`,
+    { method: "POST", body: JSON.stringify(payload) },
+  );

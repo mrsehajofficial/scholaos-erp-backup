@@ -11,11 +11,12 @@ import {
   createTeacherBehaviour,
   createTeacherDeadline,
   deleteTeacherBehaviour,
-  deleteTeacherDeadline,
   getTeacherLeaderboard,
   getTeacherYearlyTrend,
   listTeacherBehaviour,
   listTeacherDeadlines,
+  requestTeacherDeadlineChange,
+  reviewTeacherDeadlineChange,
   toggleTeacherDeadlineComplete,
 } from "@/lib/teacher-performance-api";
 
@@ -328,6 +329,14 @@ export function TeacherPerformanceBoard({
   const [dNotes, setDNotes] = useState("");
   const [savingDl, setSavingDl] = useState(false);
 
+  // Teacher deadline change-request form
+  const [crDeadlineId, setCrDeadlineId] = useState<string | null>(null);
+  const [crAction, setCrAction] = useState<"edit" | "delete">("edit");
+  const [crTitle, setCrTitle] = useState("");
+  const [crDate, setCrDate] = useState("");
+  const [crReason, setCrReason] = useState("");
+  const [savingCr, setSavingCr] = useState(false);
+
   const loadAll = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -473,13 +482,46 @@ export function TeacherPerformanceBoard({
     }
   };
 
-  const handleDeleteDeadline = async (id: string) => {
+  const handleRequestDeadlineChange = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!crDeadlineId || !crReason.trim()) {
+      setError("Please provide a reason for the change request.");
+      return;
+    }
     setError(null);
+    setNotice(null);
+    setSavingCr(true);
     try {
-      await deleteTeacherDeadline(id);
+      await requestTeacherDeadlineChange(crDeadlineId, {
+        action: crAction,
+        requested_title: crAction === "edit" ? crTitle.trim() || undefined : undefined,
+        requested_deadline_date: crAction === "edit" ? crDate || undefined : undefined,
+        reason: crReason.trim(),
+      });
+      setNotice("Change request sent to Admin for approval.");
+      setCrDeadlineId(null);
+      setCrReason("");
       await loadAll();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to delete deadline.");
+      setError(err instanceof Error ? err.message : "Failed to submit change request.");
+    } finally {
+      setSavingCr(false);
+    }
+  };
+
+  const handleReviewDeadlineChange = async (id: string, decision: "approve" | "reject") => {
+    setError(null);
+    setNotice(null);
+    try {
+      await reviewTeacherDeadlineChange(id, { decision });
+      setNotice(
+        decision === "approve"
+          ? "Deadline change request approved."
+          : "Deadline change request declined.",
+      );
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to review change request.");
     }
   };
 
@@ -928,55 +970,157 @@ export function TeacherPerformanceBoard({
                 <th className="py-2 pr-3">Teacher</th>
                 <th className="py-2 pr-3">Target</th>
                 <th className="py-2 pr-3">Status</th>
-                {!isAdmin ? <th className="py-2 text-right">Actions</th> : null}
+                <th className="py-2 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {deadlines.length === 0 ? (
                 <tr>
-                  <td colSpan={isAdmin ? 4 : 5} className="py-4 text-center text-slate-500">
+                  <td colSpan={5} className="py-4 text-center text-slate-500">
                     No syllabus deadlines set for {month}.
                   </td>
                 </tr>
               ) : (
                 deadlines.map((dl) => (
-                  <tr key={dl.id}>
-                    <td className="py-2 pr-3 tabular-nums text-slate-600">{dl.deadline_date}</td>
-                    <td className="py-2 pr-3 font-medium text-slate-900">{dl.staff_name}</td>
-                    <td className="py-2 pr-3 text-slate-800">
-                      <p className="font-semibold">{dl.title}</p>
-                      {dl.notes ? (
-                        <p className="text-[11px] text-slate-500">{dl.notes}</p>
-                      ) : null}
-                    </td>
-                    <td className="py-2 pr-3">
-                      {dl.is_completed ? (
-                        <Badge tone="green">Completed</Badge>
-                      ) : dl.is_overdue ? (
-                        <Badge tone="red">Overdue (-1)</Badge>
-                      ) : (
-                        <Badge tone="amber">Upcoming</Badge>
-                      )}
-                    </td>
-                    {!isAdmin ? (
-                      <td className="py-2 text-right space-x-1 whitespace-nowrap">
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          onClick={() => void handleToggleDeadline(dl.id)}
-                        >
-                          {dl.is_completed ? "Mark Pending" : "Mark Completed"}
-                        </Button>
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          onClick={() => void handleDeleteDeadline(dl.id)}
-                        >
-                          Delete
-                        </Button>
+                  <React.Fragment key={dl.id}>
+                    <tr>
+                      <td className="py-2 pr-3 tabular-nums text-slate-600">{dl.deadline_date}</td>
+                      <td className="py-2 pr-3 font-medium text-slate-900">{dl.staff_name}</td>
+                      <td className="py-2 pr-3 text-slate-800">
+                        <p className="font-semibold">{dl.title}</p>
+                        {dl.notes ? (
+                          <p className="text-[11px] text-slate-500">{dl.notes}</p>
+                        ) : null}
+                        {dl.change_request_status === "pending" ? (
+                          <p className="mt-1 rounded bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-900">
+                            Requested {dl.requested_action === "delete" ? "deletion" : "edit"}
+                            {dl.requested_action === "edit" && dl.requested_title
+                              ? ` → "${dl.requested_title}"`
+                              : ""}
+                            {dl.requested_action === "edit" && dl.requested_deadline_date
+                              ? ` (due ${dl.requested_deadline_date})`
+                              : ""}
+                            {dl.change_request_reason ? ` • Reason: ${dl.change_request_reason}` : ""}
+                          </p>
+                        ) : null}
                       </td>
+                      <td className="py-2 pr-3">
+                        <div className="flex flex-wrap gap-1">
+                          {dl.is_completed ? (
+                            <Badge tone="green">Completed</Badge>
+                          ) : dl.is_overdue ? (
+                            <Badge tone="red">Overdue (-1)</Badge>
+                          ) : (
+                            <Badge tone="amber">Upcoming</Badge>
+                          )}
+                          {dl.change_request_status === "pending" ? (
+                            <Badge tone="blue">Pending Admin Approval</Badge>
+                          ) : null}
+                        </div>
+                      </td>
+                      <td className="py-2 text-right space-x-1 whitespace-nowrap">
+                        {isAdmin ? (
+                          dl.change_request_status === "pending" ? (
+                            <>
+                              <Button
+                                size="sm"
+                                onClick={() => void handleReviewDeadlineChange(dl.id, "approve")}
+                              >
+                                Approve
+                              </Button>
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                onClick={() => void handleReviewDeadlineChange(dl.id, "reject")}
+                              >
+                                Reject
+                              </Button>
+                            </>
+                          ) : (
+                            <span className="text-[11px] text-slate-400">Locked</span>
+                          )
+                        ) : (
+                          <>
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              onClick={() => void handleToggleDeadline(dl.id)}
+                            >
+                              {dl.is_completed ? "Mark Pending" : "Mark Completed"}
+                            </Button>
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              disabled={dl.change_request_status === "pending"}
+                              onClick={() => {
+                                setCrDeadlineId(crDeadlineId === dl.id ? null : dl.id);
+                                setCrAction("edit");
+                                setCrTitle(dl.title);
+                                setCrDate(dl.deadline_date);
+                                setCrReason("");
+                              }}
+                            >
+                              Request Change
+                            </Button>
+                          </>
+                        )}
+                      </td>
+                    </tr>
+                    {!isAdmin && crDeadlineId === dl.id ? (
+                      <tr>
+                        <td colSpan={5} className="bg-blue-50/60 p-3">
+                          <form
+                            onSubmit={handleRequestDeadlineChange}
+                            className="grid gap-2.5 md:grid-cols-12"
+                          >
+                            <div className="md:col-span-2">
+                              <Select
+                                label="Action"
+                                value={crAction}
+                                onChange={(e) => setCrAction(e.target.value as "edit" | "delete")}
+                              >
+                                <option value="edit">Edit Deadline</option>
+                                <option value="delete">Delete Deadline</option>
+                              </Select>
+                            </div>
+                            {crAction === "edit" ? (
+                              <>
+                                <div className="md:col-span-3">
+                                  <Input
+                                    label="New Title"
+                                    value={crTitle}
+                                    onChange={(e) => setCrTitle(e.target.value)}
+                                  />
+                                </div>
+                                <div className="md:col-span-2">
+                                  <Input
+                                    label="New Date"
+                                    type="date"
+                                    value={crDate}
+                                    onChange={(e) => setCrDate(e.target.value)}
+                                  />
+                                </div>
+                              </>
+                            ) : null}
+                            <div className={crAction === "edit" ? "md:col-span-3" : "md:col-span-8"}>
+                              <Input
+                                label="Reason for Admin"
+                                value={crReason}
+                                onChange={(e) => setCrReason(e.target.value)}
+                                placeholder="Why do you need this change?"
+                                required
+                              />
+                            </div>
+                            <div className="flex items-end gap-1.5 md:col-span-2">
+                              <Button type="submit" size="sm" disabled={savingCr} className="w-full">
+                                {savingCr ? "Sending..." : "Send Request"}
+                              </Button>
+                            </div>
+                          </form>
+                        </td>
+                      </tr>
                     ) : null}
-                  </tr>
+                  </React.Fragment>
                 ))
               )}
             </tbody>

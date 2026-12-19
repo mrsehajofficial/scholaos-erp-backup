@@ -127,6 +127,15 @@ class TeacherSyllabusDeadline(Base):
         Boolean, nullable=False, default=False, server_default="false"
     )
     notes: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
+    change_request_status: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="none", server_default="none"
+    )
+    requested_action: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    requested_title: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    requested_deadline_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    change_request_reason: Mapped[str] = mapped_column(
+        Text, nullable=False, default="", server_default=""
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
@@ -150,6 +159,18 @@ class TeacherDeadlineCreateRequest(BaseModel):
     title: str = Field(..., min_length=2, max_length=200)
     deadline_date: date
     notes: str = Field(default="", max_length=500)
+
+
+class DeadlineChangeRequestPayload(BaseModel):
+    action: str = Field(..., pattern="^(edit|delete)$")
+    requested_title: str | None = Field(default=None, max_length=200)
+    requested_deadline_date: date | None = None
+    reason: str = Field(..., min_length=2, max_length=500)
+
+
+class DeadlineChangeReviewPayload(BaseModel):
+    decision: str = Field(..., pattern="^(approve|reject)$")
+    admin_note: str = Field(default="", max_length=500)
 
 
 def _is_admin(principal: AuthPrincipal) -> bool:
@@ -269,6 +290,13 @@ def _serialize_deadline(
         "penalty": -1.0 if is_overdue else 0.0,
         "completed_at": row.completed_at.isoformat() if row.completed_at else None,
         "notes": row.notes,
+        "change_request_status": row.change_request_status,
+        "requested_action": row.requested_action,
+        "requested_title": row.requested_title,
+        "requested_deadline_date": (
+            row.requested_deadline_date.isoformat() if row.requested_deadline_date else None
+        ),
+        "change_request_reason": row.change_request_reason,
         "created_at": row.created_at.isoformat(),
     }
 
@@ -581,16 +609,215 @@ async def delete_syllabus_deadline(
             status_code=404, error_type="not-found", title="Not Found", detail="Deadline not found."
         )
     if not _is_admin(principal):
-        my_staff = await _find_my_staff(session, school_id, principal.user.id)
-        if my_staff is None or dl.staff_id != my_staff.id:
-            raise AppError(
-                status_code=403,
-                error_type="forbidden",
-                title="Forbidden",
-                detail="Not your deadline.",
-            )
+        raise AppError(
+            status_code=403,
+            error_type="admin-approval-required",
+            title="Admin Permission Required",
+            detail=(
+                "Once created, a syllabus deadline cannot be deleted directly. "
+                "Please submit a Change Request for Admin approval."
+            ),
+        )
     await session.delete(dl)
     await session.commit()
+
+
+@teacher_perf_router.post("/deadlines/{deadline_id}/request-change")
+async def request_syllabus_deadline_change(
+    deadline_id: uuid.UUID,
+    payload: DeadlineChangeRequestPayload,
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Teacher requests Admin permission to change or delete an already-created deadline."""
+    school_id = _require_school_id(principal)
+    my_staff = await _find_my_staff(session, school_id, principal.user.id)
+    dl = (
+        await session.execute(
+            select(TeacherSyllabusDeadline).where(
+                TeacherSyllabusDeadline.school_id == school_id,
+                TeacherSyllabusDeadline.id == deadline_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if dl is None:
+        raise AppError(
+            status_code=404, error_type="not-found", title="Not Found", detail="Deadline not found."
+        )
+    if my_staff is None or dl.staff_id != my_staff.id:
+        raise AppError(
+            status_code=403,
+            error_type="subject-teacher-only",
+            title="Subject Teacher Only",
+            detail="Only the owning teacher can request a change to this deadline.",
+        )
+    if payload.action == "edit" and not (
+        (payload.requested_title and payload.requested_title.strip())
+        or payload.requested_deadline_date is not None
+    ):
+        raise AppError(
+            status_code=422,
+            error_type="missing-requested-change",
+            title="No Change Specified",
+            detail="Provide a new title or deadline date to request an edit.",
+        )
+
+    dl.change_request_status = "pending"
+    dl.requested_action = payload.action
+    dl.requested_title = (
+        payload.requested_title.strip()
+        if payload.action == "edit" and payload.requested_title
+        else None
+    )
+    dl.requested_deadline_date = (
+        payload.requested_deadline_date if payload.action == "edit" else None
+    )
+    dl.change_request_reason = payload.reason.strip()
+    await session.flush()
+
+    await record_audit_event(
+        session,
+        school_id=school_id,
+        actor=principal.user,
+        action="syllabus_deadline.change_requested",
+        resource_type="teacher_syllabus_deadline",
+        resource_id=str(dl.id),
+        after_state={
+            "action": payload.action,
+            "requested_title": dl.requested_title,
+            "requested_deadline_date": (
+                dl.requested_deadline_date.isoformat() if dl.requested_deadline_date else None
+            ),
+            "reason": dl.change_request_reason,
+        },
+    )
+    await session.commit()
+    return _serialize_deadline(dl, {my_staff.id: my_staff}, {}, {}, date.today())
+
+
+@teacher_perf_router.post("/deadlines/{deadline_id}/review-change")
+async def review_syllabus_deadline_change(
+    deadline_id: uuid.UUID,
+    payload: DeadlineChangeReviewPayload,
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Admin approves or rejects a teacher's request to edit or delete a deadline."""
+    if not _is_admin(principal):
+        raise AppError(
+            status_code=403,
+            error_type="admin-only",
+            title="Admin Only",
+            detail="Only School Admin can approve or reject syllabus deadline changes.",
+        )
+    school_id = _require_school_id(principal)
+    dl = (
+        await session.execute(
+            select(TeacherSyllabusDeadline).where(
+                TeacherSyllabusDeadline.school_id == school_id,
+                TeacherSyllabusDeadline.id == deadline_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if dl is None:
+        raise AppError(
+            status_code=404, error_type="not-found", title="Not Found", detail="Deadline not found."
+        )
+    if dl.change_request_status != "pending":
+        raise AppError(
+            status_code=409,
+            error_type="no-pending-request",
+            title="No Pending Request",
+            detail="There is no pending change request for this deadline.",
+        )
+
+    st = (await session.execute(select(Staff).where(Staff.id == dl.staff_id))).scalar_one_or_none()
+    action = dl.requested_action or "edit"
+    old_title = dl.title
+    old_date = dl.deadline_date.isoformat()
+
+    if payload.decision == "approve":
+        if action == "delete":
+            await _send_perf_alert(
+                session,
+                school_id=school_id,
+                recipient_user_id=st.user_id if st else None,
+                title="Syllabus Deadline Change Approved (Deleted)",
+                body=f"Admin approved deleting syllabus deadline '{old_title}' (due {old_date}).",
+            )
+            await record_audit_event(
+                session,
+                school_id=school_id,
+                actor=principal.user,
+                action="syllabus_deadline.change_approved_delete",
+                resource_type="teacher_syllabus_deadline",
+                resource_id=str(dl.id),
+                after_state={"deleted_title": old_title, "admin_note": payload.admin_note},
+            )
+            await session.delete(dl)
+            await session.commit()
+            return {"status": "deleted", "id": str(deadline_id)}
+
+        if dl.requested_title:
+            dl.title = dl.requested_title
+        if dl.requested_deadline_date is not None:
+            dl.deadline_date = dl.requested_deadline_date
+        dl.change_request_status = "approved"
+        dl.requested_action = None
+        dl.requested_title = None
+        dl.requested_deadline_date = None
+        await _send_perf_alert(
+            session,
+            school_id=school_id,
+            recipient_user_id=st.user_id if st else None,
+            title="Syllabus Deadline Change Approved",
+            body=(
+                f"Admin approved your deadline change for '{dl.title}' "
+                f"(new deadline: {dl.deadline_date.isoformat()})."
+            ),
+        )
+        await record_audit_event(
+            session,
+            school_id=school_id,
+            actor=principal.user,
+            action="syllabus_deadline.change_approved_edit",
+            resource_type="teacher_syllabus_deadline",
+            resource_id=str(dl.id),
+            after_state={
+                "old_title": old_title,
+                "new_title": dl.title,
+                "old_date": old_date,
+                "new_date": dl.deadline_date.isoformat(),
+            },
+        )
+        await session.commit()
+        return _serialize_deadline(dl, {st.id: st} if st else {}, {}, {}, date.today())
+
+    dl.change_request_status = "rejected"
+    dl.requested_action = None
+    dl.requested_title = None
+    dl.requested_deadline_date = None
+    await _send_perf_alert(
+        session,
+        school_id=school_id,
+        recipient_user_id=st.user_id if st else None,
+        title="Syllabus Deadline Change Declined",
+        body=(
+            f"Admin declined your change request for '{dl.title}' (due {old_date})."
+            + (f"\nNote: {payload.admin_note}" if payload.admin_note.strip() else "")
+        ),
+    )
+    await record_audit_event(
+        session,
+        school_id=school_id,
+        actor=principal.user,
+        action="syllabus_deadline.change_rejected",
+        resource_type="teacher_syllabus_deadline",
+        resource_id=str(dl.id),
+        after_state={"admin_note": payload.admin_note},
+    )
+    await session.commit()
+    return _serialize_deadline(dl, {st.id: st} if st else {}, {}, {}, date.today())
 
 
 @teacher_perf_router.get("/leaderboard")
