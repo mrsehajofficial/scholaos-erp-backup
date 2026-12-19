@@ -7,11 +7,13 @@ import {
   type TeacherDeadlineItem,
   type TeacherLeaderboardResponse,
   type TeacherLeaderboardRow,
+  type TeacherYearlyTrendResponse,
   createTeacherBehaviour,
   createTeacherDeadline,
   deleteTeacherBehaviour,
   deleteTeacherDeadline,
   getTeacherLeaderboard,
+  getTeacherYearlyTrend,
   listTeacherBehaviour,
   listTeacherDeadlines,
   toggleTeacherDeadlineComplete,
@@ -182,6 +184,110 @@ function NumberLineProgressionChart({
   );
 }
 
+function YearlyTrendLineChart({
+  months,
+}: {
+  months: Array<{
+    month: string;
+    label: string;
+    total_score: number;
+    leave_score: number;
+    syllabus_score: number;
+    behaviour_score: number;
+    complaint_score: number;
+  }>;
+}) {
+  const width = 760;
+  const height = 230;
+  const padL = 42;
+  const padR = 20;
+  const padT = 20;
+  const padB = 34;
+  const innerW = width - padL - padR;
+  const innerH = height - padT - padB;
+  const maxAbs = Math.max(3, ...months.map((m) => Math.ceil(Math.abs(m.total_score))));
+  const yFor = (val: number) =>
+    padT + ((maxAbs - Math.max(-maxAbs, Math.min(maxAbs, val))) / (2 * maxAbs)) * innerH;
+  const xFor = (idx: number) =>
+    months.length <= 1 ? padL + innerW / 2 : padL + (idx / (months.length - 1)) * innerW;
+
+  const zeroY = yFor(0);
+  const pathD = months
+    .map((m, i) => `${i === 0 ? "M" : "L"} ${xFor(i).toFixed(1)} ${yFor(m.total_score).toFixed(1)}`)
+    .join(" ");
+  const ticks = [-maxAbs, -maxAbs / 2, 0, maxAbs / 2, maxAbs];
+
+  return (
+    <div className="w-full overflow-x-auto">
+      <svg viewBox={`0 0 ${width} ${height}`} className="h-60 w-full min-w-[520px]">
+        <rect x={padL} y={padT} width={innerW} height={zeroY - padT} fill="#ecfdf5" opacity={0.45} />
+        <rect
+          x={padL}
+          y={zeroY}
+          width={innerW}
+          height={height - padB - zeroY}
+          fill="#fff1f2"
+          opacity={0.45}
+        />
+        {ticks.map((t) => {
+          const y = yFor(t);
+          return (
+            <g key={t}>
+              <line
+                x1={padL}
+                x2={width - padR}
+                y1={y}
+                y2={y}
+                stroke={t === 0 ? "#475569" : "#cbd5e1"}
+                strokeWidth={t === 0 ? 1.5 : 0.75}
+                strokeDasharray={t === 0 ? undefined : "4 4"}
+              />
+              <text
+                x={padL - 8}
+                y={y + 4}
+                textAnchor="end"
+                fontSize={10}
+                fill={t === 0 ? "#0f172a" : "#64748b"}
+                fontWeight={t === 0 ? 700 : 500}
+              >
+                {formatScore(Number(t.toFixed(1)))}
+              </text>
+            </g>
+          );
+        })}
+        {pathD ? <path d={pathD} fill="none" stroke="#1d4ed8" strokeWidth={2.75} /> : null}
+        {months.map((m, i) => {
+          const cx = xFor(i);
+          const cy = yFor(m.total_score);
+          const dotColor = m.total_score > 0 ? "#059669" : m.total_score < 0 ? "#e11d48" : "#475569";
+          return (
+            <g key={m.month}>
+              <circle cx={cx} cy={cy} r={5} fill={dotColor} stroke="#fff" strokeWidth={1.5}>
+                <title>
+                  {`${m.label} (${m.month}): ${formatScore(m.total_score)} | Leaves: ${formatScore(m.leave_score)}, Syllabus: ${formatScore(m.syllabus_score)}, Behaviour: ${formatScore(m.behaviour_score)}, Complaints: ${formatScore(m.complaint_score)}`}
+                </title>
+              </circle>
+              <text
+                x={cx}
+                y={cy - 9}
+                textAnchor="middle"
+                fontSize={10}
+                fontWeight={700}
+                fill={dotColor}
+              >
+                {formatScore(m.total_score)}
+              </text>
+              <text x={cx} y={height - 10} textAnchor="middle" fontSize={11} fill="#334155">
+                {m.label}
+              </text>
+            </g>
+          );
+        })}
+      </svg>
+    </div>
+  );
+}
+
 const BEHAVIOUR_OPTIONS = [
   { key: "uniform_incomplete", label: "Uniform Incomplete (-1)" },
   { key: "english_speaking", label: "English Speaking Not Followed (-1)" },
@@ -200,6 +306,8 @@ export function TeacherPerformanceBoard({
   const [behaviour, setBehaviour] = useState<TeacherBehaviourItem[]>([]);
   const [deadlines, setDeadlines] = useState<TeacherDeadlineItem[]>([]);
   const [selectedStaffId, setSelectedStaffId] = useState<string>("");
+  const [yearly, setYearly] = useState<TeacherYearlyTrendResponse | null>(null);
+  const [yearlyYear, setYearlyYear] = useState<number>(() => new Date().getFullYear());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -252,6 +360,13 @@ export function TeacherPerformanceBoard({
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
+
+  useEffect(() => {
+    if (!selectedStaffId) return;
+    getTeacherYearlyTrend(selectedStaffId, yearlyYear)
+      .then((res) => setYearly(res))
+      .catch(() => setYearly(null));
+  }, [selectedStaffId, yearlyYear]);
 
   const selectedTeacher: TeacherLeaderboardRow | null = useMemo(() => {
     if (!board) return null;
@@ -369,7 +484,7 @@ export function TeacherPerformanceBoard({
           }
           subtitle={
             board
-              ? `Monthly number-line scoring (${board.period_start} to ${board.period_end}) • CL Allowance: ${board.cl_allowance}/month • Extra leave: -0.5 each • Missed deadline: -1 • Uniform / English / Misbehaviour: -1 • Exceptional: +1`
+              ? `Monthly number-line scoring (${board.period_start} to ${board.period_end}) • 0 Leaves (no CL): +1 • 1 CL: 0 • Extra leave: -0.5 each • Complaint resolved before deadline: +1 • Missed syllabus deadline: -1 • Uniform / English / Misbehaviour: -1 • Exceptional: +1`
               : "Monthly number-line scoring centered around 0"
           }
         />
@@ -422,6 +537,7 @@ export function TeacherPerformanceBoard({
                   <th className="py-2 pr-3">Teacher</th>
                   <th className="py-2 pr-3">Leaves (CL: 1)</th>
                   <th className="py-2 pr-3">Syllabus Missed</th>
+                  <th className="py-2 pr-3">Complaints On-Time</th>
                   <th className="py-2 pr-3">Behaviour</th>
                   <th className="py-2 pr-3">Number Line</th>
                   <th className="py-2 text-right">Net Score</th>
@@ -471,6 +587,11 @@ export function TeacherPerformanceBoard({
                       <span className="ml-1.5 text-slate-500">
                         ({formatScore(row.syllabus_score)})
                       </span>
+                    </td>
+                    <td className="py-2.5 pr-3 tabular-nums">
+                      <Badge tone={row.complaint_score > 0 ? "green" : "neutral"}>
+                        {row.complaints_resolved_on_time} ({formatScore(row.complaint_score)})
+                      </Badge>
                     </td>
                     <td className="py-2.5 pr-3 tabular-nums">
                       <Badge
@@ -523,7 +644,8 @@ export function TeacherPerformanceBoard({
                 {formatScore(selectedTeacher.misbehaviour_score)} • Exceptional:{" "}
                 {formatScore(selectedTeacher.exceptional_score)} • Leaves:{" "}
                 {formatScore(selectedTeacher.leave_score)} • Syllabus:{" "}
-                {formatScore(selectedTeacher.syllabus_score)}
+                {formatScore(selectedTeacher.syllabus_score)} • Complaints:{" "}
+                {formatScore(selectedTeacher.complaint_score)}
               </p>
             </div>
             <Badge
@@ -543,6 +665,55 @@ export function TeacherPerformanceBoard({
             month={month}
             bound={rangeBound}
           />
+        </Card>
+      ) : null}
+
+      {/* Whole-Year Monthly Line Graph (Jan -> Current Month) */}
+      {selectedTeacher && yearly && yearly.months.length > 0 ? (
+        <Card className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">
+                Yearly Trend ({yearly.year}) — {yearly.staff_name}
+              </h3>
+              <p className="text-xs text-slate-500">
+                Month-by-month score from January to {yearly.months[yearly.months.length - 1]?.label} •
+                Yearly Net Total:{" "}
+                <span className="font-semibold text-slate-800">
+                  {formatScore(yearly.yearly_total ?? 0)}
+                </span>
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <Badge
+                tone={
+                  yearly.trend === "increasing"
+                    ? "green"
+                    : yearly.trend === "decreasing"
+                      ? "red"
+                      : "neutral"
+                }
+              >
+                {yearly.trend === "increasing"
+                  ? "Increasing ↑"
+                  : yearly.trend === "decreasing"
+                    ? "Decreasing ↓"
+                    : "Steady →"}
+              </Badge>
+              <div className="w-24">
+                <Input
+                  type="number"
+                  value={String(yearlyYear)}
+                  onChange={(e) => {
+                    const y = Number(e.target.value);
+                    if (y >= 2020 && y <= 2100) setYearlyYear(y);
+                  }}
+                />
+              </div>
+            </div>
+          </div>
+
+          <YearlyTrendLineChart months={yearly.months} />
         </Card>
       ) : null}
 

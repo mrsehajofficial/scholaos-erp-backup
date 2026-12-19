@@ -105,6 +105,13 @@ def _serialize(c: Complaint, *, viewer_id: uuid.UUID, admin: bool) -> dict[str, 
         "status": c.status,
         "resolution": c.resolution,
         "resolution_date": _iso(c.resolution_date),
+        "deadline_date": _iso(c.deadline_date),
+        "resolved_on_time": bool(
+            c.status == "closed"
+            and c.deadline_date is not None
+            and c.resolution_date is not None
+            and c.resolution_date <= c.deadline_date
+        ),
         "remarks": c.remarks,
         "parent_consent_given": c.parent_consent_given,
         "parent_consent_by": c.parent_consent_by,
@@ -458,6 +465,7 @@ async def create_complaint(
         received_by_name=receiver_name,
         assigned_to_user_id=assignee.id if assignee else None,
         assigned_to_name=assignee.full_name if assignee else "",
+        deadline_date=payload.deadline_date if is_complaint_admin(principal) else None,
         status="pending",
     )
     session.add(c)
@@ -594,6 +602,19 @@ async def update_complaint(
         )
         c.assigned_to_user_id = new_assignee.id
         c.assigned_to_name = new_assignee.full_name
+
+    if payload.clear_deadline:
+        c.deadline_date = None
+    elif payload.deadline_date is not None and payload.deadline_date != c.deadline_date:
+        c.deadline_date = payload.deadline_date
+        _add_event(
+            session,
+            c,
+            principal,
+            "updated",
+            note=f"Resolution deadline set to {payload.deadline_date.isoformat()}",
+            data={"deadline_date": payload.deadline_date.isoformat()},
+        )
 
     await session.flush()
     await session.refresh(c)

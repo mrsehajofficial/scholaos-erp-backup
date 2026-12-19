@@ -357,6 +357,7 @@ class Complaint(Base):
     )
     resolution: Mapped[str] = mapped_column(Text, nullable=False, default="")
     resolution_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    deadline_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     remarks: Mapped[str] = mapped_column(Text, nullable=False, default="")
     parent_consent_given: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     parent_consent_by: Mapped[str] = mapped_column(String(160), nullable=False, default="")

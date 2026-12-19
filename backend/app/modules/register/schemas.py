@@ -92,6 +92,7 @@ class ComplaintCreatePayload(BaseModel):
     # Who actually received the complaint (defaults to the logged-in person registering it)
     received_by_user_id: uuid.UUID | None = None
     received_by_name: str = Field(default="", max_length=160)
+    deadline_date: date | None = None
 
 
 class ComplaintUpdatePayload(BaseModel):
@@ -100,6 +101,8 @@ class ComplaintUpdatePayload(BaseModel):
     complaint_details: str | None = Field(default=None, min_length=3, max_length=4000)
     assigned_to_user_id: uuid.UUID | None = None
     clear_assignment: bool = False
+    deadline_date: date | None = None
+    clear_deadline: bool = False
     remarks: str | None = Field(default=None, max_length=2000)
     resolution: str | None = Field(default=None, max_length=4000)
 

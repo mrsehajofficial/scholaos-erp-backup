@@ -628,6 +628,7 @@ function ComplaintDetail({
   const c = complaint;
   const [note, setNote] = useState("");
   const [assignee, setAssignee] = useState(c.assigned_to_user_id ?? "");
+  const [deadlineDate, setDeadlineDate] = useState(c.deadline_date ?? "");
   const [busy, setBusy] = useState(false);
   const [showClose, setShowClose] = useState(false);
   const [showReopen, setShowReopen] = useState(false);
@@ -713,6 +714,15 @@ function ComplaintDetail({
             <span className="text-slate-500">Assigned to:</span>{" "}
             <strong>{c.assigned_to_name || "Not assigned"}</strong>
           </p>
+          <p>
+            <span className="text-slate-500">Deadline:</span>{" "}
+            <strong>{c.deadline_date || "Not set"}</strong>
+            {c.resolved_on_time ? (
+              <span className="ml-1.5 rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">
+                Resolved on time (+1)
+              </span>
+            ) : null}
+          </p>
           <p className="flex items-center gap-1 text-slate-600">
             <Clock3 className="h-3.5 w-3.5" />
             {c.status === "pending"
@@ -794,24 +804,38 @@ function ComplaintDetail({
                 ))}
               </Select>
             </div>
+            <div className="w-full sm:w-44">
+              <Input
+                label="Resolution Deadline"
+                type="date"
+                value={deadlineDate}
+                onChange={(e) => setDeadlineDate(e.target.value)}
+              />
+            </div>
             <Button
               size="sm"
               variant="secondary"
-              disabled={busy || assignee === (c.assigned_to_user_id ?? "")}
+              disabled={
+                busy ||
+                (assignee === (c.assigned_to_user_id ?? "") &&
+                  deadlineDate === (c.deadline_date ?? ""))
+              }
               onClick={() =>
                 void run(
                   () =>
-                    updateComplaint(
-                      c.id,
-                      assignee
+                    updateComplaint(c.id, {
+                      ...(assignee
                         ? { assigned_to_user_id: assignee }
-                        : { clear_assignment: true },
-                    ),
-                  "Assignment saved.",
+                        : { clear_assignment: true }),
+                      ...(deadlineDate
+                        ? { deadline_date: deadlineDate }
+                        : { clear_deadline: true }),
+                    }),
+                  "Assignment & deadline saved.",
                 )
               }
             >
-              Save Assignment
+              Save
             </Button>
             <Button size="sm" onClick={() => setShowClose((v) => !v)}>
               <ShieldCheck className="h-3.5 w-3.5" />

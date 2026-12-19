@@ -31,6 +31,7 @@ from app.modules.attendance.models import StaffAttendanceRecord
 from app.modules.audit.service import record_audit_event
 from app.modules.auth.dependencies import AuthPrincipal, get_current_principal
 from app.modules.notifications.models import Notification
+from app.modules.register.models import Complaint
 
 teacher_perf_router = APIRouter(prefix="/teacher-performance", tags=["Teacher Performance"])
 
@@ -682,6 +683,24 @@ async def get_teacher_leaderboard(
         if staff_ids
         else []
     )
+    complaint_rows = (
+        (
+            await session.execute(
+                select(Complaint).where(
+                    Complaint.school_id == school_id,
+                    Complaint.status == "closed",
+                    Complaint.deadline_date.is_not(None),
+                    Complaint.resolution_date.is_not(None),
+                    Complaint.resolution_date >= start,
+                    Complaint.resolution_date <= cutoff,
+                )
+            )
+        )
+        .scalars()
+        .all()
+        if staff_ids
+        else []
+    )
 
     # Fire deduplicated alerts for newly overdue syllabus deadlines
     alerts_dirty = False
@@ -721,6 +740,12 @@ async def get_teacher_leaderboard(
         if r.staff_id in dl_by_staff:
             dl_by_staff[r.staff_id].append(r)
 
+    def _leave_score(lv: float) -> float:
+        if lv == 0.0:
+            return 1.0
+        chargeable = max(0.0, lv - CL_ALLOWANCE_PER_MONTH)
+        return round(-chargeable * 0.5, 2)
+
     my_staff = await _find_my_staff(session, school_id, principal.user.id)
     leaderboard: list[dict[str, Any]] = []
 
@@ -728,6 +753,18 @@ async def get_teacher_leaderboard(
         s_att = att_by_staff.get(st.id, [])
         s_beh = beh_by_staff.get(st.id, [])
         s_dl = dl_by_staff.get(st.id, [])
+        st_name_lc = st.full_name.strip().lower()
+        s_complaints_on_time = [
+            c
+            for c in complaint_rows
+            if c.resolution_date is not None
+            and c.deadline_date is not None
+            and c.resolution_date <= c.deadline_date
+            and (
+                (st.user_id is not None and c.assigned_to_user_id == st.user_id)
+                or (c.assigned_to_name or "").strip().lower() == st_name_lc
+            )
+        ]
 
         leaves = 0.0
         daily_leave_events: dict[date, float] = {}
@@ -744,10 +781,12 @@ async def get_teacher_leaderboard(
                 )
 
         chargeable_leaves = max(0.0, leaves - CL_ALLOWANCE_PER_MONTH)
-        leave_score = round(-chargeable_leaves * 0.5, 2)
+        leave_score = _leave_score(leaves)
 
         missed_dls = [d for d in s_dl if (not d.is_completed) and (d.deadline_date < today)]
         syllabus_score = round(-float(len(missed_dls)), 2)
+
+        complaint_score = round(float(len(s_complaints_on_time)), 2)
 
         uniform_score = round(
             sum(float(b.score_delta) for b in s_beh if b.category == "uniform_incomplete"), 2
@@ -764,30 +803,38 @@ async def get_teacher_leaderboard(
         behaviour_score = round(
             uniform_score + english_score + misbehaviour_score + exceptional_score, 2
         )
-        total_score = round(leave_score + syllabus_score + behaviour_score, 2)
+        total_score = round(leave_score + syllabus_score + behaviour_score + complaint_score, 2)
 
         # Build daily cumulative number-line progression from Day 1 -> cutoff
         progression: list[dict[str, Any]] = []
         running_leaves = 0.0
-        running_score = 0.0
-        prev_leave_penalty = 0.0
+        prev_leave_score = 1.0  # Starts with +1 unused-CL bonus on day 1
+        running_score = 1.0
         beh_by_date: dict[date, float] = {}
         for b in s_beh:
             beh_by_date[b.record_date] = beh_by_date.get(b.record_date, 0.0) + float(b.score_delta)
         dl_by_date: dict[date, float] = {}
         for d in missed_dls:
             dl_by_date[d.deadline_date] = dl_by_date.get(d.deadline_date, 0.0) - 1.0
+        cmp_by_date: dict[date, float] = {}
+        for c in s_complaints_on_time:
+            if c.resolution_date is not None:
+                cmp_by_date[c.resolution_date] = cmp_by_date.get(c.resolution_date, 0.0) + 1.0
 
         day_cursor = start
         from datetime import timedelta
 
         while day_cursor <= cutoff:
-            day_delta = beh_by_date.get(day_cursor, 0.0) + dl_by_date.get(day_cursor, 0.0)
+            day_delta = (
+                beh_by_date.get(day_cursor, 0.0)
+                + dl_by_date.get(day_cursor, 0.0)
+                + cmp_by_date.get(day_cursor, 0.0)
+            )
             if day_cursor in daily_leave_events:
                 running_leaves += daily_leave_events[day_cursor]
-                new_penalty = -max(0.0, running_leaves - CL_ALLOWANCE_PER_MONTH) * 0.5
-                day_delta += new_penalty - prev_leave_penalty
-                prev_leave_penalty = new_penalty
+                new_lv_score = _leave_score(running_leaves)
+                day_delta += new_lv_score - prev_leave_score
+                prev_leave_score = new_lv_score
             running_score = round(running_score + day_delta, 2)
             progression.append(
                 {
@@ -813,6 +860,8 @@ async def get_teacher_leaderboard(
                 "missed_deadlines_count": len(missed_dls),
                 "total_deadlines_count": len(s_dl),
                 "syllabus_score": syllabus_score,
+                "complaints_resolved_on_time": len(s_complaints_on_time),
+                "complaint_score": complaint_score,
                 "uniform_score": uniform_score,
                 "english_score": english_score,
                 "misbehaviour_score": misbehaviour_score,
@@ -835,4 +884,187 @@ async def get_teacher_leaderboard(
         "is_current_month": (start.year, start.month) == (today.year, today.month),
         "leaderboard": leaderboard,
         "my_staff_id": str(my_staff.id) if my_staff else None,
+    }
+
+
+MONTH_LABELS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+
+@teacher_perf_router.get("/yearly")
+async def get_teacher_yearly_trend(
+    year: int | None = Query(default=None),
+    staff_id: uuid.UUID | None = Query(default=None),
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Return month-by-month score trend (Jan -> current month) for a single teacher."""
+    school_id = _require_school_id(principal)
+    today = date.today()
+    target_year = year or today.year
+    max_month = today.month if target_year == today.year else 12
+    year_start = date(target_year, 1, 1)
+    year_end = (
+        today if target_year == today.year else date(target_year, 12, 31)
+    )
+
+    staff: Staff | None = None
+    if staff_id is not None:
+        staff = (
+            await session.execute(
+                select(Staff).where(Staff.school_id == school_id, Staff.id == staff_id)
+            )
+        ).scalar_one_or_none()
+    if staff is None:
+        staff = await _find_my_staff(session, school_id, principal.user.id)
+    if staff is None and _is_admin(principal):
+        staff = (
+            (
+                await session.execute(
+                    select(Staff)
+                    .where(Staff.school_id == school_id, Staff.employment_status == "active")
+                    .order_by(Staff.full_name.asc())
+                    .limit(1)
+                )
+            )
+            .scalars()
+            .first()
+        )
+    if staff is None:
+        return {"year": target_year, "staff_id": None, "staff_name": "", "trend": "flat", "months": []}
+
+    # Fetch whole year records in 4 fast queries
+    att_rows = (
+        (
+            await session.execute(
+                select(StaffAttendanceRecord).where(
+                    StaffAttendanceRecord.school_id == school_id,
+                    StaffAttendanceRecord.staff_id == staff.id,
+                    StaffAttendanceRecord.attendance_date >= year_start,
+                    StaffAttendanceRecord.attendance_date <= year_end,
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    beh_rows = (
+        (
+            await session.execute(
+                select(TeacherBehaviourRecord).where(
+                    TeacherBehaviourRecord.school_id == school_id,
+                    TeacherBehaviourRecord.staff_id == staff.id,
+                    TeacherBehaviourRecord.record_date >= year_start,
+                    TeacherBehaviourRecord.record_date <= year_end,
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    dl_rows = (
+        (
+            await session.execute(
+                select(TeacherSyllabusDeadline).where(
+                    TeacherSyllabusDeadline.school_id == school_id,
+                    TeacherSyllabusDeadline.staff_id == staff.id,
+                    TeacherSyllabusDeadline.deadline_date >= year_start,
+                    TeacherSyllabusDeadline.deadline_date <= year_end,
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    cmp_rows = (
+        (
+            await session.execute(
+                select(Complaint).where(
+                    Complaint.school_id == school_id,
+                    Complaint.status == "closed",
+                    Complaint.deadline_date.is_not(None),
+                    Complaint.resolution_date.is_not(None),
+                    Complaint.resolution_date >= year_start,
+                    Complaint.resolution_date <= year_end,
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    st_name_lc = staff.full_name.strip().lower()
+    on_time_cmps = [
+        c
+        for c in cmp_rows
+        if c.resolution_date is not None
+        and c.deadline_date is not None
+        and c.resolution_date <= c.deadline_date
+        and (
+            (staff.user_id is not None and c.assigned_to_user_id == staff.user_id)
+            or (c.assigned_to_name or "").strip().lower() == st_name_lc
+        )
+    ]
+
+    months: list[dict[str, Any]] = []
+    for m in range(1, max_month + 1):
+        leaves = 0.0
+        for a in att_rows:
+            if a.attendance_date.month != m:
+                continue
+            if a.status in {"absent", "on_leave"}:
+                leaves += 1.0
+            elif a.status == "half_day":
+                leaves += 0.5
+        leave_score = (
+            1.0 if leaves == 0.0 else round(-max(0.0, leaves - CL_ALLOWANCE_PER_MONTH) * 0.5, 2)
+        )
+        missed_dls = sum(
+            1
+            for d in dl_rows
+            if d.deadline_date.month == m and (not d.is_completed) and (d.deadline_date < today)
+        )
+        syllabus_score = round(-float(missed_dls), 2)
+        behaviour_score = round(
+            sum(float(b.score_delta) for b in beh_rows if b.record_date.month == m), 2
+        )
+        complaint_score = round(
+            float(
+                sum(
+                    1
+                    for c in on_time_cmps
+                    if c.resolution_date is not None and c.resolution_date.month == m
+                )
+            ),
+            2,
+        )
+        total_score = round(leave_score + syllabus_score + behaviour_score + complaint_score, 2)
+        months.append(
+            {
+                "month": f"{target_year:04d}-{m:02d}",
+                "month_num": m,
+                "label": MONTH_LABELS[m - 1],
+                "leaves_count": leaves,
+                "leave_score": leave_score,
+                "syllabus_score": syllabus_score,
+                "behaviour_score": behaviour_score,
+                "complaint_score": complaint_score,
+                "total_score": total_score,
+            }
+        )
+
+    trend = "flat"
+    if len(months) >= 2:
+        diff = months[-1]["total_score"] - months[-2]["total_score"]
+        if diff > 0:
+            trend = "increasing"
+        elif diff < 0:
+            trend = "decreasing"
+
+    return {
+        "year": target_year,
+        "staff_id": str(staff.id),
+        "staff_name": staff.full_name,
+        "employee_code": staff.employee_code,
+        "trend": trend,
+        "yearly_total": round(sum(m["total_score"] for m in months), 2),
+        "months": months,
     }

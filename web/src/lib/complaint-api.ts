@@ -38,6 +38,8 @@ export interface ComplaintRecord {
   status: ComplaintStatus;
   resolution: string;
   resolution_date: string | null;
+  deadline_date?: string | null;
+  resolved_on_time?: boolean;
   remarks: string;
   parent_consent_given: boolean;
   parent_consent_by: string;
@@ -99,6 +101,7 @@ export function createComplaint(payload: {
   assigned_to_user_id?: string | null;
   received_by_user_id?: string | null;
   received_by_name?: string;
+  deadline_date?: string | null;
 }) {
   return apiRequest<ComplaintRecord>("/register/complaints", {
     method: "POST",
@@ -118,6 +121,8 @@ export function updateComplaint(
   payload: {
     assigned_to_user_id?: string | null;
     clear_assignment?: boolean;
+    deadline_date?: string | null;
+    clear_deadline?: boolean;
     complaint_details?: string;
     remarks?: string;
   },

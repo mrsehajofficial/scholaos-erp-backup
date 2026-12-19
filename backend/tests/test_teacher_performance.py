@@ -10,6 +10,7 @@ from httpx import AsyncClient
 
 from app.core.database import get_session_factory, set_tenant_context
 from app.modules.attendance.models import StaffAttendanceRecord
+from app.modules.register.models import Complaint
 
 
 @pytest.mark.asyncio
@@ -84,6 +85,36 @@ async def test_teacher_performance_scoring_alerts_and_leaderboard(
                     status="on_leave",
                 )
             )
+        # Seed 1 complaint assigned to Anita resolved BEFORE deadline (+1.0)
+        db.add(
+            Complaint(
+                school_id=school_id,
+                complaint_no=1,
+                complaint_date=today,
+                student_name="Test Student",
+                complaint_details="Homework follow-up",
+                assigned_to_name="Anita Sharma",
+                status="closed",
+                resolution="Spoke to parent",
+                deadline_date=today + timedelta(days=2),
+                resolution_date=today,
+            )
+        )
+        # Seed 1 complaint resolved AFTER deadline (0.0, no penalty)
+        db.add(
+            Complaint(
+                school_id=school_id,
+                complaint_no=2,
+                complaint_date=today,
+                student_name="Test Student 2",
+                complaint_details="Late notebook check",
+                assigned_to_name="Anita Sharma",
+                status="closed",
+                resolution="Resolved late",
+                deadline_date=today - timedelta(days=2),
+                resolution_date=today,
+            )
+        )
         await db.commit()
 
     # Add 1 overdue syllabus deadline (-1.0)
@@ -133,7 +164,25 @@ async def test_teacher_performance_scoring_alerts_and_leaderboard(
     assert anita["exceptional_score"] == 1.0
     assert anita["behaviour_score"] == -1.0
     assert anita["syllabus_score"] == (-1.0 if today.day > 1 else 0.0)
+    assert anita["complaints_resolved_on_time"] == 1
+    assert anita["complaint_score"] == 1.0
     assert anita["total_score"] == round(
-        anita["leave_score"] + anita["syllabus_score"] + anita["behaviour_score"], 2
+        anita["leave_score"]
+        + anita["syllabus_score"]
+        + anita["behaviour_score"]
+        + anita["complaint_score"],
+        2,
     )
     assert anita["rank"] == 1
+
+    yearly_res = await client.get(
+        f"/api/v1/teacher-performance/yearly?year={today.year}&staff_id={staff_id}",
+        headers=adm_h,
+    )
+    assert yearly_res.status_code == 200, yearly_res.text
+    y = yearly_res.json()
+    assert len(y["months"]) == today.month
+    if today.month > 1:
+        # Earlier months had 0 leaves => +1.0 unused CL bonus!
+        assert y["months"][0]["leave_score"] == 1.0
+    assert y["months"][-1]["total_score"] == anita["total_score"]

@@ -60,6 +60,8 @@ export interface TeacherLeaderboardRow {
   missed_deadlines_count: number;
   total_deadlines_count: number;
   syllabus_score: number;
+  complaints_resolved_on_time: number;
+  complaint_score: number;
   uniform_score: number;
   english_score: number;
   misbehaviour_score: number;
@@ -78,6 +80,38 @@ export interface TeacherLeaderboardResponse {
   leaderboard: TeacherLeaderboardRow[];
   my_staff_id: string | null;
 }
+
+export interface TeacherYearlyMonthPoint {
+  month: string;
+  month_num: number;
+  label: string;
+  leaves_count: number;
+  leave_score: number;
+  syllabus_score: number;
+  behaviour_score: number;
+  complaint_score: number;
+  total_score: number;
+}
+
+export interface TeacherYearlyTrendResponse {
+  year: number;
+  staff_id: string | null;
+  staff_name: string;
+  employee_code?: string;
+  trend: "increasing" | "decreasing" | "flat";
+  yearly_total?: number;
+  months: TeacherYearlyMonthPoint[];
+}
+
+export const getTeacherYearlyTrend = (staffId?: string, year?: number) => {
+  const qs = new URLSearchParams();
+  if (staffId) qs.set("staff_id", staffId);
+  if (year) qs.set("year", String(year));
+  const q = qs.toString();
+  return apiRequest<TeacherYearlyTrendResponse>(
+    `/teacher-performance/yearly${q ? `?${q}` : ""}`,
+  );
+};
 
 export const getTeacherLeaderboard = (month?: string) =>
   apiRequest<TeacherLeaderboardResponse>(
