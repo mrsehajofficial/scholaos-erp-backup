@@ -538,7 +538,7 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
 
       {/* Main Content Shell */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-slate-200/90 bg-white/95 px-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] backdrop-blur-xs lg:px-6">
+        <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-slate-200/80 bg-white/90 px-4 shadow-[0_1px_3px_rgba(15,23,42,0.03)] backdrop-blur-md lg:px-6">
           <div className="flex items-center gap-3">
             <button
               type="button"

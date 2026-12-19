@@ -113,7 +113,7 @@ export function Card({
 }) {
   return (
     <div
-      className={`rounded-xl border border-slate-200/90 bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04),0_1px_2px_rgba(15,23,42,0.02)] ${className}`}
+      className={`rounded-xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03),0_4px_14px_rgba(15,23,42,0.025)] ${className}`}
     >
       {children}
     </div>
@@ -130,7 +130,7 @@ export function Badge({
   className?: string;
 }) {
   const tones: Record<string, string> = {
-    neutral: "border-slate-200/90 bg-slate-100/90 text-slate-700",
+    neutral: "border-slate-200/90 bg-slate-100/80 text-slate-700",
     blue: "border-blue-200/90 bg-blue-50/90 text-blue-700",
     green: "border-emerald-200/90 bg-emerald-50/90 text-emerald-700",
     red: "border-rose-200/90 bg-rose-50/90 text-rose-700",
@@ -145,7 +145,7 @@ export function Badge({
   };
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-semibold tracking-tight ${tones[tone]} ${className}`}
+      className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-semibold tracking-tight ${tones[tone]} ${className}`}
     >
       <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotColors[tone]}`} />
       <span>{children}</span>
@@ -228,14 +228,14 @@ export function StatCard({
       <button
         type="button"
         onClick={onClick}
-        className="group w-full cursor-pointer rounded-xl border border-slate-200/90 bg-white p-4 text-left shadow-[0_1px_3px_rgba(15,23,42,0.04)] transition-all duration-150 hover:border-blue-300 hover:shadow-[0_4px_12px_rgba(37,99,235,0.07)]"
+        className="group w-full cursor-pointer rounded-xl border border-slate-200/80 bg-white p-4 text-left shadow-[0_1px_2px_rgba(15,23,42,0.03),0_4px_12px_rgba(15,23,42,0.02)] transition-all duration-150 hover:-translate-y-0.5 hover:border-blue-300/90 hover:shadow-[0_6px_20px_rgba(37,99,235,0.08)]"
       >
         {content}
       </button>
     );
   }
   return (
-    <div className="rounded-xl border border-slate-200/90 bg-white p-4 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
+    <div className="rounded-xl border border-slate-200/80 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03),0_4px_12px_rgba(15,23,42,0.02)]">
       {content}
     </div>
   );
@@ -251,15 +251,15 @@ export function PageHeader({
   actions?: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200/90 bg-white px-5 py-4 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
+    <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200/80 bg-white px-5 py-4 shadow-[0_1px_2px_rgba(15,23,42,0.03),0_4px_14px_rgba(15,23,42,0.025)]">
       <div className="flex items-start gap-3">
-        <span className="mt-1 hidden h-6 w-1 shrink-0 rounded-full bg-blue-600 sm:inline-block" />
+        <span className="mt-1 hidden h-6 w-1 shrink-0 rounded-full bg-gradient-to-b from-blue-500 to-blue-700 sm:inline-block" />
         <div>
-          <h1 className="text-lg font-bold tracking-tight text-slate-900 sm:text-xl">
+          <h1 className="text-lg font-bold tracking-[-0.02em] text-slate-900 sm:text-xl">
             {title}
           </h1>
           {subtitle ? (
-            <p className="mt-0.5 text-xs leading-relaxed text-slate-500">{subtitle}</p>
+            <p className="mt-0.5 max-w-3xl text-xs leading-relaxed text-slate-500">{subtitle}</p>
           ) : null}
         </div>
       </div>

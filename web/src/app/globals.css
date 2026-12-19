@@ -5,7 +5,7 @@
   :root,
   html {
     color-scheme: light;
-    --bg-canvas: #f4f6f9;
+    --bg-canvas: #f3f6fa;
     --bg-surface: #ffffff;
     --text-primary: #0f172a;
     --text-secondary: #334155;
@@ -21,10 +21,11 @@
   body {
     background-color: var(--bg-canvas);
     color: var(--text-primary);
-    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue",
-      Arial, sans-serif;
+    font-family: var(--font-inter), "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+      "Helvetica Neue", Arial, sans-serif;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
-    letter-spacing: -0.01em;
+    letter-spacing: -0.011em;
+    line-height: 1.5;
   }
 
   ::selection {
@@ -124,6 +125,8 @@
   }
 
   thead th {
+    padding-top: 0.625rem;
+    padding-bottom: 0.625rem;
     font-size: 0.6875rem;
     font-weight: 600;
     letter-spacing: 0.045em;
@@ -132,12 +135,18 @@
     white-space: nowrap;
   }
 
+  tbody td {
+    padding-top: 0.625rem;
+    padding-bottom: 0.625rem;
+    vertical-align: middle;
+  }
+
   tbody tr {
     transition: background-color 120ms ease;
   }
 
   tbody tr:hover {
-    background-color: rgba(248, 250, 252, 0.9);
+    background-color: rgba(241, 245, 249, 0.72);
   }
 
   /* Subtle clean scrollbars */

@@ -527,27 +527,38 @@ export function TeacherPerformanceBoard({
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <PageHeader
-          title={
-            isAdmin
-              ? "Teacher Performance, Behaviour & Leaderboard"
-              : "My Monthly Performance & Leaderboard"
-          }
-          subtitle={
-            board
-              ? `Default net score: 0 (${board.period_start} to ${board.period_end}) • Full month 0 leaves (no CL): +1 • 1 CL: 0 • Extra leave: -0.5 each • Complaint on time: +1 • Missed deadline: -1 • Uniform / English / Misbehaviour: -1 • Exceptional: +1`
-              : "Monthly number-line scoring centered around 0"
-          }
-        />
-        <div className="w-44">
-          <Input
-            label="Month"
-            type="month"
-            value={month}
-            onChange={(e) => setMonth(e.target.value)}
-          />
-        </div>
+      <PageHeader
+        title={
+          isAdmin
+            ? "Teacher Performance, Behaviour & Leaderboard"
+            : "My Monthly Performance & Leaderboard"
+        }
+        subtitle={
+          board
+            ? `Reporting window: ${board.period_start} to ${board.period_end}`
+            : "Monthly number-line scoring centered around 0"
+        }
+        actions={
+          <div className="w-40">
+            <Input
+              label="Month"
+              type="month"
+              value={month}
+              onChange={(e) => setMonth(e.target.value)}
+            />
+          </div>
+        }
+      />
+
+      {/* Clean scannable scoring legend */}
+      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200/80 bg-white px-4 py-2.5 text-[11px] shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+        <span className="font-bold uppercase tracking-wider text-slate-400">Scoring Rules:</span>
+        <Badge tone="green">0 Leaves (no CL): +1</Badge>
+        <Badge tone="neutral">1 CL used: 0</Badge>
+        <Badge tone="red">Extra leave: -0.5 each</Badge>
+        <Badge tone="green">Complaint on time: +1</Badge>
+        <Badge tone="green">Exceptional work: +1</Badge>
+        <Badge tone="red">Missed deadline / Uniform / English / Misbehaviour: -1</Badge>
       </div>
 
       {error ? <Alert title="Performance error">{error}</Alert> : null}
