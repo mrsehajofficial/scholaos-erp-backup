@@ -9,6 +9,7 @@ import pytest
 from httpx import AsyncClient
 
 from app.core.database import get_session_factory, set_tenant_context
+from app.modules.analytics.teacher_performance import TeacherSyllabusDeadline
 from app.modules.attendance.models import StaffAttendanceRecord
 from app.modules.register.models import Complaint
 
@@ -115,20 +116,27 @@ async def test_teacher_performance_scoring_alerts_and_leaderboard(
                 resolution_date=today,
             )
         )
+        # Admin cannot add syllabus deadlines on behalf of a subject teacher
+        db.add(
+            TeacherSyllabusDeadline(
+                school_id=school_id,
+                staff_id=uuid.UUID(staff_id),
+                title="Finish Unit 1",
+                deadline_date=(today - timedelta(days=1)) if today.day > 1 else today,
+            )
+        )
         await db.commit()
 
-    # Add 1 overdue syllabus deadline (-1.0)
-    yesterday = (today - timedelta(days=1)) if today.day > 1 else today
-    dl_res = await client.post(
+    dl_blocked = await client.post(
         "/api/v1/teacher-performance/deadlines",
         headers=adm_h,
         json={
             "staff_id": staff_id,
-            "title": "Finish Unit 1",
-            "deadline_date": yesterday.isoformat(),
+            "title": "Admin Attempt",
+            "deadline_date": today.isoformat(),
         },
     )
-    assert dl_res.status_code == 201, dl_res.text
+    assert dl_blocked.status_code == 403, dl_blocked.text
 
     # Record behaviour: uniform (-1), english (-1), exceptional (+1) => net behaviour -1
     for cat, reason in (

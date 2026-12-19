@@ -499,22 +499,17 @@ async def create_syllabus_deadline(
     session: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     school_id = _require_school_id(principal)
-    if _is_admin(principal) and payload.staff_id is not None:
-        staff = (
-            await session.execute(
-                select(Staff).where(Staff.school_id == school_id, Staff.id == payload.staff_id)
-            )
-        ).scalar_one_or_none()
-    else:
-        staff = await _find_my_staff(session, school_id, principal.user.id)
-
-    if staff is None:
+    my_staff = await _find_my_staff(session, school_id, principal.user.id)
+    if my_staff is None or (
+        payload.staff_id is not None and payload.staff_id != my_staff.id
+    ):
         raise AppError(
-            status_code=404,
-            error_type="staff-not-found",
-            title="Teacher Profile Not Found",
-            detail="Could not resolve your staff profile to create a syllabus deadline.",
+            status_code=403,
+            error_type="subject-teacher-only",
+            title="Subject Teacher Only",
+            detail="Syllabus completion deadlines can only be added by the subject teacher.",
         )
+    staff = my_staff
 
     dl = TeacherSyllabusDeadline(
         school_id=school_id,

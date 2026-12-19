@@ -878,70 +878,47 @@ export function TeacherPerformanceBoard({
         <div>
           <h3 className="text-sm font-bold text-slate-900">Syllabus Completion Deadlines</h3>
           <p className="text-xs text-slate-500">
-            Teachers set their own subject syllabus completion deadlines. Missing a deadline
-            automatically deducts <span className="font-semibold text-rose-700">-1</span> and
-            sends an alert notification.
+            {isAdmin
+              ? "Added only by each subject teacher from their own panel. Missing a deadline automatically deducts -1 and sends an alert notification."
+              : "Set your own subject syllabus completion deadlines. Missing a deadline automatically deducts -1 and sends an alert notification."}
           </p>
         </div>
 
-        <form onSubmit={handleAddDeadline} className="grid gap-3 rounded-lg border border-slate-200 bg-slate-50/70 p-3 md:grid-cols-12">
-          {isAdmin ? (
-            <div className="md:col-span-3">
-              <Select
-                label="Teacher"
-                value={dStaffId}
-                onChange={(e) => setDStaffId(e.target.value)}
+        {!isAdmin ? (
+          <form onSubmit={handleAddDeadline} className="grid gap-3 rounded-lg border border-slate-200 bg-slate-50/70 p-3 md:grid-cols-12">
+            <div className="md:col-span-5">
+              <Input
+                label="Syllabus Target Title"
+                value={dTitle}
+                onChange={(e) => setDTitle(e.target.value)}
+                placeholder="e.g. Class 5 Math — Ch 1 to Ch 4"
                 required
-              >
-                <option value="">Select teacher...</option>
-                {(board?.leaderboard ?? []).map((r) => (
-                  <option key={r.staff_id} value={r.staff_id}>
-                    {r.staff_name}
-                  </option>
-                ))}
-              </Select>
+              />
             </div>
-          ) : null}
-          <div className={isAdmin ? "md:col-span-4" : "md:col-span-5"}>
-            <Input
-              label="Syllabus Target Title"
-              value={dTitle}
-              onChange={(e) => setDTitle(e.target.value)}
-              placeholder="e.g. Class 5 Math — Ch 1 to Ch 4"
-              required
-            />
-          </div>
-          <div className="md:col-span-2">
-            <Input
-              label="Deadline Date"
-              type="date"
-              value={dDate}
-              onChange={(e) => setDDate(e.target.value)}
-              required
-            />
-          </div>
-          <div className={isAdmin ? "md:col-span-3 flex items-end" : "md:col-span-3"}>
-            {isAdmin ? (
-              <Button type="submit" disabled={savingDl} className="w-full">
-                {savingDl ? "Saving..." : "Set Deadline"}
-              </Button>
-            ) : (
+            <div className="md:col-span-2">
+              <Input
+                label="Deadline Date"
+                type="date"
+                value={dDate}
+                onChange={(e) => setDDate(e.target.value)}
+                required
+              />
+            </div>
+            <div className="md:col-span-3">
               <Input
                 label="Notes (optional)"
                 value={dNotes}
                 onChange={(e) => setDNotes(e.target.value)}
                 placeholder="Topics covered"
               />
-            )}
-          </div>
-          {!isAdmin ? (
+            </div>
             <div className="flex items-end md:col-span-2">
               <Button type="submit" disabled={savingDl} className="w-full">
                 {savingDl ? "Saving..." : "Set Deadline"}
               </Button>
             </div>
-          ) : null}
-        </form>
+          </form>
+        ) : null}
 
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
@@ -951,13 +928,13 @@ export function TeacherPerformanceBoard({
                 <th className="py-2 pr-3">Teacher</th>
                 <th className="py-2 pr-3">Target</th>
                 <th className="py-2 pr-3">Status</th>
-                <th className="py-2 text-right">Actions</th>
+                {!isAdmin ? <th className="py-2 text-right">Actions</th> : null}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {deadlines.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="py-4 text-center text-slate-500">
+                  <td colSpan={isAdmin ? 4 : 5} className="py-4 text-center text-slate-500">
                     No syllabus deadlines set for {month}.
                   </td>
                 </tr>
@@ -981,22 +958,24 @@ export function TeacherPerformanceBoard({
                         <Badge tone="amber">Upcoming</Badge>
                       )}
                     </td>
-                    <td className="py-2 text-right space-x-1 whitespace-nowrap">
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => void handleToggleDeadline(dl.id)}
-                      >
-                        {dl.is_completed ? "Mark Pending" : "Mark Completed"}
-                      </Button>
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => void handleDeleteDeadline(dl.id)}
-                      >
-                        Delete
-                      </Button>
-                    </td>
+                    {!isAdmin ? (
+                      <td className="py-2 text-right space-x-1 whitespace-nowrap">
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => void handleToggleDeadline(dl.id)}
+                        >
+                          {dl.is_completed ? "Mark Pending" : "Mark Completed"}
+                        </Button>
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => void handleDeleteDeadline(dl.id)}
+                        >
+                          Delete
+                        </Button>
+                      </td>
+                    ) : null}
                   </tr>
                 ))
               )}
