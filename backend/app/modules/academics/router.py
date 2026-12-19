@@ -3877,9 +3877,19 @@ async def create_syllabus_topic(
 ) -> SyllabusTopicItem:
     principal, _ = auth
     school_id = _require_school(principal)
-    await _assert_can_edit_class_subject_syllabus(
+    is_t_scoped, _ = await _assert_can_edit_class_subject_syllabus(
         session, principal, school_id, payload.class_id, payload.subject_id
     )
+    if not is_t_scoped:
+        raise AppError(
+            status_code=403,
+            error_type="subject-teacher-only",
+            title="Subject Teacher Only",
+            detail=(
+                "Syllabus chapters must be added by the subject teacher. "
+                "Once created, Administrators manage edits, schedules, and approvals."
+            ),
+        )
 
     ch_num = payload.chapter_number
     if ch_num is None:
@@ -3955,9 +3965,19 @@ async def bulk_create_syllabus_topics(
 ) -> list[SyllabusTopicItem]:
     principal, _ = auth
     school_id = _require_school(principal)
-    await _assert_can_edit_class_subject_syllabus(
+    is_t_scoped, _ = await _assert_can_edit_class_subject_syllabus(
         session, principal, school_id, payload.class_id, payload.subject_id
     )
+    if not is_t_scoped:
+        raise AppError(
+            status_code=403,
+            error_type="subject-teacher-only",
+            title="Subject Teacher Only",
+            detail=(
+                "Syllabus chapters must be added by the subject teacher. "
+                "Once created, Administrators manage edits, schedules, and approvals."
+            ),
+        )
 
     max_num = (
         await session.execute(

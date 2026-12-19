@@ -2289,17 +2289,20 @@ export function SyllabusTrackingSection({
                         <SlidersHorizontal className="mr-1.5 h-3.5 w-3.5" />
                         Adjust Schedule
                       </Button>
-                      {selectedSubject && scopedChapters.length > 0 ? (
-                        <Button
-                          size="sm"
-                          variant={showAddChapterPanel ? "secondary" : "primary"}
-                          onClick={() => setShowAddChapterPanel((v) => !v)}
-                        >
-                          <Plus className="mr-1.5 h-3.5 w-3.5" />
-                          {showAddChapterPanel ? "Hide Chapter Form" : "Add Chapters"}
-                        </Button>
-                      ) : null}
                     </div>
+                  ) : null}
+                  {roleMode === "teacher" &&
+                  overview?.can_edit_chapters &&
+                  selectedSubject &&
+                  scopedChapters.length > 0 ? (
+                    <Button
+                      size="sm"
+                      variant={showAddChapterPanel ? "secondary" : "primary"}
+                      onClick={() => setShowAddChapterPanel((v) => !v)}
+                    >
+                      <Plus className="mr-1.5 h-3.5 w-3.5" />
+                      {showAddChapterPanel ? "Hide Chapter Form" : "Add Chapters"}
+                    </Button>
                   ) : null}
                 </div>
 
@@ -2496,8 +2499,8 @@ export function SyllabusTrackingSection({
                 </Card>
               ) : null}
 
-              {/* Add Chapters Panel (Admin / Principal Only) */}
-              {overview?.can_manage_schedule ? (
+              {/* Add Chapters Panel (Subject Teacher Only; Admin approval required to change/delete) */}
+              {roleMode === "teacher" && overview?.can_edit_chapters ? (
                 selectedSubject ? (
                   isAddFormExpanded ? (
                     <Card className="space-y-3.5">
@@ -2508,8 +2511,8 @@ export function SyllabusTrackingSection({
                             {selectedSubject.name}
                           </h4>
                           <p className="text-xs text-slate-500">
-                            Semester dates divide automatically across chapters based on planned
-                            weight, unless custom dates are specified.
+                            Only the subject teacher can add chapters. Once created, changing
+                            chapter details, timing, or deleting requires Admin permission.
                           </p>
                         </div>
                         <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5">
