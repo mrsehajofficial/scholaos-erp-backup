@@ -694,6 +694,26 @@ async def create_staff(
     principal, _ = auth
     school_id = _require_school(principal)
 
+    norm_emp_code = payload.employee_code.strip().upper()
+    existing_emp = (
+        await session.execute(
+            select(Staff.id, Staff.full_name).where(
+                Staff.school_id == school_id,
+                Staff.employee_code == norm_emp_code,
+            )
+        )
+    ).first()
+    if existing_emp is not None:
+        raise AppError(
+            status_code=409,
+            title="Duplicate Employee Code",
+            detail=(
+                f"Employee code '{norm_emp_code}' is already assigned to "
+                f"{existing_emp.full_name}. Please use a unique employee code."
+            ),
+            error_type="duplicate_employee_code",
+        )
+
     resolved_user_id = payload.user_id
     if resolved_user_id is None and payload.email:
         from app.core.security import hash_password
@@ -785,7 +805,7 @@ async def create_staff(
         school_id=school_id,
         user_id=resolved_user_id,
         designation_id=resolved_des_id,
-        employee_code=payload.employee_code.strip().upper(),
+        employee_code=norm_emp_code,
         full_name=payload.full_name.strip(),
         department=payload.department.strip(),
         designation=resolved_des_name,
