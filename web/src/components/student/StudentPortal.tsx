@@ -11,6 +11,7 @@ import { AttendanceCalendar } from "@/components/attendance/AttendanceCalendar";
 import { BarChartCard, DonutChartCard, LineChartCard } from "@/components/charts/Charts";
 import { NotificationsView } from "@/components/shared/NotificationsView";
 import { PerformanceAnalyticsView } from "@/components/shared/PerformanceAnalyticsView";
+import { StudentPerformanceGraphs } from "@/components/performance/StudentPerformanceGraphs";
 import { ProfileHub } from "@/components/shared/ProfileHub";
 import { WeeklyScheduleView } from "@/components/shared/WeeklyScheduleView";
 import { Badge, Button, Card, PageHeader, StatCard } from "@/components/ui/primitives";
@@ -100,7 +101,12 @@ export function StudentPortal({
   }
 
   if (tab === "my_performance") {
-    return <PerformanceAnalyticsView mode="student" titleOverride="My Academic Performance" />;
+    return (
+      <div className="space-y-6">
+        {st?.id ? <StudentPerformanceGraphs studentId={st.id} /> : null}
+        <PerformanceAnalyticsView mode="student" titleOverride="My Subject Exam Analytics" />
+      </div>
+    );
   }
 
   if (tab === "my_fees") {

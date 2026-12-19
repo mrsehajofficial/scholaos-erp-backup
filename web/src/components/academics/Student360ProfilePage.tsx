@@ -19,6 +19,7 @@ import {
 import { useRouter } from "next/navigation";
 import React, { useCallback, useEffect, useState } from "react";
 import { BehaviourTrajectoryChart } from "@/components/academics/BehaviourTrajectoryChart";
+import { StudentPerformanceGraphs } from "@/components/performance/StudentPerformanceGraphs";
 import { BarChartCard, LineChartCard } from "@/components/charts/Charts";
 import { StudentProfileRegistersCard } from "@/components/register/StudentProfileRegistersCard";
 import {
@@ -978,6 +979,8 @@ export function Student360ProfilePage({ studentId }: { studentId: string }) {
               </div>
             ) : null}
           </Card>
+
+          <StudentPerformanceGraphs studentId={st.id} />
         </div>
       ) : null}
 
