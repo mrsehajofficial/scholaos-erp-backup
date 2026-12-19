@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   ArrowUpRight,
   Award,
+  BarChart3,
   BookMarked,
   CheckSquare,
   CreditCard,
@@ -63,10 +64,10 @@ const BEHAVIOUR_CATEGORIES = [
 ];
 
 type SectionViewTab =
-  | "overview"
-  | "registers"
   | "personal"
+  | "registers"
   | "performance"
+  | "graphs"
   | "attendance"
   | "behaviour"
   | "finance";
@@ -94,7 +95,7 @@ export function Student360ProfilePage({ studentId }: { studentId: string }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [activeSection, setActiveSection] = useState<SectionViewTab>("overview");
+  const [activeSection, setActiveSection] = useState<SectionViewTab>("personal");
 
   // Edit Personal & Section State (for Admins)
   const [showEditDrawer, setShowEditDrawer] = useState(false);
@@ -338,14 +339,14 @@ export function Student360ProfilePage({ studentId }: { studentId: string }) {
     value: m.percentage,
   }));
 
-  const showRegisters = activeSection === "overview" || activeSection === "registers";
-  const showPersonal = activeSection === "overview" || activeSection === "personal";
-  const showBehaviour = activeSection === "overview" || activeSection === "behaviour";
-  const showPerformance = activeSection === "overview" || activeSection === "performance";
-  const showAttendance = activeSection === "overview" || activeSection === "attendance";
+  const showRegisters = activeSection === "registers";
+  const showPersonal = activeSection === "personal";
+  const showBehaviour = activeSection === "behaviour";
+  const showPerformance = activeSection === "performance";
+  const showGraphs = activeSection === "graphs";
+  const showAttendance = activeSection === "attendance";
   const showFinance =
-    (activeSection === "overview" || activeSection === "finance") &&
-    (Boolean(fin) || profile.invoices.length > 0);
+    activeSection === "finance" && (Boolean(fin) || profile.invoices.length > 0);
 
   return (
     <div className="space-y-5">
@@ -798,11 +799,11 @@ export function Student360ProfilePage({ studentId }: { studentId: string }) {
       <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-slate-200 bg-white p-1.5">
         {(
           [
-            { id: "overview", label: "Overview", icon: UserIcon },
-            { id: "registers", label: "Registers", icon: BookMarked },
             { id: "personal", label: "Personal & Family", icon: Users },
+            { id: "registers", label: "Registers", icon: BookMarked },
             { id: "behaviour", label: "Behaviour & Conduct", icon: HeartHandshake },
             { id: "performance", label: "Academic Performance", icon: Award },
+            { id: "graphs", label: "Performance Graphs", icon: BarChart3 },
             { id: "attendance", label: "Attendance & Discipline", icon: CheckSquare },
             ...(fin || profile.invoices.length > 0
               ? [{ id: "finance" as const, label: "Fees & Ledger", icon: CreditCard }]
@@ -979,10 +980,11 @@ export function Student360ProfilePage({ studentId }: { studentId: string }) {
               </div>
             ) : null}
           </Card>
-
-          <StudentPerformanceGraphs studentId={st.id} />
         </div>
       ) : null}
+
+      {/* DEDICATED FULL-WIDTH PERFORMANCE GRAPHS SECTION */}
+      {showGraphs ? <StudentPerformanceGraphs studentId={st.id} /> : null}
 
       {/* DOMAIN 2: BEHAVIOUR & CONDUCT ANALYTICS + UPWARD IMPROVEMENT GRAPH */}
       {showBehaviour && beh ? (

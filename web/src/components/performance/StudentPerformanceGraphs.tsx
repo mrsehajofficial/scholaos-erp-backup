@@ -48,12 +48,12 @@ function MetricLineChart({
   unit?: string;
   referenceLine?: number;
 }) {
-  const width = 420;
-  const height = 190;
-  const padL = 38;
-  const padR = 14;
-  const padT = 18;
-  const padB = 28;
+  const width = 760;
+  const height = 250;
+  const padL = 44;
+  const padR = 20;
+  const padT = 24;
+  const padB = 34;
   const innerW = width - padL - padR;
   const innerH = height - padT - padB;
 
@@ -81,7 +81,7 @@ function MetricLineChart({
 
   return (
     <div className="w-full overflow-x-auto">
-      <svg viewBox={`0 0 ${width} ${height}`} className="h-48 w-full min-w-[280px]">
+      <svg viewBox={`0 0 ${width} ${height}`} className="h-64 w-full min-w-[520px]">
         {ticks.map((t) => {
           const y = yFor(t);
           return (
@@ -288,10 +288,10 @@ export function StudentPerformanceGraphs({
         </div>
       </div>
 
-      {/* 3 Graphs */}
-      <div className="grid gap-4 lg:grid-cols-3">
-        <div className="rounded-xl border border-slate-200 p-3">
-          <p className="mb-1 text-xs font-bold text-blue-800">1. Academic Graph (%)</p>
+      {/* 3 Full-Width Graphs */}
+      <div className="space-y-4">
+        <div className="rounded-xl border border-slate-200 bg-white p-4">
+          <p className="mb-2 text-sm font-bold text-blue-800">1. Academic Graph (%)</p>
           <MetricLineChart
             color="#2563eb"
             fillColor="#bfdbfe"
@@ -306,8 +306,8 @@ export function StudentPerformanceGraphs({
           />
         </div>
 
-        <div className="rounded-xl border border-slate-200 p-3">
-          <p className="mb-1 text-xs font-bold text-emerald-800">
+        <div className="rounded-xl border border-slate-200 bg-white p-4">
+          <p className="mb-2 text-sm font-bold text-emerald-800">
             2. Behavioural Graph (Index %)
           </p>
           <MetricLineChart
@@ -322,8 +322,8 @@ export function StudentPerformanceGraphs({
           />
         </div>
 
-        <div className="rounded-xl border border-slate-200 p-3">
-          <p className="mb-1 text-xs font-bold text-indigo-800">
+        <div className="rounded-xl border border-slate-200 bg-white p-4">
+          <p className="mb-2 text-sm font-bold text-indigo-800">
             3. Overall Graph (Total Combined %)
           </p>
           <MetricLineChart
