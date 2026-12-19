@@ -449,6 +449,7 @@ export function AdminFeesSection({
                       <th className="px-3 py-2 text-right font-semibold">Paid</th>
                       <th className="px-3 py-2 text-right font-semibold">Pending</th>
                       <th className="px-3 py-2 font-semibold">Status</th>
+                      <th className="px-3 py-2 text-right font-semibold">Ledger</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200">
@@ -456,7 +457,17 @@ export function AdminFeesSection({
                       <tr key={inv.id}>
                         <td className="px-3 py-2 font-medium">{inv.invoice_number}</td>
                         <td className="px-3 py-2 font-medium text-slate-900">
-                          {inv.student_name}
+                          {onOpenStudentLedger ? (
+                            <button
+                              type="button"
+                              onClick={() => onOpenStudentLedger(inv.student_id)}
+                              className="text-left font-semibold text-blue-700 hover:text-blue-900 hover:underline"
+                            >
+                              {inv.student_name}
+                            </button>
+                          ) : (
+                            inv.student_name
+                          )}
                           <span className="ml-1 font-mono text-[11px] font-normal text-slate-500">
                             ({inv.admission_no})
                           </span>
@@ -474,6 +485,19 @@ export function AdminFeesSection({
                           <Badge tone={inv.status === "paid" ? "green" : "amber"}>
                             {inv.status}
                           </Badge>
+                        </td>
+                        <td className="px-3 py-2 text-right">
+                          {onOpenStudentLedger ? (
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              onClick={() => onOpenStudentLedger(inv.student_id)}
+                            >
+                              Open Ledger
+                            </Button>
+                          ) : (
+                            "—"
+                          )}
                         </td>
                       </tr>
                     ))}
@@ -510,11 +534,25 @@ export function AdminFeesSection({
                 <p className="text-xs text-slate-500">No matching payment receipts.</p>
               ) : (
                 <ul className="divide-y divide-slate-100 text-xs">
-                  {filteredPayments.slice(0, 20).map((p) => (
+                  {filteredPayments.slice(0, 20).map((p) => {
+                    const matchedStudentId =
+                      invoices.find((inv) => inv.invoice_number === p.invoice_number)?.student_id ??
+                      "";
+                    return (
                     <li key={p.id} className="flex items-center justify-between gap-2 py-2">
                       <div>
                         <p className="font-medium text-slate-900">
-                          {p.student_name}
+                          {onOpenStudentLedger && matchedStudentId ? (
+                            <button
+                              type="button"
+                              onClick={() => onOpenStudentLedger(matchedStudentId)}
+                              className="text-left font-semibold text-blue-700 hover:text-blue-900 hover:underline"
+                            >
+                              {p.student_name}
+                            </button>
+                          ) : (
+                            p.student_name
+                          )}
                           {p.guardian_name || p.father_name ? (
                             <span className="ml-1 font-normal text-slate-500">
                               ({p.guardian_name || p.father_name})
@@ -560,7 +598,8 @@ export function AdminFeesSection({
                         ) : null}
                       </div>
                     </li>
-                  ))}
+                    );
+                  })}
                 </ul>
               )}
             </Card>
