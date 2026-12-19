@@ -162,6 +162,8 @@ export function AdminPortal({
         return <AdminStaffSection initialSubPage="attendance" attendanceOnly={true} />;
       case "teacher_performance":
         return <TeacherPerformanceBoard roleMode="admin" />;
+      case "my_performance":
+        return <TeacherPerformanceBoard roleMode="teacher" />;
       case "behaviour":
       return <StudentBehaviourSection roleMode="admin" />;
     case "examination":

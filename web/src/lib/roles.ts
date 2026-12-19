@@ -77,6 +77,7 @@ const RECEPTIONIST_NAV: RoleNavItem[] = [
   { id: "dashboard", label: "Dashboard", section: "Overview" },
   { id: "students", label: "Students", section: "People" },
   { id: "attendance", label: "Teacher Attendance", section: "Academics" },
+  { id: "my_performance", label: "My Performance", section: "Analytics" },
   { id: "notifications", label: "Notifications", section: "Communication" },
   { id: "profile", label: "Profile", section: "Account" },
 ];

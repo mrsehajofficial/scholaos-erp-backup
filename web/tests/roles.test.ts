@@ -82,6 +82,7 @@ describe("Distinct Role Workspace Registry", () => {
       "dashboard",
       "students",
       "attendance",
+      "my_performance",
       "notifications",
       "profile",
     ]);
