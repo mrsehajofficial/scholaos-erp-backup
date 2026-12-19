@@ -2347,6 +2347,148 @@ export function SyllabusTrackingSection({
                 ) : null}
               </Card>
 
+              {/* Add Chapters Panel (Subject Teacher Only; Admin approval required to change/delete) */}
+              {roleMode === "teacher" && overview?.can_edit_chapters ? (
+                selectedSubject ? (
+                  isAddFormExpanded ? (
+                    <Card className="space-y-3.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+                        <div>
+                          <h4 className="text-sm font-semibold text-slate-900">
+                            Add Syllabus Chapters — Class {selectedClass.name} •{" "}
+                            {selectedSubject.name}
+                          </h4>
+                          <p className="text-xs text-slate-500">
+                            Only the subject teacher can add chapters. Once created, changing
+                            chapter details, timing, or deleting requires Admin permission.
+                          </p>
+                        </div>
+                        <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5">
+                          <button
+                            type="button"
+                            onClick={() => setAddMode("single")}
+                            className={`rounded-md px-3 py-1 text-xs font-medium transition-colors ${
+                              addMode === "single"
+                                ? "bg-blue-600 text-white"
+                                : "text-slate-600 hover:text-slate-900"
+                            }`}
+                          >
+                            Single Chapter
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setAddMode("bulk")}
+                            className={`rounded-md px-3 py-1 text-xs font-medium transition-colors ${
+                              addMode === "bulk"
+                                ? "bg-blue-600 text-white"
+                                : "text-slate-600 hover:text-slate-900"
+                            }`}
+                          >
+                            Bulk Import
+                          </button>
+                        </div>
+                      </div>
+
+                      {addMode === "single" ? (
+                        <form
+                          onSubmit={handleAddSingleChapter}
+                          className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6"
+                        >
+                          <Select
+                            label="Semester Term"
+                            value={String(formSemester)}
+                            onChange={(e) => setFormSemester(Number(e.target.value) === 2 ? 2 : 1)}
+                          >
+                            <option value="1">Semester 1 (First Term)</option>
+                            <option value="2">Semester 2 (Second Term)</option>
+                          </Select>
+                          <Input
+                            label="Chapter Title"
+                            value={formTitle}
+                            onChange={(e) => setFormTitle(e.target.value)}
+                            placeholder="e.g. Real Numbers"
+                            required
+                          />
+                          <Input
+                            label="Planned Days (Weight)"
+                            type="number"
+                            min="1"
+                            max="365"
+                            value={formHours}
+                            onChange={(e) => setFormHours(e.target.value)}
+                          />
+                          <Input
+                            label="Override Start (Optional)"
+                            type="date"
+                            value={formCustomStart}
+                            onChange={(e) => setFormCustomStart(e.target.value)}
+                          />
+                          <Input
+                            label="Override End (Optional)"
+                            type="date"
+                            value={formCustomEnd}
+                            onChange={(e) => setFormCustomEnd(e.target.value)}
+                          />
+                          <div className="flex items-end">
+                            <Button type="submit" disabled={savingChapter} className="w-full">
+                              <Plus className="mr-1.5 h-3.5 w-3.5" />
+                              {savingChapter ? "Adding..." : "Add Chapter"}
+                            </Button>
+                          </div>
+                        </form>
+                      ) : (
+                        <form onSubmit={handleBulkAddChapters} className="space-y-3">
+                          <div className="grid gap-3 sm:grid-cols-2">
+                            <Select
+                              label="Semester Term"
+                              value={String(formSemester)}
+                              onChange={(e) =>
+                                setFormSemester(Number(e.target.value) === 2 ? 2 : 1)
+                              }
+                            >
+                              <option value="1">Semester 1 (First Term)</option>
+                              <option value="2">Semester 2 (Second Term)</option>
+                            </Select>
+                            <Input
+                              label="Planned Days per Chapter (Weight)"
+                              type="number"
+                              min="1"
+                              max="365"
+                              value={formHours}
+                              onChange={(e) => setFormHours(e.target.value)}
+                            />
+                          </div>
+                          <div className="space-y-1">
+                            <label className="block text-xs font-medium text-slate-700">
+                              Chapter Titles (Enter one chapter per line)
+                            </label>
+                            <textarea
+                              rows={4}
+                              value={bulkText}
+                              onChange={(e) => setBulkText(e.target.value)}
+                              placeholder={
+                                "Chapter 1: Real Numbers\nChapter 2: Polynomials\nChapter 3: Linear Equations"
+                              }
+                              className="w-full rounded-md border border-slate-300 bg-white p-2.5 text-xs"
+                            />
+                          </div>
+                          <div className="flex justify-end">
+                            <Button type="submit" disabled={savingChapter}>
+                              {savingChapter ? "Importing..." : "Import Chapters"}
+                            </Button>
+                          </div>
+                        </form>
+                      )}
+                    </Card>
+                  ) : null
+                ) : (
+                  <Alert title="Select an individual subject to add chapters">
+                    Choose a specific subject card above to add new chapters or configure
+                    subject-specific timelines.
+                  </Alert>
+                )
+              ) : null}
+
               {/* Scoped KPI Summary Strip */}
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <StatCard
@@ -2497,148 +2639,6 @@ export function SyllabusTrackingSection({
                     ) : null}
                   </div>
                 </Card>
-              ) : null}
-
-              {/* Add Chapters Panel (Subject Teacher Only; Admin approval required to change/delete) */}
-              {roleMode === "teacher" && overview?.can_edit_chapters ? (
-                selectedSubject ? (
-                  isAddFormExpanded ? (
-                    <Card className="space-y-3.5">
-                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
-                        <div>
-                          <h4 className="text-sm font-semibold text-slate-900">
-                            Add Syllabus Chapters — Class {selectedClass.name} •{" "}
-                            {selectedSubject.name}
-                          </h4>
-                          <p className="text-xs text-slate-500">
-                            Only the subject teacher can add chapters. Once created, changing
-                            chapter details, timing, or deleting requires Admin permission.
-                          </p>
-                        </div>
-                        <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5">
-                          <button
-                            type="button"
-                            onClick={() => setAddMode("single")}
-                            className={`rounded-md px-3 py-1 text-xs font-medium transition-colors ${
-                              addMode === "single"
-                                ? "bg-blue-600 text-white"
-                                : "text-slate-600 hover:text-slate-900"
-                            }`}
-                          >
-                            Single Chapter
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setAddMode("bulk")}
-                            className={`rounded-md px-3 py-1 text-xs font-medium transition-colors ${
-                              addMode === "bulk"
-                                ? "bg-blue-600 text-white"
-                                : "text-slate-600 hover:text-slate-900"
-                            }`}
-                          >
-                            Bulk Import
-                          </button>
-                        </div>
-                      </div>
-
-                      {addMode === "single" ? (
-                        <form
-                          onSubmit={handleAddSingleChapter}
-                          className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6"
-                        >
-                          <Select
-                            label="Semester Term"
-                            value={String(formSemester)}
-                            onChange={(e) => setFormSemester(Number(e.target.value) === 2 ? 2 : 1)}
-                          >
-                            <option value="1">Semester 1 (First Term)</option>
-                            <option value="2">Semester 2 (Second Term)</option>
-                          </Select>
-                          <Input
-                            label="Chapter Title"
-                            value={formTitle}
-                            onChange={(e) => setFormTitle(e.target.value)}
-                            placeholder="e.g. Real Numbers"
-                            required
-                          />
-                          <Input
-                            label="Planned Days (Weight)"
-                            type="number"
-                            min="1"
-                            max="365"
-                            value={formHours}
-                            onChange={(e) => setFormHours(e.target.value)}
-                          />
-                          <Input
-                            label="Override Start (Optional)"
-                            type="date"
-                            value={formCustomStart}
-                            onChange={(e) => setFormCustomStart(e.target.value)}
-                          />
-                          <Input
-                            label="Override End (Optional)"
-                            type="date"
-                            value={formCustomEnd}
-                            onChange={(e) => setFormCustomEnd(e.target.value)}
-                          />
-                          <div className="flex items-end">
-                            <Button type="submit" disabled={savingChapter} className="w-full">
-                              <Plus className="mr-1.5 h-3.5 w-3.5" />
-                              {savingChapter ? "Adding..." : "Add Chapter"}
-                            </Button>
-                          </div>
-                        </form>
-                      ) : (
-                        <form onSubmit={handleBulkAddChapters} className="space-y-3">
-                          <div className="grid gap-3 sm:grid-cols-2">
-                            <Select
-                              label="Semester Term"
-                              value={String(formSemester)}
-                              onChange={(e) =>
-                                setFormSemester(Number(e.target.value) === 2 ? 2 : 1)
-                              }
-                            >
-                              <option value="1">Semester 1 (First Term)</option>
-                              <option value="2">Semester 2 (Second Term)</option>
-                            </Select>
-                            <Input
-                              label="Planned Days per Chapter (Weight)"
-                              type="number"
-                              min="1"
-                              max="365"
-                              value={formHours}
-                              onChange={(e) => setFormHours(e.target.value)}
-                            />
-                          </div>
-                          <div className="space-y-1">
-                            <label className="block text-xs font-medium text-slate-700">
-                              Chapter Titles (Enter one chapter per line)
-                            </label>
-                            <textarea
-                              rows={4}
-                              value={bulkText}
-                              onChange={(e) => setBulkText(e.target.value)}
-                              placeholder={
-                                "Chapter 1: Real Numbers\nChapter 2: Polynomials\nChapter 3: Linear Equations"
-                              }
-                              className="w-full rounded-md border border-slate-300 bg-white p-2.5 text-xs"
-                            />
-                          </div>
-                          <div className="flex justify-end">
-                            <Button type="submit" disabled={savingChapter}>
-                              {savingChapter ? "Importing..." : "Import Chapters"}
-                            </Button>
-                          </div>
-                        </form>
-                      )}
-                    </Card>
-                  ) : null
-                ) : (
-                  <Alert title="Select an individual subject to add chapters">
-                    Choose a specific subject card above to add new chapters or configure
-                    subject-specific timelines.
-                  </Alert>
-                )
               ) : null}
 
               {/* Curriculum Chapters & Milestone Verification Table */}
