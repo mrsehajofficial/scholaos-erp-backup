@@ -311,7 +311,7 @@ export function ClassRecordRegisterSection({
     const savedList = workspace.sheets_by_page[pt] ?? [];
     if (savedList.length > 0) {
       const latest = savedList[savedList.length - 1];
-      setDraftSheet(structuredClone(latest));
+      setDraftSheet(JSON.parse(JSON.stringify(latest)) as RegisterSheetRecord);
     } else {
       setDraftSheet(createDraftSheet(activePageMeta, workspace.class_subjects));
     }
@@ -350,7 +350,7 @@ export function ClassRecordRegisterSection({
     const pt = activePageMeta.id as RegisterSheetPageType;
     const saved = (workspace.sheets_by_page[pt] ?? []).find((s) => s.sheet_key === key);
     if (saved) {
-      setDraftSheet(structuredClone(saved));
+      setDraftSheet(JSON.parse(JSON.stringify(saved)) as RegisterSheetRecord);
     } else {
       setDraftSheet(
         createDraftSheet(
@@ -390,7 +390,7 @@ export function ClassRecordRegisterSection({
       setSaveNotice(`Saved "${saved.title}" successfully!`);
       const freshWs = await getSectionRegisterWorkspace(workspace.section.section_id);
       setWorkspace(freshWs);
-      setDraftSheet(structuredClone(saved));
+      setDraftSheet(JSON.parse(JSON.stringify(saved)) as RegisterSheetRecord);
       void loadSections();
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Could not save register page.");
@@ -1055,8 +1055,10 @@ export function ClassRecordRegisterSection({
                     void loadSections();
                   }}
                 />
-              ) : draftSheet ? (
-                <>
+              ) : draftSheet && draftSheet.page_type === activePageMeta.id ? (
+                <React.Fragment
+                  key={`${workspace.section.section_id}-${activePageMeta.id}-${draftSheet.sheet_key}`}
+                >
                   {activePageMeta.id === "student_profile" ? (
                     <StudentProfileSheetEditor
                       roster={filteredRoster}
@@ -1219,7 +1221,7 @@ export function ClassRecordRegisterSection({
                       }}
                     />
                   ) : null}
-                </>
+                </React.Fragment>
               ) : null}
 
               {/* Bottom Save Bar (+ Flip-Page Bar) */}

@@ -1714,7 +1714,7 @@ export function MarksAssessmentSheetEditor({
               let sum = 0;
               let hasNumeric = false;
               for (const col of columns) {
-                const raw = (marks[col.id] ?? "").trim();
+                const raw = String(marks[col.id] ?? "").trim();
                 if (!raw || raw.toUpperCase() === "AB") continue;
                 const n = Number(raw);
                 if (!Number.isNaN(n)) {
@@ -1779,7 +1779,7 @@ export function MarksAssessmentSheetEditor({
               let stSum = 0;
               let stHasNumeric = false;
               for (const col of columns) {
-                const raw = (marks[col.id] ?? "").trim();
+                const raw = String(marks[col.id] ?? "").trim();
                 if (!raw || raw.toUpperCase() === "AB") continue;
                 const n = Number(raw);
                 if (!Number.isNaN(n)) {
@@ -2429,8 +2429,8 @@ export function ExamResultsSheetEditor({
                 for (const st of roster) {
                   const row = entries[st.student_id] ?? {};
                   for (const col of columns) {
-                    const w = row.sa_marks?.[col.id]?.written ?? "";
-                    const o = row.sa_marks?.[col.id]?.oral ?? "";
+                    const w = String(row.sa_marks?.[col.id]?.written ?? "");
+                    const o = String(row.sa_marks?.[col.id]?.oral ?? "");
                     const wNum = Number(w);
                     const oNum = Number(o);
                     const hasW = Boolean(w.trim() && w.toUpperCase() !== "AB" && !Number.isNaN(wNum));
@@ -2449,7 +2449,7 @@ export function ExamResultsSheetEditor({
                     }
                   }
                   for (const k of ["gk", "comp", "f_eng", "f_math", "f_sci", "f_sst"] as const) {
-                    const raw = (row.extra?.[k] ?? "").trim();
+                    const raw = String(row.extra?.[k] ?? "").trim();
                     const n = Number(raw);
                     if (raw && raw.toUpperCase() !== "AB" && !Number.isNaN(n)) {
                       extraStats[k].sum += n;
