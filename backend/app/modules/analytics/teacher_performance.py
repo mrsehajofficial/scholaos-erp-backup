@@ -1119,7 +1119,7 @@ async def get_teacher_yearly_trend(
     )
 
     staff: Staff | None = None
-    if staff_id is not None:
+    if _is_admin(principal) and staff_id is not None:
         staff = (
             await session.execute(
                 select(Staff).where(Staff.school_id == school_id, Staff.id == staff_id)

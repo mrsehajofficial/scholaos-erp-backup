@@ -307,6 +307,7 @@ export function TeacherPerformanceBoard({
   const [behaviour, setBehaviour] = useState<TeacherBehaviourItem[]>([]);
   const [deadlines, setDeadlines] = useState<TeacherDeadlineItem[]>([]);
   const [selectedStaffId, setSelectedStaffId] = useState<string>("");
+  const [activeSection, setActiveSection] = useState<"graphs" | "leaderboard">("graphs");
   const [profileModalStaffId, setProfileModalStaffId] = useState<string | null>(null);
   const [yearly, setYearly] = useState<TeacherYearlyTrendResponse | null>(null);
   const [yearlyYear, setYearlyYear] = useState<number>(() => new Date().getFullYear());
@@ -351,8 +352,10 @@ export function TeacherPerformanceBoard({
       setDeadlines(dls.items);
       if (lb.leaderboard.length > 0) {
         setSelectedStaffId((prev) => {
+          if (!isAdmin) {
+            return lb.my_staff_id ?? lb.leaderboard.find((r) => r.is_me)?.staff_id ?? "";
+          }
           if (prev && lb.leaderboard.some((r) => r.staff_id === prev)) return prev;
-          if (!isAdmin && lb.my_staff_id) return lb.my_staff_id;
           return lb.leaderboard[0].staff_id;
         });
         if (isAdmin) {
@@ -389,12 +392,17 @@ export function TeacherPerformanceBoard({
 
   const selectedTeacher: TeacherLeaderboardRow | null = useMemo(() => {
     if (!board) return null;
+    if (!isAdmin) {
+      return (
+        board.leaderboard.find((r) => r.is_me || r.staff_id === board.my_staff_id) ?? null
+      );
+    }
     return (
       board.leaderboard.find((r) => r.staff_id === selectedStaffId) ??
       board.leaderboard[0] ??
       null
     );
-  }, [board, selectedStaffId]);
+  }, [board, selectedStaffId, isAdmin]);
 
   const rangeBound = useMemo(() => {
     const scores = (board?.leaderboard ?? []).map((r) => Math.abs(r.total_score));
@@ -568,16 +576,44 @@ export function TeacherPerformanceBoard({
         </Alert>
       ) : null}
 
-      {/* Monthly Leaderboard */}
+      {/* Separate Section Tabs: Graphs vs Leaderboard */}
+      <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-2">
+        <button
+          type="button"
+          onClick={() => setActiveSection("graphs")}
+          className={`rounded-lg px-4 py-2 text-xs font-semibold transition ${
+            activeSection === "graphs"
+              ? "bg-blue-600 text-white shadow-sm"
+              : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-50"
+          }`}
+        >
+          {isAdmin ? "Performance Graphs & Register" : "My Performance Graphs"}
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveSection("leaderboard")}
+          className={`rounded-lg px-4 py-2 text-xs font-semibold transition ${
+            activeSection === "leaderboard"
+              ? "bg-blue-600 text-white shadow-sm"
+              : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-50"
+          }`}
+        >
+          Monthly Leaderboard
+        </button>
+      </div>
+
+      {/* Monthly Leaderboard (Separate Section) */}
+      {activeSection === "leaderboard" ? (
       <Card className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-base font-bold text-slate-900">
-              Monthly Teacher Leaderboard ({month})
+              Monthly Staff Leaderboard ({month})
             </h2>
             <p className="text-xs text-slate-500">
-              Ranked by net score (…, -1, 0, +1, …). Click any teacher row to inspect their daily
-              number-line progression graph below.
+              {isAdmin
+                ? "Ranked by net score (…, -1, 0, +1, …). Click any staff name to open their full performance stats."
+                : "Ranked by net score (…, -1, 0, +1, …). For privacy, only your own performance graphs are visible in the My Performance Graphs tab."}
             </p>
           </div>
           {board?.is_current_month ? (
@@ -607,14 +643,22 @@ export function TeacherPerformanceBoard({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {board.leaderboard.map((row) => (
+                {board.leaderboard.map((row) => {
+                  const canInspectRow = isAdmin || row.is_me;
+                  return (
                   <tr
                     key={row.staff_id}
-                    onClick={() => setSelectedStaffId(row.staff_id)}
-                    className={`cursor-pointer transition ${
+                    onClick={() => {
+                      if (canInspectRow) setSelectedStaffId(row.staff_id);
+                    }}
+                    className={`transition ${
+                      canInspectRow ? "cursor-pointer" : ""
+                    } ${
                       selectedTeacher?.staff_id === row.staff_id
                         ? "bg-blue-50/70"
-                        : "hover:bg-slate-50"
+                        : canInspectRow
+                          ? "hover:bg-slate-50"
+                          : ""
                     }`}
                   >
                     <td className="py-2.5 pr-3 font-bold tabular-nums">
@@ -627,20 +671,24 @@ export function TeacherPerformanceBoard({
                       </Badge>
                     </td>
                     <td className="py-2.5 pr-3">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setSelectedStaffId(row.staff_id);
-                          setProfileModalStaffId(row.staff_id);
-                        }}
-                        className="text-left font-semibold text-blue-700 hover:text-blue-900 hover:underline"
-                      >
-                        {row.staff_name}
-                        {row.is_me ? (
-                          <span className="ml-1.5 text-[10px] font-bold text-blue-600">(You)</span>
-                        ) : null}
-                      </button>
+                      {canInspectRow ? (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedStaffId(row.staff_id);
+                            setProfileModalStaffId(row.staff_id);
+                          }}
+                          className="text-left font-semibold text-blue-700 hover:text-blue-900 hover:underline"
+                        >
+                          {row.staff_name}
+                          {row.is_me ? (
+                            <span className="ml-1.5 text-[10px] font-bold text-blue-600">(You)</span>
+                          ) : null}
+                        </button>
+                      ) : (
+                        <span className="font-semibold text-slate-800">{row.staff_name}</span>
+                      )}
                       <p className="text-[11px] text-slate-500">
                         {row.employee_code} • {row.designation}
                       </p>
@@ -694,13 +742,18 @@ export function TeacherPerformanceBoard({
                       </span>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>
         )}
       </Card>
+      ) : null}
 
+      {/* Graphs Section (Separate Section) */}
+      {activeSection === "graphs" ? (
+      <>
       {/* Number-Line Cumulative Progression Graph */}
       {selectedTeacher ? (
         <Card className="space-y-3">
@@ -1138,6 +1191,8 @@ export function TeacherPerformanceBoard({
           </table>
         </div>
       </Card>
+      </>
+      ) : null}
 
       {profileModalStaffId && selectedTeacher && selectedTeacher.staff_id === profileModalStaffId ? (
         <div
