@@ -367,7 +367,7 @@ export function TeacherWorkspace() {
                   <Badge tone="amber">HW Incomplete: {tallies.hwIncomplete}</Badge>
                 ) : null}
                 {tallies.uniformImproper > 0 ? (
-                  <Badge tone="red">Improper Uniform: {tallies.uniformImproper}</Badge>
+                  <Badge tone="red">Improper Uniform &amp; Hygiene: {tallies.uniformImproper}</Badge>
                 ) : null}
                 {isSubmitted ? <Badge tone="blue">Locked</Badge> : null}
               </div>
@@ -426,7 +426,7 @@ export function TeacherWorkspace() {
                 <option value="all">All Classroom Checks</option>
                 <option value="homework_incomplete">Homework Incomplete</option>
                 <option value="book_incomplete">Book Incomplete</option>
-                <option value="uniform_improper">Improper Uniform</option>
+                <option value="uniform_improper">Improper Uniform &amp; Hygiene</option>
               </select>
             </div>
           </div>
@@ -449,8 +449,8 @@ export function TeacherWorkspace() {
                   <th className="py-2 pr-3">Guardian Name</th>
                   <th className="py-2 pr-3">Homework</th>
                   <th className="py-2 pr-3">Book</th>
-                  <th className="py-2 pr-3">Uniform</th>
-                  <th className="py-2 pr-3">Uniform Remark</th>
+                  <th className="py-2 pr-3">Uniform &amp; Hygiene</th>
+                  <th className="py-2 pr-3">Uniform &amp; Hygiene Remark</th>
                   <th className="py-2 text-right">Status</th>
                 </tr>
               </thead>

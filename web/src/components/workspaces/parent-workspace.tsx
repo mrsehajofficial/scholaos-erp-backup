@@ -206,7 +206,7 @@ export function ParentWorkspace() {
                   <th className="py-2 pr-3">Status</th>
                   <th className="py-2 pr-3">Homework</th>
                   <th className="py-2 pr-3">Book</th>
-                  <th className="py-2 pr-3">Uniform</th>
+                  <th className="py-2 pr-3">Uniform &amp; Hygiene</th>
                   <th className="py-2">Remarks</th>
                 </tr>
               </thead>

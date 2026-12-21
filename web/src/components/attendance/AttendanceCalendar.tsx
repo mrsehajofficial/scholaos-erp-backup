@@ -276,7 +276,7 @@ export function AttendanceCalendar({
               {selectedRecord.uniform_proper !== undefined &&
               selectedRecord.uniform_proper !== null ? (
                 <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-                  <span className="text-slate-500">Uniform</span>
+                  <span className="text-slate-500">Uniform &amp; Hygiene</span>
                   <span className="font-medium">
                     {selectedRecord.uniform_proper
                       ? "Proper"
