@@ -70,6 +70,8 @@ function getExamPresetsForPage(pageId: RegisterPageId) {
 const READING_PRESETS = [
   { key: "reading-sa-1", title: "Reading Assessment (SA-1)" },
   { key: "reading-sa-2", title: "Reading Assessment (SA-2)" },
+  { key: "handwriting-sa-1", title: "Handwriting Assessment (SA-1)" },
+  { key: "handwriting-sa-2", title: "Handwriting Assessment (SA-2)" },
 ] as const;
 
 function currentAcademicMonthName(): string {

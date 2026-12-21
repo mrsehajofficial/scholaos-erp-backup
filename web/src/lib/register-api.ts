@@ -69,10 +69,10 @@ export const REGISTER_INDEX_PAGES: RegisterPageMeta[] = [
   {
     id: "reading_assessment",
     indexNo: 5,
-    title: "Reading Assessment",
-    shortTitle: "Reading Marks",
+    title: "Reading & Handwriting",
+    shortTitle: "Reading & Handwriting",
     simpleHint:
-      "Enter reading marks for each subject (or type AB if Absent). Total marks calculate automatically.",
+      "Enter reading and handwriting marks for each subject (or type AB if Absent). Total marks and class averages calculate automatically.",
     sheetMode: "custom",
   },
   {
