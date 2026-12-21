@@ -754,6 +754,42 @@ export function TeacherPerformanceBoard({
       {/* Graphs Section (Separate Section) */}
       {activeSection === "graphs" ? (
       <>
+      {isAdmin && board && board.leaderboard.length > 0 ? (
+        <div className="flex flex-wrap items-end justify-between gap-3 rounded-xl border border-slate-200/80 bg-white px-4 py-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+          <div className="w-full max-w-sm">
+            <Select
+              label="Select Teacher / Staff"
+              value={selectedTeacher?.staff_id ?? selectedStaffId}
+              onChange={(e) => setSelectedStaffId(e.target.value)}
+            >
+              {board.leaderboard.map((row) => (
+                <option key={row.staff_id} value={row.staff_id}>
+                  {row.staff_name} ({row.employee_code} • {row.designation})
+                </option>
+              ))}
+            </Select>
+          </div>
+          {selectedTeacher ? (
+            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
+              <span>
+                Rank: <strong className="text-slate-900">#{selectedTeacher.rank}</strong>
+              </span>
+              <Badge
+                tone={
+                  selectedTeacher.total_score > 0
+                    ? "green"
+                    : selectedTeacher.total_score < 0
+                      ? "red"
+                      : "neutral"
+                }
+              >
+                Net Score: {formatScore(selectedTeacher.total_score)}
+              </Badge>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
       {/* Number-Line Cumulative Progression Graph */}
       {selectedTeacher ? (
         <Card className="space-y-3">
