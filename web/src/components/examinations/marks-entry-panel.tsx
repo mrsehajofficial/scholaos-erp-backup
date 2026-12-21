@@ -1375,86 +1375,192 @@ export function MarksEntryPanel({
                           </div>
                         </th>
                       ))}
+                      <th className="min-w-[85px] border-l border-slate-200 bg-slate-100/70 px-2.5 py-2 text-center font-semibold text-slate-800">
+                        Total (
+                        {matrix.subjects.reduce((acc, s) => acc + (Number(s.max_marks) || 0), 0)})
+                      </th>
+                      <th className="min-w-[70px] bg-blue-50/70 px-2.5 py-2 text-center font-semibold text-blue-900">
+                        %
+                      </th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {matrix.students
-                      .filter((st) => {
-                        const q = matrixStudentSearch.trim().toLowerCase();
-                        if (!q) return true;
-                        return (
-                          st.full_name.toLowerCase().includes(q) ||
-                          (st.guardian_name ?? st.father_name ?? "").toLowerCase().includes(q) ||
-                          st.admission_no.toLowerCase().includes(q)
-                        );
-                      })
-                      .map((st) => (
-                      <tr key={st.student_id}>
-                        <td className="py-2 pr-2 font-mono text-slate-500">{st.admission_no}</td>
-                        <td className="py-2 pr-3 font-semibold text-slate-900">
-                          {st.full_name}
-                        </td>
-                        <td className="py-2 pr-3 text-slate-600">
-                          {st.guardian_name || st.father_name || "—"}
-                        </td>
-                        {matrix.subjects.map((sub) => {
-                          const cellKey = `${st.student_id}|${sub.assessment_id}`;
-                          const cell = matrixCells[cellKey] ?? {
-                            status: "present" as MarkStatus,
-                            marks: "",
-                          };
-                          const isLocked = sub.status !== "draft";
-                          return (
-                            <td key={sub.assessment_id} className="py-2 pr-3">
-                              <div className="flex items-center gap-1">
-                                <input
-                                  type="number"
-                                  min={0}
-                                  max={Number(sub.max_marks)}
-                                  step="0.01"
-                                  disabled={isLocked || cell.status !== "present"}
-                                  value={cell.status === "present" ? cell.marks : ""}
-                                  onChange={(e) =>
-                                    setMatrixCells((prev) => ({
-                                      ...prev,
-                                      [cellKey]: { ...cell, marks: e.target.value },
-                                    }))
-                                  }
-                                  placeholder={
-                                    cell.status === "present" ? "—" : cell.status.toUpperCase()
-                                  }
-                                  className="w-20 rounded border border-slate-300 bg-white px-2 py-1 text-xs disabled:opacity-50"
-                                />
-                                {!isLocked ? (
-                                  <button
-                                    type="button"
-                                    title="Toggle Present / Absent"
-                                    onClick={() =>
+                  {(() => {
+                    const visibleStudents = matrix.students.filter((st) => {
+                      const q = matrixStudentSearch.trim().toLowerCase();
+                      if (!q) return true;
+                      return (
+                        st.full_name.toLowerCase().includes(q) ||
+                        (st.guardian_name ?? st.father_name ?? "").toLowerCase().includes(q) ||
+                        st.admission_no.toLowerCase().includes(q)
+                      );
+                    });
+                    const maxTotal = matrix.subjects.reduce(
+                      (acc, s) => acc + (Number(s.max_marks) || 0),
+                      0,
+                    );
+                    const colSums: Record<string, number> = {};
+                    const colCnts: Record<string, number> = {};
+                    for (const sub of matrix.subjects) {
+                      colSums[sub.assessment_id] = 0;
+                      colCnts[sub.assessment_id] = 0;
+                    }
+                    let grandSum = 0;
+                    let grandCnt = 0;
+                    let pctSum = 0;
+                    let pctCnt = 0;
+
+                    const bodyRows = visibleStudents.map((st) => {
+                      let stSum = 0;
+                      let stHas = false;
+                      for (const sub of matrix.subjects) {
+                        const cellKey = `${st.student_id}|${sub.assessment_id}`;
+                        const cell = matrixCells[cellKey] ?? {
+                          status: "present" as MarkStatus,
+                          marks: "",
+                        };
+                        if (cell.status === "present" && cell.marks.trim() !== "") {
+                          const n = Number(cell.marks);
+                          if (!Number.isNaN(n)) {
+                            colSums[sub.assessment_id] += n;
+                            colCnts[sub.assessment_id] += 1;
+                            stSum += n;
+                            stHas = true;
+                          }
+                        }
+                      }
+                      const stPct = stHas && maxTotal > 0 ? (stSum / maxTotal) * 100 : null;
+                      if (stHas) {
+                        grandSum += stSum;
+                        grandCnt += 1;
+                      }
+                      if (stPct !== null) {
+                        pctSum += stPct;
+                        pctCnt += 1;
+                      }
+
+                      return (
+                        <tr key={st.student_id}>
+                          <td className="py-2 pr-2 font-mono text-slate-500">{st.admission_no}</td>
+                          <td className="py-2 pr-3 font-semibold text-slate-900">
+                            {st.full_name}
+                          </td>
+                          <td className="py-2 pr-3 text-slate-600">
+                            {st.guardian_name || st.father_name || "—"}
+                          </td>
+                          {matrix.subjects.map((sub) => {
+                            const cellKey = `${st.student_id}|${sub.assessment_id}`;
+                            const cell = matrixCells[cellKey] ?? {
+                              status: "present" as MarkStatus,
+                              marks: "",
+                            };
+                            const isLocked = sub.status !== "draft";
+                            return (
+                              <td key={sub.assessment_id} className="py-2 pr-3">
+                                <div className="flex items-center gap-1">
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    max={Number(sub.max_marks)}
+                                    step="0.01"
+                                    disabled={isLocked || cell.status !== "present"}
+                                    value={cell.status === "present" ? cell.marks : ""}
+                                    onChange={(e) =>
                                       setMatrixCells((prev) => ({
                                         ...prev,
-                                        [cellKey]: {
-                                          status:
-                                            cell.status === "absent" ? "present" : "absent",
-                                          marks: cell.status === "absent" ? cell.marks : "",
-                                        },
+                                        [cellKey]: { ...cell, marks: e.target.value },
                                       }))
                                     }
-                                    className={`rounded px-1.5 py-1 text-[10px] font-bold ${
-                                      cell.status === "absent"
-                                        ? "bg-rose-600 text-white"
-                                        : "border border-slate-200 bg-slate-50 text-slate-500 hover:bg-slate-100"
-                                    }`}
-                                  >
-                                    AB
-                                  </button>
-                                ) : null}
-                              </div>
+                                    placeholder={
+                                      cell.status === "present" ? "—" : cell.status.toUpperCase()
+                                    }
+                                    className="w-20 rounded border border-slate-300 bg-white px-2 py-1 text-xs disabled:opacity-50"
+                                  />
+                                  {!isLocked ? (
+                                    <button
+                                      type="button"
+                                      title="Toggle Present / Absent"
+                                      onClick={() =>
+                                        setMatrixCells((prev) => ({
+                                          ...prev,
+                                          [cellKey]: {
+                                            status:
+                                              cell.status === "absent" ? "present" : "absent",
+                                            marks: cell.status === "absent" ? cell.marks : "",
+                                          },
+                                        }))
+                                      }
+                                      className={`rounded px-1.5 py-1 text-[10px] font-bold ${
+                                        cell.status === "absent"
+                                          ? "bg-rose-600 text-white"
+                                          : "border border-slate-200 bg-slate-50 text-slate-500 hover:bg-slate-100"
+                                      }`}
+                                    >
+                                      AB
+                                    </button>
+                                  ) : null}
+                                </div>
+                              </td>
+                            );
+                          })}
+                          <td className="border-l border-slate-200 bg-slate-50/70 px-2.5 py-2 text-center font-bold tabular-nums text-slate-900">
+                            {stHas ? Number(stSum.toFixed(2)) : "—"}
+                          </td>
+                          <td className="bg-blue-50/40 px-2.5 py-2 text-center font-bold tabular-nums text-blue-800">
+                            {stPct !== null ? `${stPct.toFixed(1)}%` : "—"}
+                          </td>
+                        </tr>
+                      );
+                    });
+
+                    return (
+                      <>
+                        <tbody className="divide-y divide-slate-100">{bodyRows}</tbody>
+                        <tfoot>
+                          <tr className="border-t-2 border-slate-300 bg-slate-100 text-[11px] font-bold text-slate-900">
+                            <td colSpan={3} className="px-3 py-2 text-right uppercase tracking-wide text-slate-700">
+                              Class Total
                             </td>
-                          );
-                        })}
-                      </tr>
-                    ))}
-                  </tbody>
+                            {matrix.subjects.map((sub) => (
+                              <td key={`${sub.assessment_id}-tot`} className="py-2 pr-3 tabular-nums">
+                                {colCnts[sub.assessment_id] > 0
+                                  ? Number(colSums[sub.assessment_id].toFixed(2))
+                                  : "—"}
+                              </td>
+                            ))}
+                            <td className="border-l border-slate-200 bg-slate-200/70 px-2.5 py-2 text-center font-extrabold tabular-nums">
+                              {grandCnt > 0 ? Number(grandSum.toFixed(2)) : "—"}
+                            </td>
+                            <td className="bg-blue-50/70 px-2.5 py-2 text-center text-slate-400">—</td>
+                          </tr>
+                          <tr className="border-t border-slate-200 bg-blue-50/60 text-[11px] font-bold text-blue-950">
+                            <td colSpan={3} className="px-3 py-2 text-right uppercase tracking-wide text-blue-900">
+                              Class Average
+                            </td>
+                            {matrix.subjects.map((sub) => (
+                              <td key={`${sub.assessment_id}-avg`} className="py-2 pr-3 tabular-nums">
+                                {colCnts[sub.assessment_id] > 0 ? (
+                                  <span>
+                                    {(colSums[sub.assessment_id] / colCnts[sub.assessment_id]).toFixed(1)}
+                                    <span className="ml-1 text-[10px] font-normal text-slate-500">
+                                      (n={colCnts[sub.assessment_id]})
+                                    </span>
+                                  </span>
+                                ) : (
+                                  "—"
+                                )}
+                              </td>
+                            ))}
+                            <td className="border-l border-slate-200 bg-blue-100/70 px-2.5 py-2 text-center font-extrabold tabular-nums">
+                              {grandCnt > 0 ? (grandSum / grandCnt).toFixed(1) : "—"}
+                            </td>
+                            <td className="bg-blue-100 px-2.5 py-2 text-center font-extrabold text-blue-900 tabular-nums">
+                              {pctCnt > 0 ? `${(pctSum / pctCnt).toFixed(1)}%` : "—"}
+                            </td>
+                          </tr>
+                        </tfoot>
+                      </>
+                    );
+                  })()}
                 </table>
               </div>
 

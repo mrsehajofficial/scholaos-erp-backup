@@ -1749,6 +1749,92 @@ export function SubjectTeacherDiarySection() {
                       );
                     })}
                   </tbody>
+                  {(() => {
+                    const cols = (draft.columns_json as TestColumnDef[]) ?? [];
+                    const colSums: Record<string, number> = {};
+                    const colCnts: Record<string, number> = {};
+                    for (const col of cols) {
+                      colSums[col.id] = 0;
+                      colCnts[col.id] = 0;
+                    }
+                    let pctSum = 0;
+                    let pctCnt = 0;
+                    for (const st of filteredStudents) {
+                      const stScores =
+                        (draft.entries_json as Record<string, Record<string, string>>)[
+                          st.student_id
+                        ] ?? {};
+                      let gotSum = 0;
+                      let maxSum = 0;
+                      for (const col of cols) {
+                        const got = evaluateSplitMarks(stScores[col.id]);
+                        const mx = evaluateSplitMarks(col.max_marks);
+                        if (got !== null) {
+                          colSums[col.id] += got;
+                          colCnts[col.id] += 1;
+                        }
+                        if (got !== null && mx !== null && mx > 0) {
+                          gotSum += got;
+                          maxSum += mx;
+                        }
+                      }
+                      if (maxSum > 0) {
+                        pctSum += (gotSum / maxSum) * 100;
+                        pctCnt += 1;
+                      }
+                    }
+                    return (
+                      <tfoot>
+                        <tr className="bg-slate-100 text-[11px] font-bold text-slate-900">
+                          <td
+                            colSpan={2}
+                            className="border border-slate-800 px-2.5 py-1.5 text-right uppercase"
+                          >
+                            Class Total
+                          </td>
+                          {cols.map((col) => (
+                            <td
+                              key={`${col.id}-tot`}
+                              className="border border-slate-800 px-1.5 py-1.5 text-center tabular-nums"
+                            >
+                              {colCnts[col.id] > 0 ? Number(colSums[col.id].toFixed(2)) : "—"}
+                            </td>
+                          ))}
+                          <td className="border border-slate-800 px-2 py-1.5 text-center text-slate-400 print:hidden">
+                            —
+                          </td>
+                        </tr>
+                        <tr className="bg-blue-50/70 text-[11px] font-bold text-blue-950">
+                          <td
+                            colSpan={2}
+                            className="border border-slate-800 px-2.5 py-1.5 text-right uppercase"
+                          >
+                            Class Average
+                          </td>
+                          {cols.map((col) => (
+                            <td
+                              key={`${col.id}-avg`}
+                              className="border border-slate-800 px-1.5 py-1.5 text-center tabular-nums"
+                            >
+                              {colCnts[col.id] > 0 ? (
+                                <span>
+                                  {(colSums[col.id] / colCnts[col.id]).toFixed(1)}
+                                  <span className="ml-0.5 text-[10px] font-normal text-slate-500">
+                                    (n={colCnts[col.id]})
+                                  </span>
+                                </span>
+                              ) : (
+                                "—"
+                              )}
+                            </td>
+                          ))}
+                          <td className="border border-slate-800 bg-blue-100/70 px-2 py-1.5 text-center font-extrabold tabular-nums text-blue-900 print:hidden">
+                            {pctCnt > 0 ? `${(pctSum / pctCnt).toFixed(1)}%` : "—"}
+                          </td>
+                        </tr>
+                      </tfoot>
+                    );
+                  })()}
                 </table>
               </div>
             </div>
@@ -1920,6 +2006,99 @@ export function SubjectTeacherDiarySection() {
                       );
                     })}
                   </tbody>
+                  {(() => {
+                    const maxMap =
+                      (draft.meta_json.max_marks as Record<string, string> | undefined) ?? {};
+                    const colSums: Record<string, number> = {};
+                    const colCnts: Record<string, number> = {};
+                    for (const col of RESULT_COLUMNS) {
+                      colSums[col.key] = 0;
+                      colCnts[col.key] = 0;
+                    }
+                    let grandGotSum = 0;
+                    let grandMaxRef = 0;
+                    let pctSum = 0;
+                    let pctCnt = 0;
+                    for (const st of filteredStudents) {
+                      const stScores =
+                        (draft.entries_json as Record<string, Record<string, string>>)[
+                          st.student_id
+                        ] ?? {};
+                      let gotTotal = 0;
+                      let maxTotal = 0;
+                      for (const col of RESULT_COLUMNS) {
+                        const got = evaluateSplitMarks(stScores[col.key]);
+                        const mx = evaluateSplitMarks(maxMap[col.key] ?? col.defaultMax);
+                        if (got !== null) {
+                          colSums[col.key] += got;
+                          colCnts[col.key] += 1;
+                        }
+                        if (got !== null && mx !== null && mx > 0) {
+                          gotTotal += got;
+                          maxTotal += mx;
+                        }
+                      }
+                      if (maxTotal > 0) {
+                        grandGotSum += gotTotal;
+                        grandMaxRef = Math.max(grandMaxRef, maxTotal);
+                        pctSum += (gotTotal / maxTotal) * 100;
+                        pctCnt += 1;
+                      }
+                    }
+                    return (
+                      <tfoot>
+                        <tr className="bg-slate-100 text-[11px] font-bold text-slate-900">
+                          <td
+                            colSpan={2}
+                            className="border border-slate-800 px-2.5 py-1.5 text-right uppercase"
+                          >
+                            Class Total
+                          </td>
+                          {RESULT_COLUMNS.map((col) => (
+                            <td
+                              key={`${col.key}-tot`}
+                              className="border border-slate-800 px-1.5 py-1.5 text-center tabular-nums"
+                            >
+                              {colCnts[col.key] > 0 ? Number(colSums[col.key].toFixed(2)) : "—"}
+                            </td>
+                          ))}
+                          <td className="border border-slate-800 px-2 py-1.5 text-center tabular-nums print:hidden">
+                            {pctCnt > 0 ? Number(grandGotSum.toFixed(1)) : "—"}
+                          </td>
+                        </tr>
+                        <tr className="bg-blue-50/70 text-[11px] font-bold text-blue-950">
+                          <td
+                            colSpan={2}
+                            className="border border-slate-800 px-2.5 py-1.5 text-right uppercase"
+                          >
+                            Class Average
+                          </td>
+                          {RESULT_COLUMNS.map((col) => (
+                            <td
+                              key={`${col.key}-avg`}
+                              className="border border-slate-800 px-1.5 py-1.5 text-center tabular-nums"
+                            >
+                              {colCnts[col.key] > 0 ? (
+                                <span>
+                                  {(colSums[col.key] / colCnts[col.key]).toFixed(1)}
+                                  <span className="ml-0.5 text-[10px] font-normal text-slate-500">
+                                    (n={colCnts[col.key]})
+                                  </span>
+                                </span>
+                              ) : (
+                                "—"
+                              )}
+                            </td>
+                          ))}
+                          <td className="border border-slate-800 bg-blue-100/70 px-2 py-1.5 text-center font-extrabold tabular-nums text-blue-900 print:hidden">
+                            {pctCnt > 0
+                              ? `${(grandGotSum / pctCnt).toFixed(1)}${grandMaxRef > 0 ? `/${grandMaxRef}` : ""} (${(pctSum / pctCnt).toFixed(1)}%)`
+                              : "—"}
+                          </td>
+                        </tr>
+                      </tfoot>
+                    );
+                  })()}
                 </table>
               </div>
             </div>

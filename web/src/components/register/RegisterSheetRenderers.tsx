@@ -1762,6 +1762,93 @@ export function MarksAssessmentSheetEditor({
               );
             })}
           </tbody>
+          {(() => {
+            const colSums: Record<string, number> = {};
+            const colCounts: Record<string, number> = {};
+            let grandTotalSum = 0;
+            let grandTotalCount = 0;
+            let pctSum = 0;
+            let pctCount = 0;
+
+            for (const col of columns) {
+              colSums[col.id] = 0;
+              colCounts[col.id] = 0;
+            }
+            for (const st of roster) {
+              const marks = entries[st.student_id]?.marks ?? {};
+              let stSum = 0;
+              let stHasNumeric = false;
+              for (const col of columns) {
+                const raw = (marks[col.id] ?? "").trim();
+                if (!raw || raw.toUpperCase() === "AB") continue;
+                const n = Number(raw);
+                if (!Number.isNaN(n)) {
+                  colSums[col.id] += n;
+                  colCounts[col.id] += 1;
+                  stSum += n;
+                  stHasNumeric = true;
+                }
+              }
+              if (stHasNumeric) {
+                grandTotalSum += stSum;
+                grandTotalCount += 1;
+                if (maxTotal > 0) {
+                  pctSum += (stSum / maxTotal) * 100;
+                  pctCount += 1;
+                }
+              }
+            }
+
+            return (
+              <tfoot>
+                <tr className="border-t-2 border-slate-300 bg-slate-100 text-[11px] font-bold text-slate-900">
+                  <td
+                    colSpan={2}
+                    className="sticky left-0 z-10 border-r border-slate-200 bg-slate-100 px-3 py-2 text-right uppercase tracking-wide text-slate-700"
+                  >
+                    Class Total
+                  </td>
+                  {columns.map((col) => (
+                    <td key={`${col.id}-tot`} className="px-2 py-2 text-center tabular-nums">
+                      {colCounts[col.id] > 0 ? Number(colSums[col.id].toFixed(2)) : "—"}
+                    </td>
+                  ))}
+                  <td className="border-l border-slate-200 bg-slate-200/70 px-2.5 py-2 text-center font-extrabold tabular-nums">
+                    {grandTotalCount > 0 ? Number(grandTotalSum.toFixed(2)) : "—"}
+                  </td>
+                  <td className="bg-blue-50/70 px-2.5 py-2 text-center text-slate-400">—</td>
+                </tr>
+                <tr className="border-t border-slate-200 bg-blue-50/60 text-[11px] font-bold text-blue-950">
+                  <td
+                    colSpan={2}
+                    className="sticky left-0 z-10 border-r border-slate-200 bg-blue-50 px-3 py-2 text-right uppercase tracking-wide text-blue-900"
+                  >
+                    Class Average
+                  </td>
+                  {columns.map((col) => (
+                    <td key={`${col.id}-avg`} className="px-2 py-2 text-center tabular-nums">
+                      {colCounts[col.id] > 0 ? (
+                        <span>
+                          {(colSums[col.id] / colCounts[col.id]).toFixed(1)}
+                          <span className="ml-1 text-[10px] font-normal text-slate-500">
+                            (n={colCounts[col.id]})
+                          </span>
+                        </span>
+                      ) : (
+                        "—"
+                      )}
+                    </td>
+                  ))}
+                  <td className="border-l border-slate-200 bg-blue-100/70 px-2.5 py-2 text-center font-extrabold tabular-nums">
+                    {grandTotalCount > 0 ? (grandTotalSum / grandTotalCount).toFixed(1) : "—"}
+                  </td>
+                  <td className="bg-blue-100 px-2.5 py-2 text-center font-extrabold text-blue-900 tabular-nums">
+                    {pctCount > 0 ? `${(pctSum / pctCount).toFixed(1)}%` : "—"}
+                  </td>
+                </tr>
+              </tfoot>
+            );
+          })()}
         </table>
       </div>
     </div>
@@ -2318,6 +2405,153 @@ export function ExamResultsSheetEditor({
                   );
                 })}
               </tbody>
+              {(() => {
+                const subStats: Record<
+                  string,
+                  { wSum: number; wCnt: number; oSum: number; oCnt: number; tSum: number; tCnt: number }
+                > = {};
+                for (const col of columns) {
+                  subStats[col.id] = { wSum: 0, wCnt: 0, oSum: 0, oCnt: 0, tSum: 0, tCnt: 0 };
+                }
+                const extraStats: Record<string, { sum: number; cnt: number }> = {
+                  gk: { sum: 0, cnt: 0 },
+                  comp: { sum: 0, cnt: 0 },
+                  f_eng: { sum: 0, cnt: 0 },
+                  f_math: { sum: 0, cnt: 0 },
+                  f_sci: { sum: 0, cnt: 0 },
+                  f_sst: { sum: 0, cnt: 0 },
+                };
+                let grandSum = 0;
+                let grandCnt = 0;
+                let pctSum = 0;
+                let pctCnt = 0;
+
+                for (const st of roster) {
+                  const row = entries[st.student_id] ?? {};
+                  for (const col of columns) {
+                    const w = row.sa_marks?.[col.id]?.written ?? "";
+                    const o = row.sa_marks?.[col.id]?.oral ?? "";
+                    const wNum = Number(w);
+                    const oNum = Number(o);
+                    const hasW = Boolean(w.trim() && w.toUpperCase() !== "AB" && !Number.isNaN(wNum));
+                    const hasO = Boolean(o.trim() && o.toUpperCase() !== "AB" && !Number.isNaN(oNum));
+                    if (hasW) {
+                      subStats[col.id].wSum += wNum;
+                      subStats[col.id].wCnt += 1;
+                    }
+                    if (hasO) {
+                      subStats[col.id].oSum += oNum;
+                      subStats[col.id].oCnt += 1;
+                    }
+                    if (hasW || hasO) {
+                      subStats[col.id].tSum += (hasW ? wNum : 0) + (hasO ? oNum : 0);
+                      subStats[col.id].tCnt += 1;
+                    }
+                  }
+                  for (const k of ["gk", "comp", "f_eng", "f_math", "f_sci", "f_sst"] as const) {
+                    const raw = (row.extra?.[k] ?? "").trim();
+                    const n = Number(raw);
+                    if (raw && raw.toUpperCase() !== "AB" && !Number.isNaN(n)) {
+                      extraStats[k].sum += n;
+                      extraStats[k].cnt += 1;
+                    }
+                  }
+                  const tot = totalsByStudent[st.student_id];
+                  if (tot !== null && tot !== undefined) {
+                    grandSum += tot;
+                    grandCnt += 1;
+                    if (maxPossible > 0) {
+                      pctSum += (tot / maxPossible) * 100;
+                      pctCnt += 1;
+                    }
+                  }
+                }
+
+                return (
+                  <tfoot>
+                    <tr className="border-t-2 border-slate-300 bg-slate-100 text-[11px] font-bold text-slate-900">
+                      <td
+                        colSpan={2}
+                        className="sticky left-0 z-10 border-r border-slate-200 bg-slate-100 px-3 py-2 text-right uppercase tracking-wide text-slate-700"
+                      >
+                        Class Total
+                      </td>
+                      {columns.map((col) => {
+                        const s = subStats[col.id];
+                        return (
+                          <React.Fragment key={`${col.id}-sa-tot`}>
+                            <td className="px-1 py-1.5 text-center tabular-nums">
+                              {s.wCnt > 0 ? Number(s.wSum.toFixed(1)) : "—"}
+                            </td>
+                            <td className="px-1 py-1.5 text-center tabular-nums">
+                              {s.oCnt > 0 ? Number(s.oSum.toFixed(1)) : "—"}
+                            </td>
+                            <td className="border-r border-slate-200 bg-emerald-50/70 px-1.5 py-1.5 text-center font-extrabold text-emerald-950 tabular-nums">
+                              {s.tCnt > 0 ? Number(s.tSum.toFixed(1)) : "—"}
+                            </td>
+                          </React.Fragment>
+                        );
+                      })}
+                      {(["gk", "comp"] as const).map((k) => (
+                        <td key={`${k}-tot`} className="border-r border-slate-200 px-1 py-1.5 text-center tabular-nums">
+                          {extraStats[k].cnt > 0 ? Number(extraStats[k].sum.toFixed(1)) : "—"}
+                        </td>
+                      ))}
+                      <td className="bg-slate-200/70 px-2 py-1.5 text-center font-extrabold tabular-nums">
+                        {grandCnt > 0 ? Number(grandSum.toFixed(1)) : "—"}
+                      </td>
+                      <td className="bg-blue-50/70 px-2 py-1.5 text-center text-slate-400">—</td>
+                      <td className="bg-amber-50/40 px-2 py-1.5 text-center text-slate-400">—</td>
+                      {(["f_eng", "f_math", "f_sci", "f_sst"] as const).map((fk) => (
+                        <td key={`${fk}-tot`} className="px-1 py-1.5 text-center tabular-nums">
+                          {extraStats[fk].cnt > 0 ? Number(extraStats[fk].sum.toFixed(1)) : "—"}
+                        </td>
+                      ))}
+                    </tr>
+                    <tr className="border-t border-slate-200 bg-blue-50/60 text-[11px] font-bold text-blue-950">
+                      <td
+                        colSpan={2}
+                        className="sticky left-0 z-10 border-r border-slate-200 bg-blue-50 px-3 py-2 text-right uppercase tracking-wide text-blue-900"
+                      >
+                        Class Average
+                      </td>
+                      {columns.map((col) => {
+                        const s = subStats[col.id];
+                        return (
+                          <React.Fragment key={`${col.id}-sa-avg`}>
+                            <td className="px-1 py-1.5 text-center tabular-nums">
+                              {s.wCnt > 0 ? (s.wSum / s.wCnt).toFixed(1) : "—"}
+                            </td>
+                            <td className="px-1 py-1.5 text-center tabular-nums">
+                              {s.oCnt > 0 ? (s.oSum / s.oCnt).toFixed(1) : "—"}
+                            </td>
+                            <td className="border-r border-slate-200 bg-emerald-100/60 px-1.5 py-1.5 text-center font-extrabold text-emerald-950 tabular-nums">
+                              {s.tCnt > 0 ? (s.tSum / s.tCnt).toFixed(1) : "—"}
+                            </td>
+                          </React.Fragment>
+                        );
+                      })}
+                      {(["gk", "comp"] as const).map((k) => (
+                        <td key={`${k}-avg`} className="border-r border-slate-200 px-1 py-1.5 text-center tabular-nums">
+                          {extraStats[k].cnt > 0 ? (extraStats[k].sum / extraStats[k].cnt).toFixed(1) : "—"}
+                        </td>
+                      ))}
+                      <td className="bg-blue-100/70 px-2 py-1.5 text-center font-extrabold tabular-nums">
+                        {grandCnt > 0 ? (grandSum / grandCnt).toFixed(1) : "—"}
+                      </td>
+                      <td className="bg-blue-100 px-2 py-1.5 text-center font-extrabold text-blue-900 tabular-nums">
+                        {pctCnt > 0 ? `${(pctSum / pctCnt).toFixed(1)}%` : "—"}
+                      </td>
+                      <td className="bg-amber-50/40 px-2 py-1.5 text-center text-slate-400">—</td>
+                      {(["f_eng", "f_math", "f_sci", "f_sst"] as const).map((fk) => (
+                        <td key={`${fk}-avg`} className="px-1 py-1.5 text-center tabular-nums">
+                          {extraStats[fk].cnt > 0 ? (extraStats[fk].sum / extraStats[fk].cnt).toFixed(1) : "—"}
+                        </td>
+                      ))}
+                    </tr>
+                  </tfoot>
+                );
+              })()}
             </table>
           </div>
         </>
