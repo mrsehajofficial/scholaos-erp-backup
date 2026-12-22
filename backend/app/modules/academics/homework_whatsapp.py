@@ -177,16 +177,16 @@ def read_hw_whatsapp_config(settings_row: SchoolSettings | None) -> dict[str, An
         "meta_access_token": str(raw.get("meta_access_token") or ""),
         "meta_api_version": str(raw.get("meta_api_version") or "v23.0"),
         "tpl_incharge_homework": str(
-            raw.get("tpl_incharge_homework") or "erp_daily_homework_incharge"
+            raw.get("tpl_incharge_homework") or "erp_daily_homework_incharge_v2"
         ),
         "tpl_teacher_reminder": str(
-            raw.get("tpl_teacher_reminder") or "erp_homework_teacher_reminder"
+            raw.get("tpl_teacher_reminder") or "erp_homework_teacher_reminder_v2"
         ),
         "tpl_principal_report": str(
-            raw.get("tpl_principal_report") or "erp_homework_principal_report"
+            raw.get("tpl_principal_report") or "erp_homework_principal_report_v2"
         ),
         "tpl_student_daily_alert": str(
-            raw.get("tpl_student_daily_alert") or "erp_student_daily_alert"
+            raw.get("tpl_student_daily_alert") or "erp_student_daily_alert_v2"
         ),
         "tpl_language": str(raw.get("tpl_language") or "en"),
         "test_mode_phone": str(raw.get("test_mode_phone") or ""),
@@ -1874,19 +1874,25 @@ async def check_missing_homework_and_alert(
             t_subj_flat = ", ".join(
                 f"{x['subject_name']} ({x['section_label']})" for x in t_items
             )
-            t_wa_res = await send_whatsapp_template_batch(
-                cfg,
-                t_phones,
-                template_name=str(
-                    cfg.get("tpl_teacher_reminder") or "erp_homework_teacher_reminder"
-                ),
-                body_params=[
+            t_tpl_name = str(
+                cfg.get("tpl_teacher_reminder") or "erp_homework_teacher_reminder_v2"
+            )
+            t_params = (
+                [t_name, day.strftime("%d %b %Y"), t_subj_flat, cutoff_label, final_deadline_label]
+                if t_tpl_name.endswith("_v2")
+                else [
                     day.strftime("%d %b %Y"),
                     t_name,
                     t_subj_flat,
                     cutoff_label,
                     final_deadline_label,
-                ],
+                ]
+            )
+            t_wa_res = await send_whatsapp_template_batch(
+                cfg,
+                t_phones,
+                template_name=t_tpl_name,
+                body_params=t_params,
                 fallback_text=t_wa_msg,
             )
             teacher_wa_sent += t_wa_res["sent_count"]
@@ -2364,21 +2370,25 @@ async def dispatch_student_daily_attendance_whatsapp(
     for rec, st in entries_with_students:
         issues: list[str] = []
         st_status = str(getattr(rec, "status", "") or "").lower()
+        att_label = st_status.replace("_", " ").title() or "Present"
         if st_status == "absent":
             issues.append("Attendance: Absent")
         elif st_status == "half_day":
             issues.append("Attendance: Half Day")
 
-        if getattr(rec, "homework_completed", True) is False:
+        hw_ok = getattr(rec, "homework_completed", True) is not False
+        bk_ok = getattr(rec, "book_completed", True) is not False
+        uni_ok = getattr(rec, "uniform_proper", True) is not False
+        u_rem = str(getattr(rec, "uniform_remark", "") or "").strip()
+
+        if not hw_ok:
             issues.append("Homework: Incomplete")
-        if getattr(rec, "book_completed", True) is False:
+        if not bk_ok:
             issues.append("Book / Notebook: Incomplete")
-        if getattr(rec, "uniform_proper", True) is False:
-            u_rem = str(getattr(rec, "uniform_remark", "") or "").strip()
-            if u_rem:
-                issues.append(f"Uniform & Hygiene: Improper ({u_rem})")
-            else:
-                issues.append("Uniform & Hygiene: Improper")
+        if not uni_ok:
+            issues.append(
+                f"Uniform & Hygiene: Improper ({u_rem})" if u_rem else "Uniform & Hygiene: Improper"
+            )
 
         if not issues:
             continue
@@ -2387,7 +2397,11 @@ async def dispatch_student_daily_attendance_whatsapp(
         if gen_rem:
             issues.append(f"Remark: {gen_rem}")
 
-        issues_flat = " | ".join(issues)
+        hw_label = "Complete" if hw_ok else "Incomplete"
+        bk_label = "Complete" if bk_ok else "Incomplete"
+        uni_label = "Proper" if uni_ok else (f"Improper ({u_rem})" if u_rem else "Improper")
+        rem_label = gen_rem or (u_rem if not uni_ok else "None")
+
         phones = extract_all_whatsapp_phones(st.phone, cc) or extract_all_whatsapp_phones(
             st.guardian_emergency_phone, cc
         )
@@ -2397,11 +2411,16 @@ async def dispatch_student_daily_attendance_whatsapp(
             + "\n".join(f"• {line}" for line in issues)
             + "\n\nPlease check with your ward."
         )
+        body_params = (
+            [dt_str, st.full_name, sec_label, att_label, hw_label, bk_label, uni_label, rem_label]
+            if tpl_name.endswith("_v2")
+            else [dt_str, st.full_name, sec_label, " | ".join(issues)]
+        )
         batch_res = await send_whatsapp_template_batch(
             cfg,
             phones,
             template_name=tpl_name,
-            body_params=[dt_str, st.full_name, sec_label, issues_flat],
+            body_params=body_params,
             fallback_text=fallback_msg,
         )
         _append_dispatch_log(
