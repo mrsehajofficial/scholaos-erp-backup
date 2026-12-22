@@ -6,6 +6,7 @@ import {
   Calendar,
   CheckCircle2,
   ClipboardList,
+  Lock,
   Phone,
   Plus,
   Printer,
@@ -177,6 +178,7 @@ export function LdpObservationRegisterSection() {
   const [obsIsoDate, setObsIsoDate] = useState<string>(todayIso);
   const [obsDateDisplay, setObsDateDisplay] = useState<string>(() => formatShortPaperDate(todayIso));
   const [obsSubject, setObsSubject] = useState<string>("Eng.");
+  const [obsFromRoster, setObsFromRoster] = useState<boolean>(false);
   const [obsRows, setObsRows] = useState<LdpObservationRow[]>(() => buildDefaultObservationRows());
   const [starPerformer, setStarPerformer] = useState<string>("");
   const [improvingStudent, setImprovingStudent] = useState<string>("");
@@ -208,6 +210,7 @@ export function LdpObservationRegisterSection() {
         setObsIsoDate(/^\d{4}-\d{2}-\d{2}$/.test(fallbackIso) ? fallbackIso : "");
         setObsDateDisplay(formatShortPaperDate(fallbackIso));
         setObsSubject("Eng.");
+        setObsFromRoster(false);
         setObsRows(buildDefaultObservationRows());
         setStarPerformer("");
         setImprovingStudent("");
@@ -224,6 +227,7 @@ export function LdpObservationRegisterSection() {
         String(meta.date_label || (iso ? formatShortPaperDate(iso) : sheet.title || "")),
       );
       setObsSubject(String(meta.subject_label || "Eng."));
+      setObsFromRoster(Boolean(meta.from_roster));
       setObsRows(normalizeObservationRowsFromSaved(sheet.entries_json));
       setStarPerformer(String(meta.star_performer ?? ""));
       setImprovingStudent(String(meta.improving_student ?? ""));
@@ -477,6 +481,7 @@ export function LdpObservationRegisterSection() {
     setObsIsoDate("");
     setObsDateDisplay(dateLabel);
     setObsSubject(col.subject || "Eng.");
+    setObsFromRoster(true);
     setObsRows(transferredRows);
     setStarPerformer("");
     setImprovingStudent("");
@@ -627,6 +632,7 @@ export function LdpObservationRegisterSection() {
           meta_json: {
             date_label: obsDateDisplay,
             subject_label: obsSubject,
+            from_roster: obsFromRoster,
             star_performer: starPerformer,
             improving_student: improvingStudent,
             class_incharge: classInchargeSign,
@@ -1021,7 +1027,7 @@ export function LdpObservationRegisterSection() {
             <div className="w-full overflow-x-auto pb-1">
               <table
                 style={{
-                  width: `${228 + dutyColumns.length * 144}px`,
+                  width: `${228 + dutyColumns.length * 168}px`,
                   minWidth: "100%",
                 }}
                 className="table-fixed border-separate border-spacing-0 border-t border-l border-slate-800 text-xs"
@@ -1029,7 +1035,7 @@ export function LdpObservationRegisterSection() {
                 <colgroup>
                   <col style={{ width: "228px" }} />
                   {dutyColumns.map((col) => (
-                    <col key={col.id} style={{ width: "144px" }} />
+                    <col key={col.id} style={{ width: "168px" }} />
                   ))}
                 </colgroup>
                 <thead>
@@ -1041,7 +1047,7 @@ export function LdpObservationRegisterSection() {
                     {dutyColumns.map((col) => (
                       <th
                         key={col.id}
-                        className="w-[144px] border-r border-b border-slate-800 bg-slate-100 p-1.5 text-center text-xs font-bold normal-case tracking-normal text-slate-900"
+                        className="w-[168px] border-r border-b border-slate-800 bg-slate-100 p-1.5 text-center text-xs font-bold normal-case tracking-normal text-slate-900"
                       >
                         <input
                           type="text"
@@ -1066,7 +1072,7 @@ export function LdpObservationRegisterSection() {
                     {dutyColumns.map((col, idx) => (
                       <th
                         key={col.id}
-                        className="w-[144px] border-r border-b border-slate-800 bg-slate-50 p-1.5 text-center align-top normal-case tracking-normal"
+                        className="w-[168px] border-r border-b border-slate-800 bg-slate-50 p-1.5 text-center align-top normal-case tracking-normal"
                       >
                         <div className="flex flex-col items-stretch gap-1.5">
                           <input
@@ -1116,33 +1122,106 @@ export function LdpObservationRegisterSection() {
                       </td>
                       {dutyColumns.map((col, idx) => {
                         const cellVal = dutyCells[row.duty]?.[col.id] ?? "";
+                        const rosterStudents = workspace?.students ?? [];
+                        const knownNames = new Set(rosterStudents.map((s) => s.display_name));
+
+                        if (row.pairedHint) {
+                          const parts = cellVal
+                            .split(",")
+                            .map((p) => p.trim());
+                          const firstVal = parts[0] ?? "";
+                          const secondVal = parts[1] ?? "";
+                          const updatePair = (p1: string, p2: string) => {
+                            const combined = [p1.trim(), p2.trim()].filter(Boolean).join(", ");
+                            handleUpdateDutyCell(row.duty, col.id, combined);
+                          };
+                          return (
+                            <td
+                              key={col.id}
+                              className="w-[168px] border-r border-b border-slate-800 p-1"
+                            >
+                              <div className="flex flex-col gap-1">
+                                <select
+                                  value={firstVal}
+                                  disabled={!canEdit}
+                                  aria-label={`${row.duty} student 1 column ${idx + 1}`}
+                                  onChange={(e) => updatePair(e.target.value, secondVal)}
+                                  className="block h-6 w-full min-w-0 rounded border border-slate-200 bg-white px-1 text-[11px] font-medium text-slate-900 focus:border-blue-600 focus:outline-none disabled:bg-slate-50"
+                                >
+                                  <option value="">Student 1...</option>
+                                  {firstVal && !knownNames.has(firstVal) ? (
+                                    <option value={firstVal}>{firstVal}</option>
+                                  ) : null}
+                                  {rosterStudents.map((st) => (
+                                    <option key={st.student_id} value={st.display_name}>
+                                      {st.display_name}
+                                    </option>
+                                  ))}
+                                </select>
+                                <select
+                                  value={secondVal}
+                                  disabled={!canEdit}
+                                  aria-label={`${row.duty} student 2 column ${idx + 1}`}
+                                  onChange={(e) => updatePair(firstVal, e.target.value)}
+                                  className="block h-6 w-full min-w-0 rounded border border-slate-200 bg-white px-1 text-[11px] font-medium text-slate-900 focus:border-blue-600 focus:outline-none disabled:bg-slate-50"
+                                >
+                                  <option value="">Student 2...</option>
+                                  {secondVal && !knownNames.has(secondVal) ? (
+                                    <option value={secondVal}>{secondVal}</option>
+                                  ) : null}
+                                  {rosterStudents.map((st) => (
+                                    <option key={st.student_id} value={st.display_name}>
+                                      {st.display_name}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                            </td>
+                          );
+                        }
+
                         const isDefaultAllValue =
                           Boolean(row.defaultAll) && cellVal.trim().toLowerCase() === "all";
+                        const hasLegacyValue =
+                          Boolean(cellVal.trim()) &&
+                          cellVal.trim().toLowerCase() !== "all" &&
+                          !knownNames.has(cellVal);
+
                         return (
                           <td
                             key={col.id}
-                            className="w-[144px] border-r border-b border-slate-800 p-1"
+                            className="w-[168px] border-r border-b border-slate-800 p-1"
                           >
-                            <input
-                              type="text"
-                              size={1}
-                              list={
-                                row.pairedHint || isDefaultAllValue ? undefined : datalistId
-                              }
+                            <select
                               value={cellVal}
                               title={cellVal || undefined}
                               disabled={!canEdit}
                               onChange={(e) =>
                                 handleUpdateDutyCell(row.duty, col.id, e.target.value)
                               }
-                              placeholder={row.pairedHint ? "Name 1, Name 2" : ""}
                               aria-label={`${row.duty} column ${idx + 1}`}
-                              className={`hide-datalist-arrow block w-full min-w-0 truncate rounded bg-transparent px-2 py-1 text-center text-xs focus:bg-blue-50 focus:text-clip focus:outline-none ${
+                              className={`block h-7 w-full min-w-0 rounded border border-slate-200 bg-white px-1.5 text-xs focus:border-blue-600 focus:outline-none disabled:bg-slate-50 ${
                                 isDefaultAllValue
                                   ? "font-extrabold tracking-wide text-slate-700"
-                                  : "font-medium text-slate-900"
+                                  : cellVal
+                                    ? "font-semibold text-slate-900"
+                                    : "text-slate-400"
                               }`}
-                            />
+                            >
+                              {row.defaultAll ? (
+                                <option value="All">All</option>
+                              ) : (
+                                <option value="">Select student...</option>
+                              )}
+                              {hasLegacyValue ? (
+                                <option value={cellVal}>{cellVal}</option>
+                              ) : null}
+                              {rosterStudents.map((st) => (
+                                <option key={st.student_id} value={st.display_name}>
+                                  {st.display_name}
+                                </option>
+                              ))}
+                            </select>
                           </td>
                         );
                       })}
@@ -1427,44 +1506,25 @@ export function LdpObservationRegisterSection() {
                         <td className={`sticky left-[58px] z-10 border border-slate-300 p-1.5 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.06)] ${row.is_absent ? "bg-rose-50" : "bg-white"}`}>
                           <div className="space-y-1">
                             <div className="flex items-center gap-1">
-                              <select
-                                value={row.student_id || ""}
-                                disabled={!canEdit}
-                                aria-label={`Row ${idx + 1} Student Name`}
-                                onChange={(e) => {
-                                  const sid = e.target.value;
-                                  const stObj = (workspace?.students ?? []).find(
-                                    (s) => s.student_id === sid,
-                                  );
-                                  setObsRows((prev) =>
-                                    prev.map((r) =>
-                                      r.id === row.id
-                                        ? {
-                                            ...r,
-                                            student_id: sid,
-                                            name: stObj?.display_name ?? "",
-                                            roll_no:
-                                              stObj?.roll_number != null
-                                                ? String(stObj.roll_number)
-                                                : r.roll_no,
-                                          }
-                                        : r,
-                                    ),
-                                  );
-                                }}
-                                className={`block h-7 w-full min-w-[130px] rounded border bg-white px-1.5 text-xs font-bold focus:border-blue-600 focus:outline-none disabled:bg-slate-50 ${
+                              <div
+                                title={
+                                  row.name
+                                    ? "Assigned from Monthly Duty Roster — mark AB to assign a replacement student"
+                                    : "Assign student in Monthly LDP Duty Roster"
+                                }
+                                className={`flex h-7 w-full min-w-[130px] items-center gap-1.5 rounded border px-2 text-xs font-bold ${
                                   row.is_absent
-                                    ? "text-rose-700 line-through border-rose-300"
-                                    : "border-slate-200 text-slate-900"
+                                    ? "border-rose-300 bg-rose-50/70 text-rose-700 line-through"
+                                    : row.name
+                                      ? "border-slate-200 bg-slate-50 text-slate-900"
+                                      : "border-dashed border-slate-300 bg-slate-50/50 text-slate-400 font-normal"
                                 }`}
                               >
-                                <option value="">Select student...</option>
-                                {(workspace?.students ?? []).map((st) => (
-                                  <option key={st.student_id} value={st.student_id}>
-                                    {st.display_name}
-                                  </option>
-                                ))}
-                              </select>
+                                <Lock className="h-3 w-3 shrink-0 text-slate-400 print:hidden" />
+                                <span className="truncate">
+                                  {row.name || "Assign in Duty Roster"}
+                                </span>
+                              </div>
                               {canEdit ? (
                                 <button
                                   type="button"
@@ -1491,6 +1551,10 @@ export function LdpObservationRegisterSection() {
                             {row.is_absent ? (
                               <span className="block text-[10px] font-semibold text-rose-700">
                                 Absent on {obsDateDisplay || obsIsoDate} • -1 behaviour pt
+                              </span>
+                            ) : row.name ? (
+                              <span className="block text-[10px] text-slate-400 print:hidden">
+                                Locked from Duty Roster • Mark AB to replace
                               </span>
                             ) : null}
                           </div>
