@@ -16,7 +16,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import or_, select
+from sqlalchemy import or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import flag_modified
 
@@ -2252,56 +2252,67 @@ async def poll_all_schools_homework_cutoff_once() -> None:
     sf = get_session_factory()
     async with sf() as session:
         await set_tenant_context(session, school_id=None, is_platform_admin=True)
-        rows = (
-            await session.execute(
-                select(School, SchoolSettings)
-                .outerjoin(SchoolSettings, SchoolSettings.school_id == School.id)
-                .where(School.status == "active")
-            )
-        ).all()
-
-    cutoff_targets: list[uuid.UUID] = []
-    final_targets: list[uuid.UUID] = []
-    sf2 = get_session_factory()
-    async with sf2() as chk_sess:
-        await set_tenant_context(chk_sess, school_id=None, is_platform_admin=True)
-        schools_with_hw = set(
-            (await chk_sess.execute(select(Homework.school_id).distinct())).scalars().all()
-        )
-
-    for school, s_row in rows:
-        raw_hw_cfg = ((s_row.notification_defaults if s_row else None) or {}).get(
-            "homework_whatsapp"
-        ) or {}
-        cfg = read_hw_whatsapp_config(s_row)
-        if not cfg["auto_deadline_check_enabled"]:
-            continue
-        if not raw_hw_cfg.get("configured_by_admin") and school.id not in schools_with_hw:
-            continue
-        now_local = get_school_now(school.timezone)
-        if cfg["skip_sundays"] and now_local.weekday() == 6:
-            continue
-        now_hhmm = now_local.strftime("%H:%M")
-        if now_hhmm >= cfg["daily_cutoff_time"]:
-            cutoff_targets.append(school.id)
-        if now_hhmm >= cfg["final_deadline_time"]:
-            final_targets.append(school.id)
-
-    for sid in cutoff_targets:
+        # Ensure only ONE Uvicorn worker runs the cutoff poller at a time
+        got_lock = (
+            await session.execute(text("SELECT pg_try_advisory_lock(884201937)"))
+        ).scalar_one()
+        if not got_lock:
+            return
         try:
-            await check_missing_homework_and_alert(
-                sid, force=False, source_label="daily_cutoff_scheduler"
-            )
-        except Exception as exc:
-            logger.warning("Daily homework cutoff check failed for school %s: %s", sid, exc)
+            rows = (
+                await session.execute(
+                    select(School, SchoolSettings)
+                    .outerjoin(SchoolSettings, SchoolSettings.school_id == School.id)
+                    .where(School.status == "active")
+                )
+            ).all()
 
-    for sid in final_targets:
-        try:
-            await finalize_overdue_homework_and_escalate(
-                sid, source_label="final_deadline_scheduler"
-            )
-        except Exception as exc:
-            logger.warning("Final homework deadline escalation failed for school %s: %s", sid, exc)
+            cutoff_targets: list[uuid.UUID] = []
+            final_targets: list[uuid.UUID] = []
+            sf2 = get_session_factory()
+            async with sf2() as chk_sess:
+                await set_tenant_context(chk_sess, school_id=None, is_platform_admin=True)
+                schools_with_hw = set(
+                    (await chk_sess.execute(select(Homework.school_id).distinct())).scalars().all()
+                )
+
+            for school, s_row in rows:
+                raw_hw_cfg = ((s_row.notification_defaults if s_row else None) or {}).get(
+                    "homework_whatsapp"
+                ) or {}
+                cfg = read_hw_whatsapp_config(s_row)
+                if not cfg["auto_deadline_check_enabled"]:
+                    continue
+                if not raw_hw_cfg.get("configured_by_admin") and school.id not in schools_with_hw:
+                    continue
+                now_local = get_school_now(school.timezone)
+                if cfg["skip_sundays"] and now_local.weekday() == 6:
+                    continue
+                now_hhmm = now_local.strftime("%H:%M")
+                if now_hhmm >= cfg["daily_cutoff_time"]:
+                    cutoff_targets.append(school.id)
+                if now_hhmm >= cfg["final_deadline_time"]:
+                    final_targets.append(school.id)
+
+            for sid in cutoff_targets:
+                try:
+                    await check_missing_homework_and_alert(
+                        sid, force=False, source_label="daily_cutoff_scheduler"
+                    )
+                except Exception as exc:
+                    logger.warning("Daily homework cutoff check failed for school %s: %s", sid, exc)
+
+            for sid in final_targets:
+                try:
+                    await finalize_overdue_homework_and_escalate(
+                        sid, source_label="final_deadline_scheduler"
+                    )
+                except Exception as exc:
+                    logger.warning(
+                        "Final homework deadline escalation failed for school %s: %s", sid, exc
+                    )
+        finally:
+            await session.execute(text("SELECT pg_advisory_unlock(884201937)"))
 
 
 async def homework_cutoff_poller_loop(stop_event: asyncio.Event) -> None:
