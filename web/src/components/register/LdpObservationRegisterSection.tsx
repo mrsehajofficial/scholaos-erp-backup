@@ -1584,6 +1584,102 @@ export function LdpObservationRegisterSection() {
                     );
                   })}
                 </tbody>
+                {(() => {
+                  const colSums: Record<string, number> = {};
+                  const colCnts: Record<string, number> = {};
+                  for (const col of LDP_RUBRIC_COLUMNS) {
+                    colSums[col.key] = 0;
+                    colCnts[col.key] = 0;
+                  }
+                  let totalSum = 0;
+                  let totalCnt = 0;
+                  for (const r of obsRows) {
+                    for (const col of LDP_RUBRIC_COLUMNS) {
+                      const raw = String(r[col.key] ?? "").trim();
+                      const n = Number(raw);
+                      if (raw !== "" && Number.isFinite(n) && n >= 0) {
+                        colSums[col.key] += n;
+                        colCnts[col.key] += 1;
+                      }
+                    }
+                    const rt = computeLdpRowTotal(r);
+                    if (rt !== null) {
+                      totalSum += rt;
+                      totalCnt += 1;
+                    }
+                  }
+                  return (
+                    <tfoot>
+                      <tr className="bg-slate-100 text-[11px] font-bold text-slate-900">
+                        <td
+                          colSpan={3}
+                          className="border border-slate-800 px-2.5 py-1.5 text-right uppercase"
+                        >
+                          Class Total
+                        </td>
+                        {LDP_RUBRIC_COLUMNS.map((col) => (
+                          <td
+                            key={`${col.key}-tot`}
+                            className="border border-slate-800 px-1 py-1.5 text-center tabular-nums"
+                          >
+                            {colCnts[col.key] > 0 ? Number(colSums[col.key].toFixed(1)) : "—"}
+                          </td>
+                        ))}
+                        <td className="border border-slate-800 bg-amber-100/70 px-2 py-1.5 text-center font-black tabular-nums">
+                          {totalCnt > 0 ? Number(totalSum.toFixed(1)) : "—"}
+                        </td>
+                        <td className="border border-slate-800 px-2 py-1.5 text-center text-slate-400">
+                          —
+                        </td>
+                        <td className="border border-slate-800 px-1.5 py-1.5 text-center text-slate-400 print:hidden">
+                          —
+                        </td>
+                        {canEdit ? (
+                          <td className="border border-slate-800 print:hidden" />
+                        ) : null}
+                      </tr>
+                      <tr className="bg-blue-50/70 text-[11px] font-bold text-blue-950">
+                        <td
+                          colSpan={3}
+                          className="border border-slate-800 px-2.5 py-1.5 text-right uppercase"
+                        >
+                          Class Average
+                        </td>
+                        {LDP_RUBRIC_COLUMNS.map((col) => (
+                          <td
+                            key={`${col.key}-avg`}
+                            className="border border-slate-800 px-1 py-1.5 text-center tabular-nums"
+                          >
+                            {colCnts[col.key] > 0
+                              ? (colSums[col.key] / colCnts[col.key]).toFixed(1)
+                              : "—"}
+                          </td>
+                        ))}
+                        <td className="border border-slate-800 bg-blue-100/80 px-2 py-1.5 text-center font-black text-blue-900 tabular-nums">
+                          {totalCnt > 0 ? (
+                            <span>
+                              {(totalSum / totalCnt).toFixed(1)}/15
+                              <span className="ml-1 text-[10px] font-normal text-slate-600">
+                                ({((totalSum / totalCnt / 15) * 100).toFixed(1)}%)
+                              </span>
+                            </span>
+                          ) : (
+                            "—"
+                          )}
+                        </td>
+                        <td className="border border-slate-800 px-2 py-1.5 text-center text-[10px] text-slate-500">
+                          n={totalCnt}
+                        </td>
+                        <td className="border border-slate-800 px-1.5 py-1.5 text-center text-slate-400 print:hidden">
+                          —
+                        </td>
+                        {canEdit ? (
+                          <td className="border border-slate-800 print:hidden" />
+                        ) : null}
+                      </tr>
+                    </tfoot>
+                  );
+                })()}
               </table>
             </div>
 
