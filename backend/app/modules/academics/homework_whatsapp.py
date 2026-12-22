@@ -50,6 +50,7 @@ from app.modules.tenancy.models import School, SchoolSettings
 logger = logging.getLogger(__name__)
 
 DEFAULT_CUTOFF_TIME = "14:30"
+DEFAULT_FINAL_DEADLINE_TIME = "15:30"
 DEFAULT_COUNTRY_CODE = "91"
 _TIME_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
 
@@ -177,6 +178,7 @@ def read_hw_whatsapp_config(settings_row: SchoolSettings | None) -> dict[str, An
         "webhook_url": str(raw.get("webhook_url") or ""),
         "webhook_api_key": str(raw.get("webhook_api_key") or ""),
         "daily_cutoff_time": str(raw.get("daily_cutoff_time") or DEFAULT_CUTOFF_TIME),
+        "final_deadline_time": str(raw.get("final_deadline_time") or DEFAULT_FINAL_DEADLINE_TIME),
         "auto_deadline_check_enabled": bool(raw.get("auto_deadline_check_enabled", True)),
         "skip_sundays": bool(raw.get("skip_sundays", True)),
         "admin_whatsapp_phone": str(raw.get("admin_whatsapp_phone") or ""),
@@ -184,6 +186,8 @@ def read_hw_whatsapp_config(settings_row: SchoolSettings | None) -> dict[str, An
         "last_cutoff_checked_date": raw.get("last_cutoff_checked_date"),
         "last_cutoff_checked_at": raw.get("last_cutoff_checked_at"),
         "alerted_keys_by_date": dict(raw.get("alerted_keys_by_date") or {}),
+        "incharge_sent_sections_by_date": dict(raw.get("incharge_sent_sections_by_date") or {}),
+        "escalated_sections_by_date": dict(raw.get("escalated_sections_by_date") or {}),
         "dispatch_logs": list(raw.get("dispatch_logs") or []),
     }
 
@@ -214,6 +218,10 @@ def public_hw_whatsapp_config(cfg: dict[str, Any]) -> dict[str, Any]:
         "daily_cutoff_time": cfg.get("daily_cutoff_time") or DEFAULT_CUTOFF_TIME,
         "daily_cutoff_label": format_hhmm_12h(
             str(cfg.get("daily_cutoff_time") or DEFAULT_CUTOFF_TIME)
+        ),
+        "final_deadline_time": cfg.get("final_deadline_time") or DEFAULT_FINAL_DEADLINE_TIME,
+        "final_deadline_label": format_hhmm_12h(
+            str(cfg.get("final_deadline_time") or DEFAULT_FINAL_DEADLINE_TIME)
         ),
         "auto_deadline_check_enabled": bool(cfg.get("auto_deadline_check_enabled", True)),
         "skip_sundays": bool(cfg.get("skip_sundays", True)),
@@ -396,9 +404,10 @@ def format_combined_section_homework_whatsapp_message(
     class_section_label: str,
     teacher_names: list[str],
     subject_entries: list[dict[str, Any]],
+    missing_subjects: list[dict[str, Any]] | None = None,
 ) -> str:
-    """Combine multiple individually drafted subject homeworks into ONE unified WhatsApp message."""
-    if len(subject_entries) == 1:
+    """Combine all subject homeworks for a section into ONE WhatsApp message for Class Incharge."""
+    if len(subject_entries) == 1 and not missing_subjects:
         only = subject_entries[0]
         return format_student_homework_whatsapp_message(
             school_name=school_name,
@@ -414,10 +423,10 @@ def format_combined_section_homework_whatsapp_message(
     dt_str = homework_date.strftime("%d %b %Y")
     t_lbl = ", ".join(dict.fromkeys(t for t in teacher_names if t)) or "Teacher"
     lines = [
-        f"📚 *{school_name} — Daily Homework*",
+        f"📚 *{school_name} — Daily Homework (For Class Incharge)*",
         f"*Date:* {dt_str}",
         f"*Class & Section:* {class_section_label}",
-        f"*Teacher:* {t_lbl}",
+        f"*Teacher(s):* {t_lbl}",
         f"*Subjects Included:* {len(subject_entries)}",
     ]
     for idx, entry in enumerate(subject_entries, start=1):
@@ -429,6 +438,11 @@ def format_combined_section_homework_whatsapp_message(
         if inst:
             lines.append(inst)
         lines.append(f"_Due Date: {due_str}_")
+    if missing_subjects:
+        lines.append("")
+        lines.append("⚠️ *Not Submitted Before Final Deadline:*")
+        for m in missing_subjects:
+            lines.append(f"• {m['subject_name']} (Teacher: {m['teacher_name']})")
     return "\n".join(lines)
 
 
@@ -473,16 +487,23 @@ def format_teacher_missing_homework_whatsapp_message(
     cutoff_label: str,
     teacher_name: str,
     missing_subjects: list[dict[str, Any]],
+    final_deadline_label: str | None = None,
 ) -> str:
     """Format WhatsApp reminder sent directly to the teacher who missed daily homework cutoff."""
     dt_str = target_day.strftime("%d %b %Y")
+    dl_note = (
+        f" Please submit it through the ERP before the final deadline of *{final_deadline_label}*."
+        if final_deadline_label
+        else " Please send your homework through the ERP immediately."
+    )
     if len(missing_subjects) == 1:
         it = missing_subjects[0]
         return (
             f"⚠️ *Homework Reminder — {school_name} ({dt_str})*\n\n"
             f"Dear {teacher_name}, you didn't send today's homework of *{it['subject_name']}* "
-            f"({it['section_label']}) to your students before {cutoff_label}.\n\n"
-            "Please send your homework to the students through the ERP immediately."
+            f"({it['section_label']}) before {cutoff_label}.\n\n"
+            f"{dl_note.strip()} After that deadline, the remaining homework will be forwarded "
+            "to the Class Incharge and this will be reported to the Principal."
         )
 
     subj_list = "\n".join(
@@ -491,9 +512,42 @@ def format_teacher_missing_homework_whatsapp_message(
     return (
         f"⚠️ *Homework Reminder — {school_name} ({dt_str})*\n\n"
         f"Dear {teacher_name}, you didn't send today's homework for the following subjects "
-        f"to your students before {cutoff_label}:\n{subj_list}\n\n"
-        "Please send your homework to the students through the ERP immediately."
+        f"before {cutoff_label}:\n{subj_list}\n\n"
+        f"{dl_note.strip()} After that deadline, the remaining homework will be forwarded "
+        "to the Class Incharge and this will be reported to the Principal."
     )
+
+
+def format_principal_missed_deadline_whatsapp_message(
+    *,
+    school_name: str,
+    target_day: date,
+    final_deadline_label: str,
+    missing_items: list[dict[str, Any]],
+) -> str:
+    """Format escalation WhatsApp sent to Principal/Admin after final deadline passes."""
+    dt_str = target_day.strftime("%d %b %Y")
+    lines = [
+        f"🚨 *{school_name} — Final Homework Deadline Missed ({dt_str})*",
+        f"Deadline: *{final_deadline_label}*",
+        f"{len(missing_items)} subject(s) were NOT submitted even after the reminder:",
+        "",
+    ]
+    for idx, it in enumerate(missing_items[:30], start=1):
+        lines.append(
+            f"{idx}. *{it['subject_name']}* ({it['section_label']}) — "
+            f"Teacher: *{it['teacher_name']}*"
+        )
+    if len(missing_items) > 30:
+        lines.append(f"...and {len(missing_items) - 30} more subject(s).")
+    lines.extend(
+        [
+            "",
+            "The remaining submitted homework has been sent to the respective Class Incharge(s). "
+            "This non-submission has been permanently recorded in the ERP.",
+        ]
+    )
+    return "\n".join(lines)
 
 
 def _append_dispatch_log(
@@ -536,6 +590,29 @@ async def _ensure_school_settings(session: AsyncSession, school_id: uuid.UUID) -
         session.add(row)
         await session.flush()
     return row
+
+
+async def _get_section_class_incharge(
+    session: AsyncSession, school_id: uuid.UUID, section_id: uuid.UUID
+) -> dict[str, Any]:
+    """Return Class Incharge (class teacher) name, phone, and user_id for a section."""
+    row = (
+        await session.execute(
+            select(Staff.full_name, Staff.phone, Teacher.user_id)
+            .select_from(Section)
+            .join(Teacher, Teacher.id == Section.class_teacher_id)
+            .join(Staff, Staff.id == Teacher.staff_id)
+            .where(Section.school_id == school_id, Section.id == section_id)
+        )
+    ).first()
+    if row is None:
+        return {"name": "Class Incharge (Unassigned)", "phone": "", "user_id": None}
+    clean_name = re.sub(r"\s+\.$", "", (row[0] or "").strip()) or "Class Incharge"
+    return {
+        "name": clean_name,
+        "phone": (row[1] or "").strip(),
+        "user_id": row[2],
+    }
 
 
 async def _load_active_class_subjects_for_school(
@@ -653,9 +730,13 @@ async def get_daily_homework_dashboard(
     ).scalar_one_or_none()
     cfg = read_hw_whatsapp_config(settings_row)
     cutoff_hhmm = cfg["daily_cutoff_time"]
+    final_hhmm = cfg["final_deadline_time"]
     now_hhmm = now_local.strftime("%H:%M")
     is_past_cutoff = (day < now_local.date()) or (
         day == now_local.date() and now_hhmm >= cutoff_hhmm
+    )
+    is_past_final_deadline = (day < now_local.date()) or (
+        day == now_local.date() and now_hhmm >= final_hhmm
     )
 
     role = principal.user.primary_role
@@ -858,7 +939,10 @@ async def get_daily_homework_dashboard(
         "school_local_time_label": format_hhmm_12h(now_hhmm),
         "daily_cutoff_time": cutoff_hhmm,
         "daily_cutoff_label": format_hhmm_12h(cutoff_hhmm),
+        "final_deadline_time": final_hhmm,
+        "final_deadline_label": format_hhmm_12h(final_hhmm),
         "is_past_cutoff": is_past_cutoff,
+        "is_past_final_deadline": is_past_final_deadline,
         "can_post_homework": bool(is_admin or is_teacher),
         "can_manage_settings": is_admin,
         "summary": {
@@ -1013,7 +1097,6 @@ async def post_homework_and_dispatch_whatsapp(
         first_meta = sec_group[0][1]
         sec_label = first_meta["section_label"]
         subj_names = [m["subject_name"] for _h, m, _e in sec_group]
-        teacher_names = [m["teacher_name"] for _h, m, _e in sec_group]
 
         stu_rows = (
             await session.execute(
@@ -1064,23 +1147,6 @@ async def post_homework_and_dispatch_whatsapp(
                 if puid is not None:
                     notif_user_ids.add(puid)
 
-        combined_entries_payload = [
-            {
-                "subject_name": m["subject_name"],
-                "title": h.title,
-                "instructions": h.instructions,
-                "due_date": h.due_date,
-            }
-            for h, m, _e in sec_group
-        ]
-        wa_msg = format_combined_section_homework_whatsapp_message(
-            school_name=school_name,
-            homework_date=now_local.date(),
-            class_section_label=sec_label,
-            teacher_names=teacher_names,
-            subject_entries=combined_entries_payload,
-        )
-
         # Combined in-app ERP notification for linked student/parent accounts in this section
         joined_subjs = ", ".join(subj_names)
         erp_title = (
@@ -1106,24 +1172,124 @@ async def post_homework_and_dispatch_whatsapp(
                 )
             )
 
+        # Send ONE combined WhatsApp message to the Class Incharge ONLY once ALL subjects
+        # in this section have submitted today's homework (never blast every student directly).
         if send_whatsapp:
-            batch_res = await send_whatsapp_batch(cfg, phones, wa_msg)
-            total_wa_recipients += batch_res["recipient_count"]
-            total_wa_sent += batch_res["sent_count"]
-            total_wa_queued += batch_res["queued_count"]
-            overall_wa_status = batch_res["status"]
-            _append_dispatch_log(
-                cfg,
-                kind="student_homework",
-                section_label=sec_label,
-                subject_name=" + ".join(subj_names)[:80],
-                teacher_name=", ".join(dict.fromkeys(teacher_names))[:80],
-                batch_res=batch_res,
-                preview_text=wa_msg,
+            day_iso = now_local.date().isoformat()
+            tz_str = school.timezone if school else "Asia/Kolkata"
+            utc_start, utc_end = school_day_utc_bounds(now_local.date(), tz_str)
+            sec_allocs = [a for a in all_allocs if a["section_id"] == sec_id]
+            sec_cs_ids = {a["class_subject_id"] for a in sec_allocs}
+            sec_alloc_by_cs = {a["class_subject_id"]: a for a in sec_allocs}
+
+            sec_day_hws = (
+                (
+                    await session.execute(
+                        select(Homework)
+                        .where(
+                            Homework.school_id == school_id,
+                            Homework.class_subject_id.in_(sec_cs_ids),
+                            Homework.created_at >= utc_start,
+                            Homework.created_at < utc_end,
+                        )
+                        .order_by(Homework.created_at.asc())
+                    )
+                )
+                .scalars()
+                .all()
             )
+            submitted_cs_ids = {hw_row.class_subject_id for hw_row in sec_day_hws}
+            missing_cs_ids = sec_cs_ids - submitted_cs_ids
+            incharge_sent_map: dict[str, list[str]] = dict(
+                cfg.get("incharge_sent_sections_by_date") or {}
+            )
+            already_sent_secs = set(incharge_sent_map.get(day_iso) or [])
+
+            if not missing_cs_ids and str(sec_id) not in already_sent_secs:
+                incharge = await _get_section_class_incharge(session, school_id, sec_id)
+                incharge_phones = extract_all_whatsapp_phones(incharge["phone"], cc)
+                # Keep latest entry per subject for the combined Class Incharge message
+                latest_by_cs: dict[uuid.UUID, Homework] = {}
+                for hw_row in sec_day_hws:
+                    latest_by_cs[hw_row.class_subject_id] = hw_row
+                full_entries = [
+                    {
+                        "subject_name": sec_alloc_by_cs[cs_id]["subject_name"],
+                        "title": hw_row.title,
+                        "instructions": hw_row.instructions,
+                        "due_date": hw_row.due_date,
+                    }
+                    for cs_id, hw_row in latest_by_cs.items()
+                    if cs_id in sec_alloc_by_cs
+                ]
+                full_teachers = [
+                    sec_alloc_by_cs[cs_id]["teacher_name"]
+                    for cs_id in latest_by_cs
+                    if cs_id in sec_alloc_by_cs
+                ]
+                full_wa_msg = format_combined_section_homework_whatsapp_message(
+                    school_name=school_name,
+                    homework_date=now_local.date(),
+                    class_section_label=sec_label,
+                    teacher_names=full_teachers,
+                    subject_entries=full_entries,
+                )
+                batch_res = await send_whatsapp_batch(cfg, incharge_phones, full_wa_msg)
+                total_wa_recipients += batch_res["recipient_count"]
+                total_wa_sent += batch_res["sent_count"]
+                total_wa_queued += batch_res["queued_count"]
+                overall_wa_status = batch_res["status"]
+                _append_dispatch_log(
+                    cfg,
+                    kind="class_incharge_combined",
+                    section_label=sec_label,
+                    subject_name=f"All {len(full_entries)} Subjects",
+                    teacher_name=f"Incharge: {incharge['name']}"[:80],
+                    batch_res=batch_res,
+                    preview_text=full_wa_msg,
+                )
+                if incharge.get("user_id") is not None:
+                    session.add(
+                        Notification(
+                            school_id=school_id,
+                            recipient_user_id=incharge["user_id"],
+                            channel="in_app",
+                            category="homework",
+                            title=f"All Subjects Homework Ready ({sec_label})",
+                            body=full_wa_msg,
+                        )
+                    )
+                updated_secs = sorted(already_sent_secs | {str(sec_id)})
+                incharge_sent_map[day_iso] = updated_secs
+                recent_dates = sorted(incharge_sent_map.keys())[-7:]
+                cfg["incharge_sent_sections_by_date"] = {
+                    k: incharge_sent_map[k] for k in recent_dates
+                }
+            elif str(sec_id) in already_sent_secs:
+                batch_res = {
+                    "recipient_count": 0,
+                    "sent_count": 0,
+                    "queued_count": 0,
+                    "failed_count": 0,
+                    "status": "already_sent_to_incharge",
+                }
+                overall_wa_status = "already_sent_to_incharge"
+            else:
+                batch_res = {
+                    "recipient_count": 0,
+                    "sent_count": 0,
+                    "queued_count": 0,
+                    "failed_count": 0,
+                    "status": "waiting_all_subjects",
+                    "last_detail": (
+                        f"Waiting for {len(missing_cs_ids)} remaining subject(s) before sending "
+                        f"combined homework to Class Incharge."
+                    ),
+                }
+                overall_wa_status = "waiting_all_subjects"
         else:
             batch_res = {
-                "recipient_count": len(phones),
+                "recipient_count": 0,
                 "sent_count": 0,
                 "queued_count": 0,
                 "failed_count": 0,
@@ -1192,6 +1358,7 @@ async def check_missing_homework_and_alert(
         cfg = read_hw_whatsapp_config(settings_row)
         cc = cfg["default_country_code"]
         cutoff_label = format_hhmm_12h(cfg["daily_cutoff_time"])
+        final_deadline_label = format_hhmm_12h(cfg["final_deadline_time"])
 
         now_local = get_school_now(school.timezone)
         day = target_date or now_local.date()
@@ -1414,6 +1581,7 @@ async def check_missing_homework_and_alert(
                 cutoff_label=cutoff_label,
                 teacher_name=t_name,
                 missing_subjects=t_items,
+                final_deadline_label=final_deadline_label,
             )
             t_wa_res = await send_whatsapp_batch(cfg, t_phones, t_wa_msg)
             teacher_wa_sent += t_wa_res["sent_count"]
@@ -1477,8 +1645,275 @@ async def check_missing_homework_and_alert(
         }
 
 
+async def finalize_overdue_homework_and_escalate(
+    school_id: uuid.UUID,
+    *,
+    target_date: date | None = None,
+    source_label: str = "final_deadline_scheduler",
+) -> dict[str, Any]:
+    """Stage 2 (past final deadline): send remaining combined HW to Class Incharge,
+    permanently record missed teachers, and notify Principal/Admin via ERP + WhatsApp."""
+    sf = get_session_factory()
+    async with sf() as sys_sess:
+        await set_tenant_context(sys_sess, school_id=None, is_platform_admin=True)
+        school = (
+            await sys_sess.execute(select(School).where(School.id == school_id))
+        ).scalar_one_or_none()
+        if school is None or school.status != "active":
+            return {"escalated_sections": 0, "missed_subjects": 0}
+
+        settings_row = await _ensure_school_settings(sys_sess, school_id)
+        cfg = read_hw_whatsapp_config(settings_row)
+        cc = cfg["default_country_code"]
+        final_deadline_label = format_hhmm_12h(cfg["final_deadline_time"])
+
+        now_local = get_school_now(school.timezone)
+        day = target_date or now_local.date()
+        day_iso = day.isoformat()
+
+        all_allocs = await _load_active_class_subjects_for_school(sys_sess, school_id)
+        if not all_allocs:
+            return {"escalated_sections": 0, "missed_subjects": 0}
+
+        utc_start, utc_end = school_day_utc_bounds(day, school.timezone)
+        day_hws = (
+            (
+                await sys_sess.execute(
+                    select(Homework)
+                    .where(
+                        Homework.school_id == school_id,
+                        Homework.created_at >= utc_start,
+                        Homework.created_at < utc_end,
+                    )
+                    .order_by(Homework.created_at.asc())
+                )
+            )
+            .scalars()
+            .all()
+        )
+        latest_hw_by_cs: dict[uuid.UUID, Homework] = {}
+        for hw_row in day_hws:
+            latest_hw_by_cs[hw_row.class_subject_id] = hw_row
+
+        incharge_sent_map: dict[str, list[str]] = dict(
+            cfg.get("incharge_sent_sections_by_date") or {}
+        )
+        already_sent_secs = set(incharge_sent_map.get(day_iso) or [])
+
+        escalated_map: dict[str, list[str]] = dict(cfg.get("escalated_sections_by_date") or {})
+        already_escalated_secs = set(escalated_map.get(day_iso) or [])
+
+        # Group allocations by section
+        by_section: dict[uuid.UUID, list[dict[str, Any]]] = {}
+        for a in all_allocs:
+            by_section.setdefault(a["section_id"], []).append(a)
+
+        sent_incharge_count = 0
+        missed_for_principal: list[dict[str, Any]] = []
+        newly_sent_secs: set[str] = set()
+        newly_escalated_secs: set[str] = set()
+
+        for sec_id, sec_allocs in by_section.items():
+            sec_key = str(sec_id)
+            if sec_key in already_sent_secs and sec_key in already_escalated_secs:
+                continue
+
+            submitted_entries: list[dict[str, Any]] = []
+            submitted_teachers: list[str] = []
+            missing_in_sec: list[dict[str, Any]] = []
+            for a in sec_allocs:
+                hw_row = latest_hw_by_cs.get(a["class_subject_id"])
+                if hw_row is not None:
+                    submitted_entries.append(
+                        {
+                            "subject_name": a["subject_name"],
+                            "title": hw_row.title,
+                            "instructions": hw_row.instructions,
+                            "due_date": hw_row.due_date,
+                        }
+                    )
+                    submitted_teachers.append(a["teacher_name"])
+                else:
+                    missing_in_sec.append(a)
+
+            sec_label = sec_allocs[0]["section_label"]
+
+            # 1) Send remaining combined homework to Class Incharge (if not already sent today)
+            if sec_key not in already_sent_secs and submitted_entries:
+                incharge = await _get_section_class_incharge(sys_sess, school_id, sec_id)
+                incharge_phones = extract_all_whatsapp_phones(incharge["phone"], cc)
+                msg = format_combined_section_homework_whatsapp_message(
+                    school_name=school.name,
+                    homework_date=day,
+                    class_section_label=sec_label,
+                    teacher_names=submitted_teachers,
+                    subject_entries=submitted_entries,
+                    missing_subjects=missing_in_sec or None,
+                )
+                batch_res = await send_whatsapp_batch(cfg, incharge_phones, msg)
+                _append_dispatch_log(
+                    cfg,
+                    kind="class_incharge_combined",
+                    section_label=sec_label,
+                    subject_name=(
+                        f"{len(submitted_entries)}/{len(sec_allocs)} Subjects (After Deadline)"
+                    ),
+                    teacher_name=f"Incharge: {incharge['name']}"[:80],
+                    batch_res=batch_res,
+                    preview_text=msg,
+                )
+                if incharge.get("user_id") is not None:
+                    sys_sess.add(
+                        Notification(
+                            school_id=school_id,
+                            recipient_user_id=incharge["user_id"],
+                            channel="in_app",
+                            category="homework",
+                            title=f"Daily Homework ({sec_label} — Final Deadline Passed)",
+                            body=msg,
+                            is_read=False,
+                        )
+                    )
+                newly_sent_secs.add(sec_key)
+                sent_incharge_count += 1
+
+            # 2) Track missing subjects for permanent record & Principal report
+            if sec_key not in already_escalated_secs:
+                if missing_in_sec:
+                    missed_for_principal.extend(missing_in_sec)
+                newly_escalated_secs.add(sec_key)
+
+        if not newly_sent_secs and not newly_escalated_secs:
+            return {"escalated_sections": 0, "missed_subjects": 0}
+
+        # 3) Permanently record & notify Principal / Admin of teachers who missed final deadline
+        if missed_for_principal:
+            admin_users = (
+                (
+                    await sys_sess.execute(
+                        select(User).where(
+                            User.is_active.is_(True),
+                            or_(
+                                (User.school_id == school_id)
+                                & (User.primary_role.in_(["school_admin", "principal"])),
+                                User.is_platform_admin.is_(True),
+                                User.primary_role == "super_admin",
+                            ),
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            admin_ids = [u.id for u in admin_users]
+            principal_wa_msg = format_principal_missed_deadline_whatsapp_message(
+                school_name=school.name,
+                target_day=day,
+                final_deadline_label=final_deadline_label,
+                missing_items=missed_for_principal,
+            )
+            principal_phones = extract_all_whatsapp_phones(cfg.get("admin_whatsapp_phone"), cc)
+            if admin_ids:
+                staff_phones = (
+                    (
+                        await sys_sess.execute(
+                            select(Staff.phone).where(
+                                Staff.school_id == school_id,
+                                Staff.user_id.in_(admin_ids),
+                                Staff.phone.is_not(None),
+                            )
+                        )
+                    )
+                    .scalars()
+                    .all()
+                )
+                for sp in staff_phones:
+                    for p in extract_all_whatsapp_phones(sp, cc):
+                        if p not in principal_phones:
+                            principal_phones.append(p)
+
+            p_wa_res = await send_whatsapp_batch(cfg, principal_phones, principal_wa_msg)
+            _append_dispatch_log(
+                cfg,
+                kind="principal_missed_deadline_report",
+                section_label=f"{len(newly_escalated_secs)} Class Section(s)",
+                subject_name=f"{len(missed_for_principal)} Unsubmitted Subject(s)",
+                teacher_name="Principal Report",
+                batch_res=p_wa_res,
+                preview_text=principal_wa_msg,
+            )
+            p_title = (
+                f"PRINCIPAL REPORT: {len(missed_for_principal)} Teacher(s)/Subject(s) "
+                f"Missed Final Homework Deadline ({day_iso})"
+            )[:180]
+            for aid in admin_ids:
+                sys_sess.add(
+                    Notification(
+                        school_id=school_id,
+                        recipient_user_id=aid,
+                        channel="in_app",
+                        category="critical_alert",
+                        title=p_title,
+                        body=principal_wa_msg,
+                        is_read=False,
+                    )
+                )
+            sys_sess.add(
+                AuditLog(
+                    school_id=school_id,
+                    actor_user_id=None,
+                    actor_email="system@homework-final-deadline",
+                    actor_role="system",
+                    action="academics.homework.final_deadline_missed",
+                    resource_type="homework_compliance",
+                    resource_id=day_iso,
+                    after_state={
+                        "source": source_label,
+                        "target_date": day_iso,
+                        "final_deadline_time": cfg["final_deadline_time"],
+                        "missed_count": len(missed_for_principal),
+                        "missed_records": [
+                            {
+                                "section": m["section_label"],
+                                "subject": m["subject_name"],
+                                "teacher": m["teacher_name"],
+                                "teacher_id": str(m["teacher_id"]),
+                            }
+                            for m in missed_for_principal
+                        ],
+                    },
+                    metadata_json={},
+                )
+            )
+
+        if newly_sent_secs:
+            incharge_sent_map[day_iso] = sorted(already_sent_secs | newly_sent_secs)
+            recent_s = sorted(incharge_sent_map.keys())[-7:]
+            cfg["incharge_sent_sections_by_date"] = {k: incharge_sent_map[k] for k in recent_s}
+
+        if newly_escalated_secs:
+            escalated_map[day_iso] = sorted(already_escalated_secs | newly_escalated_secs)
+            recent_e = sorted(escalated_map.keys())[-7:]
+            cfg["escalated_sections_by_date"] = {k: escalated_map[k] for k in recent_e}
+
+        nd = dict(settings_row.notification_defaults or {})
+        nd["homework_whatsapp"] = cfg
+        settings_row.notification_defaults = nd
+        flag_modified(settings_row, "notification_defaults")
+        await sys_sess.commit()
+
+        return {
+            "escalated_sections": len(newly_escalated_secs),
+            "sent_to_incharge": sent_incharge_count,
+            "missed_subjects": len(missed_for_principal),
+        }
+
+
 async def poll_all_schools_homework_cutoff_once() -> None:
-    """Check active schools every minute; alert missing homework once local time >= cutoff."""
+    """Check active schools every minute:
+    - Stage 1 (local time >= daily_cutoff_time): remind missing teachers with final deadline.
+    - Stage 2 (local time >= final_deadline_time): send remaining combined HW to Class Incharge,
+      permanently record missed teachers, and notify Principal/Admin."""
     sf = get_session_factory()
     async with sf() as session:
         await set_tenant_context(session, school_id=None, is_platform_admin=True)
@@ -1490,7 +1925,8 @@ async def poll_all_schools_homework_cutoff_once() -> None:
             )
         ).all()
 
-    targets: list[uuid.UUID] = []
+    cutoff_targets: list[uuid.UUID] = []
+    final_targets: list[uuid.UUID] = []
     sf2 = get_session_factory()
     async with sf2() as chk_sess:
         await set_tenant_context(chk_sess, school_id=None, is_platform_admin=True)
@@ -1511,17 +1947,26 @@ async def poll_all_schools_homework_cutoff_once() -> None:
         if cfg["skip_sundays"] and now_local.weekday() == 6:
             continue
         now_hhmm = now_local.strftime("%H:%M")
-        if now_hhmm < cfg["daily_cutoff_time"]:
-            continue
-        targets.append(school.id)
+        if now_hhmm >= cfg["daily_cutoff_time"]:
+            cutoff_targets.append(school.id)
+        if now_hhmm >= cfg["final_deadline_time"]:
+            final_targets.append(school.id)
 
-    for sid in targets:
+    for sid in cutoff_targets:
         try:
             await check_missing_homework_and_alert(
                 sid, force=False, source_label="daily_cutoff_scheduler"
             )
         except Exception as exc:
             logger.warning("Daily homework cutoff check failed for school %s: %s", sid, exc)
+
+    for sid in final_targets:
+        try:
+            await finalize_overdue_homework_and_escalate(
+                sid, source_label="final_deadline_scheduler"
+            )
+        except Exception as exc:
+            logger.warning("Final homework deadline escalation failed for school %s: %s", sid, exc)
 
 
 async def homework_cutoff_poller_loop(stop_event: asyncio.Event) -> None:

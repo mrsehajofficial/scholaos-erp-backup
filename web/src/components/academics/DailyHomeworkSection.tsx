@@ -63,7 +63,13 @@ export interface HomeworkFeedItem {
 export interface HomeworkDispatchLogItem {
   id: string;
   timestamp: string;
-  kind: "student_homework" | "admin_missing_alert" | "teacher_missing_reminder" | "test_message";
+  kind:
+    | "class_incharge_combined"
+    | "principal_missed_deadline_report"
+    | "student_homework"
+    | "admin_missing_alert"
+    | "teacher_missing_reminder"
+    | "test_message";
   section_label: string;
   subject_name: string;
   teacher_name: string;
@@ -87,6 +93,8 @@ export interface HomeworkWhatsAppPublicConfig {
   has_webhook_api_key: boolean;
   daily_cutoff_time: string;
   daily_cutoff_label: string;
+  final_deadline_time?: string;
+  final_deadline_label?: string;
   auto_deadline_check_enabled: boolean;
   skip_sundays: boolean;
   admin_whatsapp_phone: string;
@@ -102,7 +110,10 @@ export interface DailyHomeworkTrackerResponse {
   school_local_time_label: string;
   daily_cutoff_time: string;
   daily_cutoff_label: string;
+  final_deadline_time?: string;
+  final_deadline_label?: string;
   is_past_cutoff: boolean;
+  is_past_final_deadline?: boolean;
   can_post_homework: boolean;
   can_manage_settings: boolean;
   summary: {
@@ -135,6 +146,8 @@ function isDraftComplete(d: SubjectHomeworkDraft | undefined): boolean {
 }
 
 const LOG_KIND_LABEL: Record<string, string> = {
+  class_incharge_combined: "Class Incharge Combined HW",
+  principal_missed_deadline_report: "Principal Missed-Deadline Report",
   student_homework: "Students Combined WhatsApp HW",
   admin_missing_alert: "Admin Missing-HW Alert",
   teacher_missing_reminder: "Teacher Missing-HW Reminder",
@@ -184,6 +197,7 @@ export function DailyHomeworkSection({
   const [cfgWebhookUrl, setCfgWebhookUrl] = useState("");
   const [cfgWebhookKey, setCfgWebhookKey] = useState("");
   const [cfgCutoff, setCfgCutoff] = useState("14:30");
+  const [cfgFinalDeadline, setCfgFinalDeadline] = useState("15:30");
   const [cfgAutoCheck, setCfgAutoCheck] = useState(true);
   const [cfgSkipSundays, setCfgSkipSundays] = useState(true);
   const [cfgAdminPhone, setCfgAdminPhone] = useState("");
@@ -209,6 +223,7 @@ export function DailyHomeworkSection({
       setCfgMetaVer(wc.meta_api_version || "v21.0");
       setCfgWebhookUrl(wc.webhook_url);
       setCfgCutoff(wc.daily_cutoff_time || "14:30");
+      setCfgFinalDeadline(wc.final_deadline_time || "15:30");
       setCfgAutoCheck(wc.auto_deadline_check_enabled);
       setCfgSkipSundays(wc.skip_sundays);
       setCfgAdminPhone(wc.admin_whatsapp_phone || "");
@@ -470,6 +485,7 @@ export function DailyHomeworkSection({
           webhook_url: cfgWebhookUrl.trim(),
           webhook_api_key: cfgWebhookKey.trim() || undefined,
           daily_cutoff_time: cfgCutoff.trim(),
+          final_deadline_time: cfgFinalDeadline.trim(),
           auto_deadline_check_enabled: cfgAutoCheck,
           skip_sundays: cfgSkipSundays,
           admin_whatsapp_phone: cfgAdminPhone.trim(),
@@ -608,7 +624,8 @@ export function DailyHomeworkSection({
           <div className="flex flex-wrap items-center gap-2">
             {data ? (
               <Badge tone={data.is_past_cutoff && data.summary.missing_count > 0 ? "red" : "blue"}>
-                Daily Cutoff: {data.daily_cutoff_label} • Now: {data.school_local_time_label}
+                Cutoff: {data.daily_cutoff_label} • Final: {data.final_deadline_label ?? "03:30 PM"} • Now:{" "}
+                {data.school_local_time_label}
               </Badge>
             ) : null}
             <input
@@ -1304,7 +1321,8 @@ ${sec.items
                           <td className="px-3 py-2">
                             <Badge
                               tone={
-                                lg.kind === "student_homework"
+                                lg.kind === "student_homework" ||
+                                lg.kind === "class_incharge_combined"
                                   ? "green"
                                   : lg.kind === "test_message"
                                     ? "blue"
@@ -1351,10 +1369,17 @@ ${sec.items
                 <div className="grid gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3.5 sm:grid-cols-3">
                   <div>
                     <Input
-                      label="Daily Homework Cutoff Time (24h HH:MM)"
+                      label="Daily Homework Cutoff Time (Teacher Reminder)"
                       type="time"
                       value={cfgCutoff}
                       onChange={(e) => setCfgCutoff(e.target.value)}
+                      required
+                    />
+                    <Input
+                      label="Final Deadline Time (Send to Incharge & Report Principal)"
+                      type="time"
+                      value={cfgFinalDeadline}
+                      onChange={(e) => setCfgFinalDeadline(e.target.value)}
                       required
                     />
                   </div>

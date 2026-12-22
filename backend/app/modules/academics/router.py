@@ -4909,6 +4909,7 @@ class HomeworkWhatsAppSettingsUpdate(BaseModel):
     webhook_url: str = Field(default="", max_length=1000)
     webhook_api_key: str | None = Field(default=None, max_length=1000)
     daily_cutoff_time: str = Field(default="14:30", max_length=10)
+    final_deadline_time: str = Field(default="15:30", max_length=10)
     auto_deadline_check_enabled: bool = True
     skip_sundays: bool = True
     admin_whatsapp_phone: str = Field(default="", max_length=64)
@@ -5061,6 +5062,13 @@ async def update_homework_whatsapp_settings(
     _require_admin_role(principal)
     school_id = _require_school(principal)
     clean_cutoff = validate_cutoff_hhmm(payload.daily_cutoff_time)
+    clean_final = validate_cutoff_hhmm(payload.final_deadline_time)
+    if clean_final < clean_cutoff:
+        raise AppError(
+            status_code=422,
+            title="Invalid Final Deadline",
+            detail="Final deadline time must be at or after the daily homework cutoff time.",
+        )
     if payload.webhook_url.strip():
         assert_safe_https_endpoint(payload.webhook_url.strip())
 
@@ -5076,6 +5084,7 @@ async def update_homework_whatsapp_settings(
     if payload.webhook_api_key is not None and payload.webhook_api_key.strip() != "":
         cfg["webhook_api_key"] = payload.webhook_api_key.strip()
     cfg["daily_cutoff_time"] = clean_cutoff
+    cfg["final_deadline_time"] = clean_final
     cfg["auto_deadline_check_enabled"] = payload.auto_deadline_check_enabled
     cfg["skip_sundays"] = payload.skip_sundays
     cfg["admin_whatsapp_phone"] = payload.admin_whatsapp_phone.strip()
