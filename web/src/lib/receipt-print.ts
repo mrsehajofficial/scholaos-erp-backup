@@ -83,29 +83,32 @@ function renderCopy(d: PrintableReceiptData, copyLabel: string): string {
 export function buildLandscapeReceiptHtml(d: PrintableReceiptData): string {
   return `<!doctype html><html><head><title>${esc(d.receiptNumber)}</title>
 <style>
-@page{size:landscape;margin:10mm}
+@page{size:A5 landscape;margin:6mm}
 *{box-sizing:border-box}
-body{font-family:Arial,Helvetica,sans-serif;color:#0f172a;margin:16px}
-.sheet{display:grid;grid-template-columns:1fr 1fr;gap:0;width:100%}
-.copy{padding:14px 18px;border:1px solid #cbd5e1}
+body{font-family:Arial,Helvetica,sans-serif;color:#0f172a;margin:10px}
+.sheet{display:grid;grid-template-columns:1fr 1fr;gap:0;width:100%;max-width:198mm;margin:0 auto}
+.copy{padding:8px 10px;border:1px solid #cbd5e1;break-inside:avoid;page-break-inside:avoid}
 .copy:first-child{border-right:2px dashed #64748b}
 .copy:last-child{border-left:none}
-.h{border-bottom:2px solid #0f172a;padding-bottom:8px;margin-bottom:10px}
-.h-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
-.brand{display:flex;align-items:center;gap:10px;min-width:0}
-.logo{height:44px;width:auto;max-width:84px;object-fit:contain;flex-shrink:0}
+.h{border-bottom:1.5px solid #0f172a;padding-bottom:5px;margin-bottom:6px}
+.h-top{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.brand{display:flex;align-items:center;gap:7px;min-width:0}
+.logo{height:30px;width:auto;max-width:60px;object-fit:contain;flex-shrink:0}
 .brand-text{min-width:0}
-.h h1{margin:0;font-size:15.5px;line-height:1.2}
-.h p{margin:2px 0 0;font-size:11px;color:#475569}
-.h p.contact{font-size:9.5px;color:#64748b}
-.foot{margin-top:8px;border-top:1px dashed #94a3b8;padding-top:5px;font-size:9.5px;color:#475569;text-align:center}
-.badge{font-size:10px;font-weight:700;letter-spacing:.05em;padding:2px 7px;border:1px solid #0f172a;border-radius:3px;white-space:nowrap;flex-shrink:0}
-table{width:100%;border-collapse:collapse;font-size:11.5px}
-td{padding:5px 7px;border:1px solid #cbd5e1;vertical-align:top}
-td.k{width:36%;background:#f8fafc;font-weight:600}
-.tot{margin-top:10px;text-align:right;font-size:14px;font-weight:700}
-.sig{margin-top:34px;display:flex;justify-content:space-between;font-size:11px;color:#475569}
-@media print{body{margin:0}}
+.h h1{margin:0;font-size:12px;line-height:1.15}
+.h p{margin:1px 0 0;font-size:8.5px;color:#475569}
+.h p.contact{font-size:7.5px;color:#64748b}
+.foot{margin-top:5px;border-top:1px dashed #94a3b8;padding-top:3px;font-size:7.5px;color:#475569;text-align:center}
+.badge{font-size:7.5px;font-weight:700;letter-spacing:.04em;padding:1.5px 5px;border:1px solid #0f172a;border-radius:3px;white-space:nowrap;flex-shrink:0}
+table{width:100%;border-collapse:collapse;font-size:8.5px;line-height:1.25}
+td{padding:2.5px 5px;border:1px solid #cbd5e1;vertical-align:top;word-break:break-word}
+td.k{width:38%;background:#f8fafc;font-weight:600}
+.tot{margin-top:6px;text-align:right;font-size:11px;font-weight:700}
+.sig{margin-top:18px;display:flex;justify-content:space-between;font-size:8.5px;color:#475569}
+@media print{
+  html,body{width:210mm;height:148mm;margin:0;padding:0}
+  .sheet{max-width:none;width:100%}
+}
 </style></head><body>
 <div class="sheet">
 ${renderCopy(d, "STUDENT COPY")}
@@ -122,7 +125,7 @@ window.onload=function(){
 }
 
 export function openLandscapeReceiptWindow(d: PrintableReceiptData): void {
-  const w = window.open("", "_blank", "width=1120,height=680");
+  const w = window.open("", "_blank", "width=840,height=592");
   if (!w) return;
   w.document.write(buildLandscapeReceiptHtml(d));
   w.document.close();
