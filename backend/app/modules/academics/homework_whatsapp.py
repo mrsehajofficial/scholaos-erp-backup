@@ -185,6 +185,9 @@ def read_hw_whatsapp_config(settings_row: SchoolSettings | None) -> dict[str, An
         "tpl_principal_report": str(
             raw.get("tpl_principal_report") or "erp_homework_principal_report"
         ),
+        "tpl_student_daily_alert": str(
+            raw.get("tpl_student_daily_alert") or "erp_student_daily_alert"
+        ),
         "tpl_language": str(raw.get("tpl_language") or "en"),
         "test_mode_phone": str(raw.get("test_mode_phone") or ""),
         "webhook_url": str(raw.get("webhook_url") or ""),
@@ -229,6 +232,7 @@ def public_hw_whatsapp_config(cfg: dict[str, Any]) -> dict[str, Any]:
         "tpl_incharge_homework": cfg.get("tpl_incharge_homework") or "erp_daily_homework_incharge",
         "tpl_teacher_reminder": cfg.get("tpl_teacher_reminder") or "erp_homework_teacher_reminder",
         "tpl_principal_report": cfg.get("tpl_principal_report") or "erp_homework_principal_report",
+        "tpl_student_daily_alert": cfg.get("tpl_student_daily_alert") or "erp_student_daily_alert",
         "tpl_language": cfg.get("tpl_language") or "en",
         "test_mode_phone": cfg.get("test_mode_phone") or "",
         "webhook_url": cfg.get("webhook_url") or "",
@@ -2313,6 +2317,116 @@ async def poll_all_schools_homework_cutoff_once() -> None:
                     )
         finally:
             await session.execute(text("SELECT pg_advisory_unlock(884201937)"))
+
+
+async def dispatch_student_daily_attendance_whatsapp(
+    session: AsyncSession,
+    *,
+    school_id: uuid.UUID,
+    section_id: uuid.UUID,
+    attendance_date: date,
+    entries_with_students: list[tuple[Any, Student]],
+) -> dict[str, Any]:
+    """Send WhatsApp alerts to students/parents for Absent, Half Day, Incomplete HW/Book,
+    or Improper Uniform & Hygiene (including remarks) once attendance is saved."""
+    settings_row = (
+        await session.execute(select(SchoolSettings).where(SchoolSettings.school_id == school_id))
+    ).scalar_one_or_none()
+    if settings_row is None:
+        return {"sent_students": 0, "skipped": "no_settings"}
+    cfg = read_hw_whatsapp_config(settings_row)
+    if not cfg.get("enabled"):
+        return {"sent_students": 0, "skipped": "disabled"}
+
+    school = (
+        await session.execute(select(School).where(School.id == school_id))
+    ).scalar_one_or_none()
+    school_name = school.name if school else "School"
+
+    sec_row = (
+        await session.execute(
+            select(SchoolClass.name, Section.name)
+            .select_from(Section)
+            .join(SchoolClass, SchoolClass.id == Section.class_id)
+            .where(Section.school_id == school_id, Section.id == section_id)
+        )
+    ).first()
+    sec_label = f"{sec_row[0]} - {sec_row[1]}" if sec_row else "Class"
+
+    cc = cfg["default_country_code"]
+    tpl_name = str(cfg.get("tpl_student_daily_alert") or "erp_student_daily_alert")
+    dt_str = attendance_date.strftime("%d %b %Y")
+
+    sent_students = 0
+    failed_students = 0
+    modified = False
+
+    for rec, st in entries_with_students:
+        issues: list[str] = []
+        st_status = str(getattr(rec, "status", "") or "").lower()
+        if st_status == "absent":
+            issues.append("Attendance: Absent")
+        elif st_status == "half_day":
+            issues.append("Attendance: Half Day")
+
+        if getattr(rec, "homework_completed", True) is False:
+            issues.append("Homework: Incomplete")
+        if getattr(rec, "book_completed", True) is False:
+            issues.append("Book / Notebook: Incomplete")
+        if getattr(rec, "uniform_proper", True) is False:
+            u_rem = str(getattr(rec, "uniform_remark", "") or "").strip()
+            if u_rem:
+                issues.append(f"Uniform & Hygiene: Improper ({u_rem})")
+            else:
+                issues.append("Uniform & Hygiene: Improper")
+
+        if not issues:
+            continue
+
+        gen_rem = str(getattr(rec, "remarks", "") or "").strip()
+        if gen_rem:
+            issues.append(f"Remark: {gen_rem}")
+
+        issues_flat = " | ".join(issues)
+        phones = extract_all_whatsapp_phones(st.phone, cc) or extract_all_whatsapp_phones(
+            st.guardian_emergency_phone, cc
+        )
+        fallback_msg = (
+            f"📋 *{school_name} — Daily Update ({dt_str})*\n"
+            f"*Student:* {st.full_name} ({sec_label})\n\n"
+            + "\n".join(f"• {line}" for line in issues)
+            + "\n\nPlease check with your ward."
+        )
+        batch_res = await send_whatsapp_template_batch(
+            cfg,
+            phones,
+            template_name=tpl_name,
+            body_params=[dt_str, st.full_name, sec_label, issues_flat],
+            fallback_text=fallback_msg,
+        )
+        _append_dispatch_log(
+            cfg,
+            kind="student_daily_alert",
+            section_label=sec_label,
+            subject_name=st.full_name[:80],
+            teacher_name="Attendance Alert",
+            batch_res=batch_res,
+            preview_text=fallback_msg,
+        )
+        modified = True
+        if batch_res["sent_count"] > 0:
+            sent_students += 1
+        elif batch_res["failed_count"] > 0:
+            failed_students += 1
+
+    if modified:
+        nd = dict(settings_row.notification_defaults or {})
+        nd["homework_whatsapp"] = cfg
+        settings_row.notification_defaults = nd
+        flag_modified(settings_row, "notification_defaults")
+        await session.flush()
+
+    return {"sent_students": sent_students, "failed_students": failed_students}
 
 
 async def homework_cutoff_poller_loop(stop_event: asyncio.Event) -> None:

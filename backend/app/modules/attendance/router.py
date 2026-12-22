@@ -160,6 +160,7 @@ async def mark_student_attendance(
     }
 
     results: list[AttendanceRecordItem] = []
+    saved_pairs: list[tuple[StudentAttendanceRecord, Student]] = []
     for entry in payload.entries:
         st = students_map.get(entry.student_id)
         if st is None:
@@ -188,6 +189,7 @@ async def mark_student_attendance(
         session.add(rec)
         await session.flush()
         await session.refresh(rec)
+        saved_pairs.append((rec, st))
         results.append(
             AttendanceRecordItem(
                 id=rec.id,
@@ -222,6 +224,23 @@ async def mark_student_attendance(
         },
         request=request,
     )
+
+    # Dispatch WhatsApp alerts for Absent, Half Day, Incomplete HW/Book, or Improper Uniform/Hygiene
+    try:
+        from app.modules.academics.homework_whatsapp import (
+            dispatch_student_daily_attendance_whatsapp,
+        )
+
+        await dispatch_student_daily_attendance_whatsapp(
+            session,
+            school_id=school_id,
+            section_id=payload.section_id,
+            attendance_date=today_date,
+            entries_with_students=saved_pairs,
+        )
+    except Exception:
+        pass
+
     return results
 
 
