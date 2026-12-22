@@ -1314,10 +1314,33 @@ export function LdpObservationRegisterSection() {
                 const count = obsRows.filter(
                   (r) => !r.is_absent && Boolean((r.remark ?? "").trim()),
                 ).length;
+                const missingTasks = STAGE_OBSERVATION_TASKS.filter(
+                  (t) => !obsRows.some((r) => r.task.trim().toLowerCase() === t.toLowerCase()),
+                );
                 return (
-                  <Badge tone={count >= 4 ? "green" : "amber"}>
-                    Present Remarks: {count} / 4 min
-                  </Badge>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {canEdit && missingTasks.length > 0 ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        onClick={() =>
+                          setObsRows((prev) => [
+                            ...prev,
+                            ...missingTasks.map((t, i) =>
+                              makeEmptyObservationRow(prev.length + i + 1, t),
+                            ),
+                          ])
+                        }
+                      >
+                        <RefreshCw className="h-3.5 w-3.5" />
+                        Restore Missing Tasks ({missingTasks.length})
+                      </Button>
+                    ) : null}
+                    <Badge tone={count >= 4 ? "green" : "amber"}>
+                      Present Remarks: {count} / 4 min
+                    </Badge>
+                  </div>
                 );
               })()}
             </div>
@@ -1333,7 +1356,6 @@ export function LdpObservationRegisterSection() {
                   <col style={{ width: "104px" }} />
                   <col style={{ width: "228px" }} />
                   <col className="print:hidden" style={{ width: "82px" }} />
-                  {canEdit ? <col className="print:hidden" style={{ width: "40px" }} /> : null}
                 </colgroup>
                 <thead>
                   <tr className="bg-slate-100 text-slate-900">
@@ -1367,11 +1389,6 @@ export function LdpObservationRegisterSection() {
                     <th className="border border-slate-300 px-2 py-2.5 text-center text-[11px] font-extrabold whitespace-normal normal-case tracking-normal text-slate-900 print:hidden">
                       Call
                     </th>
-                    {canEdit ? (
-                      <th className="border border-slate-300 p-1 text-center text-xs normal-case tracking-normal print:hidden">
-                        ×
-                      </th>
-                    ) : null}
                   </tr>
                 </thead>
 
@@ -1569,23 +1586,6 @@ export function LdpObservationRegisterSection() {
                             <span className="text-[11px] text-slate-400">—</span>
                           )}
                         </td>
-
-                        {canEdit ? (
-                          <td className="border border-slate-300 p-0.5 text-center print:hidden">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setObsRows((prev) =>
-                                  prev.length > 1 ? prev.filter((r) => r.id !== row.id) : prev,
-                                )
-                              }
-                              aria-label={`Remove row ${idx + 1}`}
-                              className="cursor-pointer rounded px-1.5 py-0.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                            >
-                              ×
-                            </button>
-                          </td>
-                        ) : null}
                       </tr>
 
                       {/* Replacement Sub-Row shown directly beneath when primary student is Absent */}
@@ -1687,7 +1687,6 @@ export function LdpObservationRegisterSection() {
                               <span className="text-[11px] text-slate-400">—</span>
                             )}
                           </td>
-                          {canEdit ? <td className="border border-slate-300 print:hidden" /> : null}
                         </tr>
                       ) : null}
                       </React.Fragment>
@@ -1744,9 +1743,6 @@ export function LdpObservationRegisterSection() {
                         <td className="border border-slate-800 px-1.5 py-1.5 text-center text-slate-400 print:hidden">
                           —
                         </td>
-                        {canEdit ? (
-                          <td className="border border-slate-800 print:hidden" />
-                        ) : null}
                       </tr>
                       <tr className="bg-blue-50/70 text-[11px] font-bold text-blue-950">
                         <td
@@ -1783,9 +1779,6 @@ export function LdpObservationRegisterSection() {
                         <td className="border border-slate-800 px-1.5 py-1.5 text-center text-slate-400 print:hidden">
                           —
                         </td>
-                        {canEdit ? (
-                          <td className="border border-slate-800 print:hidden" />
-                        ) : null}
                       </tr>
                     </tfoot>
                   );
