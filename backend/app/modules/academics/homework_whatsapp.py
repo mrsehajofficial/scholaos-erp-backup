@@ -173,8 +173,20 @@ def read_hw_whatsapp_config(settings_row: SchoolSettings | None) -> dict[str, An
         "enabled": bool(raw.get("enabled", False)),
         "provider": str(raw.get("provider") or "meta_cloud"),
         "meta_phone_number_id": str(raw.get("meta_phone_number_id") or ""),
+        "meta_waba_id": str(raw.get("meta_waba_id") or ""),
         "meta_access_token": str(raw.get("meta_access_token") or ""),
-        "meta_api_version": str(raw.get("meta_api_version") or "v21.0"),
+        "meta_api_version": str(raw.get("meta_api_version") or "v23.0"),
+        "tpl_incharge_homework": str(
+            raw.get("tpl_incharge_homework") or "erp_daily_homework_incharge"
+        ),
+        "tpl_teacher_reminder": str(
+            raw.get("tpl_teacher_reminder") or "erp_homework_teacher_reminder"
+        ),
+        "tpl_principal_report": str(
+            raw.get("tpl_principal_report") or "erp_homework_principal_report"
+        ),
+        "tpl_language": str(raw.get("tpl_language") or "en"),
+        "test_mode_phone": str(raw.get("test_mode_phone") or ""),
         "webhook_url": str(raw.get("webhook_url") or ""),
         "webhook_api_key": str(raw.get("webhook_api_key") or ""),
         "daily_cutoff_time": str(raw.get("daily_cutoff_time") or DEFAULT_CUTOFF_TIME),
@@ -211,8 +223,14 @@ def public_hw_whatsapp_config(cfg: dict[str, Any]) -> dict[str, Any]:
         "is_configured": is_whatsapp_api_configured(cfg),
         "provider": cfg.get("provider") or "meta_cloud",
         "meta_phone_number_id": cfg.get("meta_phone_number_id") or "",
+        "meta_waba_id": cfg.get("meta_waba_id") or "",
         "has_meta_access_token": bool(str(cfg.get("meta_access_token") or "").strip()),
-        "meta_api_version": cfg.get("meta_api_version") or "v21.0",
+        "meta_api_version": cfg.get("meta_api_version") or "v23.0",
+        "tpl_incharge_homework": cfg.get("tpl_incharge_homework") or "erp_daily_homework_incharge",
+        "tpl_teacher_reminder": cfg.get("tpl_teacher_reminder") or "erp_homework_teacher_reminder",
+        "tpl_principal_report": cfg.get("tpl_principal_report") or "erp_homework_principal_report",
+        "tpl_language": cfg.get("tpl_language") or "en",
+        "test_mode_phone": cfg.get("test_mode_phone") or "",
         "webhook_url": cfg.get("webhook_url") or "",
         "has_webhook_api_key": bool(str(cfg.get("webhook_api_key") or "").strip()),
         "daily_cutoff_time": cfg.get("daily_cutoff_time") or DEFAULT_CUTOFF_TIME,
@@ -230,6 +248,242 @@ def public_hw_whatsapp_config(cfg: dict[str, Any]) -> dict[str, Any]:
         "last_cutoff_checked_date": cfg.get("last_cutoff_checked_date"),
         "last_cutoff_checked_at": cfg.get("last_cutoff_checked_at"),
     }
+
+
+def _sanitize_template_param(raw: str, max_len: int = 900) -> str:
+    """Meta rejects newlines, tabs, and >4 consecutive spaces in template body params."""
+    text = re.sub(r"[\r\n\t]+", " | ", str(raw or ""))
+    text = re.sub(r" {2,}", " ", text).strip(" |")
+    if not text:
+        text = "N/A"
+    return text[:max_len]
+
+
+def _resolve_dispatch_phones(cfg: dict[str, Any], real_phones: list[str]) -> tuple[list[str], bool]:
+    """During a testing session, route all outbound WhatsApp messages to test_mode_phone."""
+    test_raw = str(cfg.get("test_mode_phone") or "").strip()
+    if test_raw:
+        cc = cfg.get("default_country_code") or DEFAULT_COUNTRY_CODE
+        norm = normalize_whatsapp_phone(test_raw, cc)
+        if norm:
+            return [norm], True
+    return list(dict.fromkeys(p for p in real_phones if p)), False
+
+
+def _send_whatsapp_template_sync(
+    cfg: dict[str, Any],
+    to_phone: str,
+    template_name: str,
+    language_code: str,
+    body_params: list[str],
+) -> dict[str, Any]:
+    """Send an approved Meta/alots.io v23.0 Utility template message."""
+    if not to_phone:
+        return {"status": "skipped_no_phone", "to": "", "detail": "No recipient phone number."}
+    if not is_whatsapp_api_configured(cfg):
+        return {
+            "status": "queued_unconfigured",
+            "to": to_phone,
+            "detail": "Logged in ERP queue (enable WhatsApp API credentials for live delivery).",
+        }
+    prov = cfg.get("provider") or "meta_cloud"
+    if prov not in {"meta_cloud", "alots_io"}:
+        # Fallback to plain text for generic custom webhooks
+        return _send_whatsapp_sync(cfg, to_phone, " | ".join(body_params))
+
+    ver = (cfg.get("meta_api_version") or "v23.0").strip().strip("/")
+    pid = str(cfg["meta_phone_number_id"]).strip()
+    tok = str(cfg["meta_access_token"]).strip()
+    base = "https://alots.io" if prov == "alots_io" else "https://graph.facebook.com"
+    url = f"{base}/{ver}/{urllib.parse.quote(pid)}/messages"
+    headers = {
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+        "User-Agent": "ScholaOS-ERP-WhatsApp/2.0",
+        "Authorization": tok if tok.lower().startswith("bearer ") else f"Bearer {tok}",
+    }
+    payload = {
+        "messaging_product": "whatsapp",
+        "recipient_type": "individual",
+        "to": to_phone,
+        "type": "template",
+        "template": {
+            "name": template_name.strip(),
+            "language": {"code": (language_code or "en").strip()},
+            "components": [
+                {
+                    "type": "body",
+                    "parameters": [
+                        {"type": "text", "text": _sanitize_template_param(p)} for p in body_params
+                    ],
+                }
+            ],
+        },
+    }
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers=headers,
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:  # noqa: S310
+            resp_body = resp.read().decode("utf-8", errors="replace")[:350]
+            return {
+                "status": "sent",
+                "to": to_phone,
+                "http_status": resp.status,
+                "detail": resp_body,
+            }
+    except urllib.error.HTTPError as exc:
+        err_body = exc.read().decode("utf-8", errors="replace")[:300]
+        return {
+            "status": "failed",
+            "to": to_phone,
+            "http_status": exc.code,
+            "detail": f"HTTP {exc.code}: {err_body}",
+        }
+    except Exception as exc:
+        return {"status": "failed", "to": to_phone, "detail": str(exc)[:250]}
+
+
+async def send_whatsapp_template_batch(
+    cfg: dict[str, Any],
+    phones: list[str],
+    *,
+    template_name: str,
+    body_params: list[str],
+    language_code: str | None = None,
+    fallback_text: str = "",
+) -> dict[str, Any]:
+    """Dispatch an approved WhatsApp template (honoring test_mode_phone override)."""
+    target_phones, is_test_override = _resolve_dispatch_phones(cfg, phones)
+    if not target_phones:
+        return {
+            "recipient_count": 0,
+            "sent_count": 0,
+            "queued_count": 0,
+            "failed_count": 0,
+            "status": "no_phone_numbers",
+            "last_detail": "No valid WhatsApp phone numbers found for recipients.",
+            "test_mode_override": is_test_override,
+        }
+    if not is_whatsapp_api_configured(cfg):
+        return {
+            "recipient_count": len(target_phones),
+            "sent_count": 0,
+            "queued_count": len(target_phones),
+            "failed_count": 0,
+            "status": "queued_unconfigured",
+            "last_detail": (
+                f"Prepared for {len(target_phones)} WhatsApp number(s); "
+                "connect WhatsApp API credentials in Homework Settings for live delivery."
+            ),
+            "test_mode_override": is_test_override,
+        }
+    lang = language_code or str(cfg.get("tpl_language") or "en")
+    sem = asyncio.Semaphore(8)
+
+    async def _one(ph: str) -> dict[str, Any]:
+        async with sem:
+            res = await asyncio.to_thread(
+                _send_whatsapp_template_sync, cfg, ph, template_name, lang, body_params
+            )
+            # If a brand-new template is still PENDING approval, try plain text once so
+            # nothing is silently dropped during the 24h window.
+            if (
+                res["status"] == "failed"
+                and fallback_text
+                and "132001" in str(res.get("detail", ""))
+            ):
+                txt_res = await asyncio.to_thread(_send_whatsapp_sync, cfg, ph, fallback_text)
+                if txt_res["status"] == "sent":
+                    txt_res["detail"] = (
+                        f"[text fallback while template pending] {txt_res['detail']}"
+                    )
+                    return txt_res
+            return res
+
+    results = await asyncio.gather(*(_one(p) for p in target_phones))
+    sent_c = sum(1 for r in results if r["status"] == "sent")
+    queued_c = sum(1 for r in results if r["status"] == "queued_unconfigured")
+    failed_c = sum(1 for r in results if r["status"] == "failed")
+    overall = (
+        "sent"
+        if sent_c == len(target_phones)
+        else ("partial" if sent_c > 0 else ("queued_unconfigured" if queued_c > 0 else "failed"))
+    )
+    last_err = next((r.get("detail", "") for r in results if r["status"] == "failed"), "")
+    prefix = f"[TEST→{target_phones[0]}] " if is_test_override else ""
+    return {
+        "recipient_count": len(target_phones),
+        "sent_count": sent_c,
+        "queued_count": queued_c,
+        "failed_count": failed_c,
+        "status": overall,
+        "last_detail": prefix + (last_err or (results[0].get("detail", "") if results else "")),
+        "test_mode_override": is_test_override,
+    }
+
+
+def _fetch_alots_account_status_sync(cfg: dict[str, Any]) -> dict[str, Any]:
+    """Fetch Wallet Balance, Channels, and Message Templates per v2.0 documentation."""
+    tok = str(cfg.get("meta_access_token") or "").strip()
+    if not tok:
+        return {"connected": False, "error": "No Bearer token configured."}
+    auth = tok if tok.lower().startswith("bearer ") else f"Bearer {tok}"
+    ver = (cfg.get("meta_api_version") or "v23.0").strip().strip("/")
+    waba_id = str(cfg.get("meta_waba_id") or "").strip()
+    base = (
+        "https://alots.io"
+        if cfg.get("provider") == "alots_io"
+        else "https://graph.facebook.com"
+    )
+    headers = {
+        "Authorization": auth,
+        "Accept": "application/json",
+        "User-Agent": "ScholaOS-ERP/2.0",
+    }
+
+    def _get(url: str) -> Any:
+        req = urllib.request.Request(url, headers=headers)
+        try:
+            with urllib.request.urlopen(req, timeout=10) as resp:  # noqa: S310
+                return json.loads(resp.read().decode("utf-8", errors="replace"))
+        except urllib.error.HTTPError as exc:
+            return {"_error": f"HTTP {exc.code}"}
+        except Exception as exc:
+            return {"_error": str(exc)[:120]}
+
+    out: dict[str, Any] = {"connected": True, "api_version": ver, "wallet_balance": None}
+    if cfg.get("provider") == "alots_io":
+        bal = _get(f"{base}/api/v1/user/balance")
+        if isinstance(bal, dict) and "walletBalance" in bal:
+            out["wallet_balance"] = bal["walletBalance"]
+        ch = _get(f"{base}/{ver}/channels")
+        if isinstance(ch, dict) and isinstance(ch.get("data"), list):
+            out["channels"] = ch["data"]
+            if not waba_id and ch["data"]:
+                waba_id = str(ch["data"][0].get("wabaBusinessId") or "")
+    out["waba_id"] = waba_id
+    out["templates"] = []
+    if waba_id:
+        tpl_res = _get(f"{base}/{ver}/{urllib.parse.quote(waba_id)}/message_templates")
+        if isinstance(tpl_res, dict) and isinstance(tpl_res.get("data"), list):
+            out["templates"] = [
+                {
+                    "name": t.get("name"),
+                    "status": t.get("status"),
+                    "category": t.get("category"),
+                    "language": t.get("language"),
+                }
+                for t in tpl_res["data"]
+            ]
+    return out
+
+
+async def fetch_alots_account_status(cfg: dict[str, Any]) -> dict[str, Any]:
+    return await asyncio.to_thread(_fetch_alots_account_status_sync, cfg)
 
 
 def _send_whatsapp_sync(cfg: dict[str, Any], to_phone: str, message: str) -> dict[str, Any]:
@@ -1234,7 +1488,24 @@ async def post_homework_and_dispatch_whatsapp(
                     teacher_names=full_teachers,
                     subject_entries=full_entries,
                 )
-                batch_res = await send_whatsapp_batch(cfg, incharge_phones, full_wa_msg)
+                summary_flat = " | ".join(
+                    f"{e['subject_name']}: {e['title']}"
+                    + (f" ({e['instructions']})" if e.get("instructions") else "")
+                    for e in full_entries
+                )
+                batch_res = await send_whatsapp_template_batch(
+                    cfg,
+                    incharge_phones,
+                    template_name=str(
+                        cfg.get("tpl_incharge_homework") or "erp_daily_homework_incharge"
+                    ),
+                    body_params=[
+                        now_local.date().strftime("%d %b %Y"),
+                        sec_label,
+                        summary_flat,
+                    ],
+                    fallback_text=full_wa_msg,
+                )
                 total_wa_recipients += batch_res["recipient_count"]
                 total_wa_sent += batch_res["sent_count"]
                 total_wa_queued += batch_res["queued_count"]
@@ -1505,7 +1776,20 @@ async def check_missing_homework_and_alert(
             cutoff_label=cutoff_label,
             missing_items=to_alert,
         )
-        admin_wa_res = await send_whatsapp_batch(cfg, admin_phones, admin_wa_msg)
+        admin_wa_res = await send_whatsapp_template_batch(
+            cfg,
+            admin_phones,
+            template_name=str(cfg.get("tpl_principal_report") or "erp_homework_principal_report"),
+            body_params=[
+                day.strftime("%d %b %Y"),
+                cutoff_label,
+                ", ".join(
+                    f"{x['subject_name']} ({x['section_label']}) - {x['teacher_name']}"
+                    for x in to_alert[:15]
+                ),
+            ],
+            fallback_text=admin_wa_msg,
+        )
         _append_dispatch_log(
             cfg,
             kind="admin_missing_alert",
@@ -1583,7 +1867,24 @@ async def check_missing_homework_and_alert(
                 missing_subjects=t_items,
                 final_deadline_label=final_deadline_label,
             )
-            t_wa_res = await send_whatsapp_batch(cfg, t_phones, t_wa_msg)
+            t_subj_flat = ", ".join(
+                f"{x['subject_name']} ({x['section_label']})" for x in t_items
+            )
+            t_wa_res = await send_whatsapp_template_batch(
+                cfg,
+                t_phones,
+                template_name=str(
+                    cfg.get("tpl_teacher_reminder") or "erp_homework_teacher_reminder"
+                ),
+                body_params=[
+                    day.strftime("%d %b %Y"),
+                    t_name,
+                    t_subj_flat,
+                    cutoff_label,
+                    final_deadline_label,
+                ],
+                fallback_text=t_wa_msg,
+            )
             teacher_wa_sent += t_wa_res["sent_count"]
             _append_dispatch_log(
                 cfg,
@@ -1750,7 +2051,25 @@ async def finalize_overdue_homework_and_escalate(
                     subject_entries=submitted_entries,
                     missing_subjects=missing_in_sec or None,
                 )
-                batch_res = await send_whatsapp_batch(cfg, incharge_phones, msg)
+                sub_flat = " | ".join(
+                    f"{e['subject_name']}: {e['title']}"
+                    + (f" ({e['instructions']})" if e.get("instructions") else "")
+                    for e in submitted_entries
+                )
+                if missing_in_sec:
+                    miss_flat = ", ".join(
+                        f"{m['subject_name']} ({m['teacher_name']})" for m in missing_in_sec
+                    )
+                    sub_flat = f"{sub_flat} | NOT SUBMITTED: {miss_flat}"
+                batch_res = await send_whatsapp_template_batch(
+                    cfg,
+                    incharge_phones,
+                    template_name=str(
+                        cfg.get("tpl_incharge_homework") or "erp_daily_homework_incharge"
+                    ),
+                    body_params=[day.strftime("%d %b %Y"), sec_label, sub_flat],
+                    fallback_text=msg,
+                )
                 _append_dispatch_log(
                     cfg,
                     kind="class_incharge_combined",
@@ -1832,7 +2151,23 @@ async def finalize_overdue_homework_and_escalate(
                         if p not in principal_phones:
                             principal_phones.append(p)
 
-            p_wa_res = await send_whatsapp_batch(cfg, principal_phones, principal_wa_msg)
+            miss_summary = ", ".join(
+                f"{m['subject_name']} ({m['section_label']}) - {m['teacher_name']}"
+                for m in missed_for_principal[:20]
+            )
+            p_wa_res = await send_whatsapp_template_batch(
+                cfg,
+                principal_phones,
+                template_name=str(
+                    cfg.get("tpl_principal_report") or "erp_homework_principal_report"
+                ),
+                body_params=[
+                    day.strftime("%d %b %Y"),
+                    final_deadline_label,
+                    miss_summary,
+                ],
+                fallback_text=principal_wa_msg,
+            )
             _append_dispatch_log(
                 cfg,
                 kind="principal_missed_deadline_report",

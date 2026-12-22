@@ -87,8 +87,14 @@ export interface HomeworkWhatsAppPublicConfig {
   is_configured: boolean;
   provider: "meta_cloud" | "alots_io" | "custom_webhook";
   meta_phone_number_id: string;
+  meta_waba_id?: string;
   has_meta_access_token: boolean;
   meta_api_version: string;
+  tpl_incharge_homework?: string;
+  tpl_teacher_reminder?: string;
+  tpl_principal_report?: string;
+  tpl_language?: string;
+  test_mode_phone?: string;
   webhook_url: string;
   has_webhook_api_key: boolean;
   daily_cutoff_time: string;
@@ -192,8 +198,13 @@ export function DailyHomeworkSection({
     "meta_cloud",
   );
   const [cfgMetaPid, setCfgMetaPid] = useState("");
+  const [cfgMetaWabaId, setCfgMetaWabaId] = useState("");
   const [cfgMetaToken, setCfgMetaToken] = useState("");
-  const [cfgMetaVer, setCfgMetaVer] = useState("v21.0");
+  const [cfgMetaVer, setCfgMetaVer] = useState("v23.0");
+  const [cfgTplIncharge, setCfgTplIncharge] = useState("erp_daily_homework_incharge");
+  const [cfgTplTeacher, setCfgTplTeacher] = useState("erp_homework_teacher_reminder");
+  const [cfgTplPrincipal, setCfgTplPrincipal] = useState("erp_homework_principal_report");
+  const [cfgTestModePhone, setCfgTestModePhone] = useState("");
   const [cfgWebhookUrl, setCfgWebhookUrl] = useState("");
   const [cfgWebhookKey, setCfgWebhookKey] = useState("");
   const [cfgCutoff, setCfgCutoff] = useState("14:30");
@@ -220,7 +231,12 @@ export function DailyHomeworkSection({
       setCfgEnabled(wc.enabled);
       setCfgProvider(wc.provider);
       setCfgMetaPid(wc.meta_phone_number_id);
-      setCfgMetaVer(wc.meta_api_version || "v21.0");
+      setCfgMetaWabaId(wc.meta_waba_id || "");
+      setCfgMetaVer(wc.meta_api_version || "v23.0");
+      setCfgTplIncharge(wc.tpl_incharge_homework || "erp_daily_homework_incharge");
+      setCfgTplTeacher(wc.tpl_teacher_reminder || "erp_homework_teacher_reminder");
+      setCfgTplPrincipal(wc.tpl_principal_report || "erp_homework_principal_report");
+      setCfgTestModePhone(wc.test_mode_phone || "");
       setCfgWebhookUrl(wc.webhook_url);
       setCfgCutoff(wc.daily_cutoff_time || "14:30");
       setCfgFinalDeadline(wc.final_deadline_time || "15:30");
@@ -480,8 +496,13 @@ export function DailyHomeworkSection({
           enabled: cfgEnabled,
           provider: cfgProvider,
           meta_phone_number_id: cfgMetaPid.trim(),
+          meta_waba_id: cfgMetaWabaId.trim(),
           meta_access_token: cfgMetaToken.trim() || undefined,
-          meta_api_version: cfgMetaVer.trim() || "v21.0",
+          meta_api_version: cfgMetaVer.trim() || "v23.0",
+          tpl_incharge_homework: cfgTplIncharge.trim() || "erp_daily_homework_incharge",
+          tpl_teacher_reminder: cfgTplTeacher.trim() || "erp_homework_teacher_reminder",
+          tpl_principal_report: cfgTplPrincipal.trim() || "erp_homework_principal_report",
+          test_mode_phone: cfgTestModePhone.trim(),
           webhook_url: cfgWebhookUrl.trim(),
           webhook_api_key: cfgWebhookKey.trim() || undefined,
           daily_cutoff_time: cfgCutoff.trim(),
@@ -522,7 +543,7 @@ export function DailyHomeworkSection({
       });
       setNotice(
         res.status === "sent"
-          ? "Test WhatsApp message delivered successfully!"
+          ? `Test WhatsApp template accepted by alots.io / Meta API! ${res.last_detail}`
           : `Test logged (${res.status}): ${res.last_detail}`,
       );
       await loadTracker(targetDate || undefined);
@@ -1480,17 +1501,39 @@ ${sec.items
                           label={cfgProvider === "alots_io" ? "API Version" : "Graph API Version"}
                           value={cfgMetaVer}
                           onChange={(e) => setCfgMetaVer(e.target.value)}
-                          placeholder="v21.0"
+                          placeholder="v23.0"
                         />
                       </div>
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <Input
+                          label="WABA Business ID (for templates & status)"
+                          value={cfgMetaWabaId}
+                          onChange={(e) => setCfgMetaWabaId(e.target.value)}
+                          placeholder="e.g. 2100324544139020"
+                        />
+                        <Input
+                          label="Testing Session Phone (Overrides ALL Recipients)"
+                          value={cfgTestModePhone}
+                          onChange={(e) => setCfgTestModePhone(e.target.value)}
+                          placeholder="Leave blank in live mode (e.g. 919253087677)"
+                        />
+                      </div>
+                      {cfgTestModePhone.trim() ? (
+                        <p className="rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] font-semibold text-amber-800">
+                          TEST MODE ACTIVE: Every automated Class Incharge, Teacher reminder, and Principal
+                          WhatsApp message will be routed to <strong>{cfgTestModePhone.trim()}</strong>.
+                          Clear this field when ready to send to real staff.
+                        </p>
+                      ) : null}
                       {cfgProvider === "alots_io" ? (
                         <p className="text-[11px] text-slate-500">
                           Endpoint:{" "}
                           <code className="rounded bg-slate-100 px-1 py-0.5 font-mono text-[10px] text-slate-700">
-                            https://alots.io/{cfgMetaVer.trim() || "v21.0"}/
+                            https://alots.io/{cfgMetaVer.trim() || "v23.0"}/
                             {cfgMetaPid.trim() || "{phoneNumberId}"}/messages
                           </code>{" "}
-                          (HTTP Bearer auth, Meta Cloud API JSON format).
+                          (approved v23.0 Utility templates: <code>{cfgTplIncharge}</code>,{" "}
+                          <code>{cfgTplTeacher}</code>, <code>{cfgTplPrincipal}</code>).
                         </p>
                       ) : null}
                     </div>

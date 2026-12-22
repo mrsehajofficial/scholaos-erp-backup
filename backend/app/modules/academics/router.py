@@ -4904,8 +4904,14 @@ class HomeworkWhatsAppSettingsUpdate(BaseModel):
     enabled: bool = False
     provider: Literal["meta_cloud", "alots_io", "custom_webhook"] = "meta_cloud"
     meta_phone_number_id: str = Field(default="", max_length=120)
+    meta_waba_id: str = Field(default="", max_length=120)
     meta_access_token: str | None = Field(default=None, max_length=1000)
-    meta_api_version: str = Field(default="v21.0", max_length=24)
+    meta_api_version: str = Field(default="v23.0", max_length=24)
+    tpl_incharge_homework: str = Field(default="erp_daily_homework_incharge", max_length=120)
+    tpl_teacher_reminder: str = Field(default="erp_homework_teacher_reminder", max_length=120)
+    tpl_principal_report: str = Field(default="erp_homework_principal_report", max_length=120)
+    tpl_language: str = Field(default="en", max_length=16)
+    test_mode_phone: str = Field(default="", max_length=64)
     webhook_url: str = Field(default="", max_length=1000)
     webhook_api_key: str | None = Field(default=None, max_length=1000)
     daily_cutoff_time: str = Field(default="14:30", max_length=10)
@@ -4925,6 +4931,8 @@ class HomeworkMissingCheckRequest(BaseModel):
 class HomeworkWhatsAppTestRequest(BaseModel):
     to_phone: str | None = Field(default=None, max_length=64)
     message: str | None = Field(default=None, max_length=1000)
+    template_name: str | None = Field(default=None, max_length=120)
+    template_language: str | None = Field(default=None, max_length=16)
 
 
 class TeacherPhoneUpdateRequest(BaseModel):
@@ -5077,9 +5085,21 @@ async def update_homework_whatsapp_settings(
     cfg["enabled"] = payload.enabled
     cfg["provider"] = payload.provider
     cfg["meta_phone_number_id"] = payload.meta_phone_number_id.strip()
+    cfg["meta_waba_id"] = payload.meta_waba_id.strip()
     if payload.meta_access_token is not None and payload.meta_access_token.strip() != "":
         cfg["meta_access_token"] = payload.meta_access_token.strip()
-    cfg["meta_api_version"] = payload.meta_api_version.strip() or "v21.0"
+    cfg["meta_api_version"] = payload.meta_api_version.strip() or "v23.0"
+    cfg["tpl_incharge_homework"] = (
+        payload.tpl_incharge_homework.strip() or "erp_daily_homework_incharge"
+    )
+    cfg["tpl_teacher_reminder"] = (
+        payload.tpl_teacher_reminder.strip() or "erp_homework_teacher_reminder"
+    )
+    cfg["tpl_principal_report"] = (
+        payload.tpl_principal_report.strip() or "erp_homework_principal_report"
+    )
+    cfg["tpl_language"] = payload.tpl_language.strip() or "en"
+    cfg["test_mode_phone"] = payload.test_mode_phone.strip()
     cfg["webhook_url"] = payload.webhook_url.strip()
     if payload.webhook_api_key is not None and payload.webhook_api_key.strip() != "":
         cfg["webhook_api_key"] = payload.webhook_api_key.strip()
@@ -5101,6 +5121,24 @@ async def update_homework_whatsapp_settings(
     return public_hw_whatsapp_config(cfg)
 
 
+@router.get("/homework/whatsapp-status")
+async def get_homework_whatsapp_account_status(
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    from app.modules.academics.homework_whatsapp import (
+        _ensure_school_settings,
+        fetch_alots_account_status,
+        read_hw_whatsapp_config,
+    )
+
+    _require_admin_role(principal)
+    school_id = _require_school(principal)
+    s_row = await _ensure_school_settings(session, school_id)
+    cfg = read_hw_whatsapp_config(s_row)
+    return await fetch_alots_account_status(cfg)
+
+
 @router.post("/homework/whatsapp-test")
 async def send_test_homework_whatsapp(
     payload: HomeworkWhatsAppTestRequest,
@@ -5115,6 +5153,7 @@ async def send_test_homework_whatsapp(
         normalize_whatsapp_phone,
         read_hw_whatsapp_config,
         send_whatsapp_batch,
+        send_whatsapp_template_batch,
     )
     from app.modules.tenancy.models import School
 
@@ -5126,7 +5165,9 @@ async def send_test_homework_whatsapp(
         await session.execute(select(School).where(School.id == school_id))
     ).scalar_one_or_none()
 
-    raw_target = (payload.to_phone or cfg.get("admin_whatsapp_phone") or "").strip()
+    raw_target = (
+        payload.to_phone or cfg.get("test_mode_phone") or cfg.get("admin_whatsapp_phone") or ""
+    ).strip()
     norm_ph = normalize_whatsapp_phone(raw_target, cfg["default_country_code"])
     if not norm_ph:
         raise AppError(
@@ -5140,7 +5181,18 @@ async def send_test_homework_whatsapp(
         or f"✅ *{school.name if school else 'School'}*\n"
         "ScholaOS ERP Homework & Missing-Homework WhatsApp integration test successful."
     )
-    res = await send_whatsapp_batch(cfg, [norm_ph], msg)
+    if (cfg.get("provider") or "") in {"alots_io", "meta_cloud"}:
+        tpl_name = (payload.template_name or "homework_related").strip()
+        res = await send_whatsapp_template_batch(
+            cfg,
+            [norm_ph],
+            template_name=tpl_name,
+            language_code=(payload.template_language or cfg.get("tpl_language") or "en"),
+            body_params=["Demo Student (ERP Test)", "Daily Homework"],
+            fallback_text=msg,
+        )
+    else:
+        res = await send_whatsapp_batch(cfg, [norm_ph], msg)
     _append_dispatch_log(
         cfg,
         kind="test_message",
