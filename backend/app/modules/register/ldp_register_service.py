@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
@@ -19,6 +20,7 @@ from app.modules.academics.models import (
     Section,
     Staff,
     Student,
+    StudentBehaviourRecord,
     Subject,
     Teacher,
 )
@@ -442,6 +444,65 @@ async def upsert_ldp_sheet(
     existing.updated_by_user_id = principal.user.id
 
     await session.flush()
+
+    if page_type == "observation":
+        obs_rows = (payload.entries_json or {}).get("rows") or []
+        obs_date = payload.sheet_date or date.today()
+        section_students = await _load_sorted_section_students(
+            session, school_id, acad_session.id, sec.id
+        )
+        by_id = {str(st["student_id"]): st for st in section_students}
+        by_name = {
+            _clean_person_name(str(st["display_name"])).lower(): st for st in section_students
+        }
+        for raw_row in obs_rows:
+            if not isinstance(raw_row, dict) or not raw_row.get("is_absent"):
+                continue
+            sid_val = str(raw_row.get("student_id") or "").strip()
+            name_val = _clean_person_name(str(raw_row.get("name") or "")).lower()
+            matched_st = by_id.get(sid_val) or (by_name.get(name_val) if name_val else None)
+            if matched_st is None:
+                continue
+            target_sid = uuid.UUID(str(matched_st["student_id"]))
+            task_label = str(raw_row.get("task") or "LDP Duty").strip() or "LDP Duty"
+            deduct_title = f"LDP Duty Absent — {task_label}"[:160]
+            already = (
+                await session.execute(
+                    select(StudentBehaviourRecord.id).where(
+                        StudentBehaviourRecord.school_id == school_id,
+                        StudentBehaviourRecord.academic_session_id == acad_session.id,
+                        StudentBehaviourRecord.student_id == target_sid,
+                        StudentBehaviourRecord.observed_date == obs_date,
+                        StudentBehaviourRecord.title == deduct_title,
+                    )
+                )
+            ).scalar_one_or_none()
+            if already is None:
+                repl_name = str(raw_row.get("replacement_name") or "").strip()
+                remarks_txt = (
+                    f"Absent for assigned LDP duty ({task_label}) on {obs_date.isoformat()}."
+                )
+                if repl_name:
+                    remarks_txt += f" Replaced by {repl_name}."
+                session.add(
+                    StudentBehaviourRecord(
+                        school_id=school_id,
+                        academic_session_id=acad_session.id,
+                        student_id=target_sid,
+                        section_id=sec.id,
+                        observed_date=obs_date,
+                        category="discipline",
+                        evaluation_type="needs_improvement",
+                        rating=2,
+                        score_delta=-1,
+                        title=deduct_title,
+                        remarks=remarks_txt[:500],
+                        recorded_by_user_id=principal.user.id,
+                        approval_status="approved",
+                    )
+                )
+        await session.flush()
+
     await session.refresh(existing)
     return _serialize_ldp_sheet(existing)
 

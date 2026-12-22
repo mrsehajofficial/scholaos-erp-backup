@@ -48,6 +48,9 @@ function makeEmptyObservationRow(index: number, task = ""): LdpObservationRow {
     student_id: "",
     name: "",
     task,
+    is_absent: false,
+    replacement_student_id: "",
+    replacement_name: "",
     entry_on_stage: "",
     intro: "",
     topical_statement: "",
@@ -120,6 +123,9 @@ function normalizeObservationRowsFromSaved(entriesJson: Record<string, unknown>)
       student_id: String(r.student_id ?? ""),
       name: String(r.name ?? ""),
       task: String(r.task ?? ""),
+      is_absent: Boolean(r.is_absent),
+      replacement_student_id: String(r.replacement_student_id ?? ""),
+      replacement_name: String(r.replacement_name ?? ""),
       entry_on_stage: String(r.entry_on_stage ?? ""),
       intro: String(r.intro ?? ""),
       topical_statement: String(r.topical_statement ?? ""),
@@ -519,7 +525,26 @@ export function LdpObservationRegisterSection() {
           if (meta.student_id) updated.student_id = meta.student_id;
           if (meta.roll_no && !r.roll_no.trim()) updated.roll_no = meta.roll_no;
         }
+        if (field === "replacement_name") {
+          const meta = resolveStudentMetaFromCell(value);
+          updated.replacement_student_id = meta.student_id || "";
+        }
         return updated;
+      }),
+    );
+  };
+
+  const handleToggleObsAbsent = (rowId: string) => {
+    setObsRows((prev) =>
+      prev.map((r) => {
+        if (r.id !== rowId) return r;
+        const nextAbsent = !r.is_absent;
+        return {
+          ...r,
+          is_absent: nextAbsent,
+          replacement_student_id: nextAbsent ? r.replacement_student_id : "",
+          replacement_name: nextAbsent ? r.replacement_name : "",
+        };
       }),
     );
   };
@@ -1335,18 +1360,69 @@ export function LdpObservationRegisterSection() {
                         </td>
 
                         <td className="border border-slate-800 p-1">
-                          <input
-                            type="text"
-                            size={1}
-                            list={datalistId}
-                            value={row.name}
-                            title={row.name || undefined}
-                            disabled={!canEdit}
-                            onChange={(e) => handleUpdateObsRow(row.id, "name", e.target.value)}
-                            placeholder="Select or type student..."
-                            aria-label={`Row ${idx + 1} Student Name`}
-                            className="hide-datalist-arrow block w-full min-w-0 truncate bg-transparent px-2 py-1 text-xs font-bold text-slate-900 focus:bg-blue-50 focus:text-clip focus:outline-none"
-                          />
+                          <div className="space-y-1">
+                            <div className="flex items-center gap-1">
+                              <input
+                                type="text"
+                                size={1}
+                                list={datalistId}
+                                value={row.name}
+                                title={row.name || undefined}
+                                disabled={!canEdit}
+                                onChange={(e) => handleUpdateObsRow(row.id, "name", e.target.value)}
+                                placeholder="Select or type student..."
+                                aria-label={`Row ${idx + 1} Student Name`}
+                                className={`hide-datalist-arrow block w-full min-w-0 truncate bg-transparent px-1.5 py-1 text-xs font-bold focus:bg-blue-50 focus:text-clip focus:outline-none ${
+                                  row.is_absent
+                                    ? "text-rose-600 line-through"
+                                    : "text-slate-900"
+                                }`}
+                              />
+                              {canEdit ? (
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleObsAbsent(row.id)}
+                                  title={
+                                    row.is_absent
+                                      ? "Mark student present"
+                                      : "Mark student absent (-1 behaviour point & assign replacement)"
+                                  }
+                                  className={`shrink-0 cursor-pointer rounded px-1.5 py-0.5 text-[10px] font-bold transition print:hidden ${
+                                    row.is_absent
+                                      ? "bg-rose-600 text-white hover:bg-rose-700"
+                                      : "border border-slate-200 bg-slate-50 text-slate-500 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700"
+                                  }`}
+                                >
+                                  AB
+                                </button>
+                              ) : row.is_absent ? (
+                                <span className="shrink-0 rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold text-rose-700">
+                                  AB
+                                </span>
+                              ) : null}
+                            </div>
+                            {row.is_absent ? (
+                              <div className="space-y-0.5 rounded border border-rose-200 bg-rose-50/70 px-1.5 py-1">
+                                <span className="block text-[9px] font-bold text-rose-700">
+                                  Absent (-1 behaviour pt on save) • Replacement:
+                                </span>
+                                <input
+                                  type="text"
+                                  size={1}
+                                  list={datalistId}
+                                  value={row.replacement_name ?? ""}
+                                  title={row.replacement_name || undefined}
+                                  disabled={!canEdit}
+                                  onChange={(e) =>
+                                    handleUpdateObsRow(row.id, "replacement_name", e.target.value)
+                                  }
+                                  placeholder="Assign replacement student..."
+                                  aria-label={`Row ${idx + 1} Replacement Student`}
+                                  className="hide-datalist-arrow block w-full min-w-0 rounded border border-rose-200 bg-white px-1.5 py-0.5 text-[11px] font-semibold text-slate-900 focus:border-blue-600 focus:outline-none"
+                                />
+                              </div>
+                            ) : null}
+                          </div>
                         </td>
 
                         <td className="border border-slate-800 p-1">
