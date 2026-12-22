@@ -1322,15 +1322,15 @@ export function LdpObservationRegisterSection() {
               })()}
             </div>
             <div className="w-full overflow-x-auto rounded-lg border border-slate-300 pb-1">
-              <table className="w-full min-w-[1520px] table-fixed border-collapse text-xs">
+              <table className="w-full min-w-[1620px] table-fixed border-collapse text-xs">
                 <colgroup>
                   <col style={{ width: "58px" }} />
                   <col style={{ width: "248px" }} />
                   <col style={{ width: "176px" }} />
                   {LDP_RUBRIC_COLUMNS.map((col) => (
-                    <col key={col.key} style={{ width: "86px" }} />
+                    <col key={col.key} style={{ width: "100px" }} />
                   ))}
-                  <col style={{ width: "100px" }} />
+                  <col style={{ width: "104px" }} />
                   <col style={{ width: "228px" }} />
                   <col className="print:hidden" style={{ width: "82px" }} />
                   {canEdit ? <col className="print:hidden" style={{ width: "40px" }} /> : null}
@@ -1349,7 +1349,7 @@ export function LdpObservationRegisterSection() {
                     {LDP_RUBRIC_COLUMNS.map((col) => (
                       <th
                         key={col.key}
-                        className="border border-slate-300 px-1.5 py-2.5 text-center text-[11px] font-extrabold leading-tight whitespace-normal normal-case tracking-normal text-slate-900"
+                        className="border border-slate-300 px-1.5 py-2.5 text-center text-[11px] font-extrabold leading-tight whitespace-normal break-words normal-case tracking-normal text-slate-900"
                       >
                         <div>{col.shortLabel}</div>
                         <div className="mt-0.5 text-[10px] font-bold text-slate-600">

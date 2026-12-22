@@ -74,7 +74,7 @@ export const LDP_RUBRIC_COLUMNS: LdpRubricColumnMeta[] = [
   {
     key: "body_of_talk",
     label: "Body Of Talk/Speech",
-    shortLabel: "Body Of Talk/Speech",
+    shortLabel: "Body of Talk / Speech",
     maxMarks: 2,
   },
   { key: "stage_presence", label: "Stage Presence", shortLabel: "Stage Presence", maxMarks: 2 },
@@ -82,7 +82,7 @@ export const LDP_RUBRIC_COLUMNS: LdpRubricColumnMeta[] = [
   {
     key: "delivery",
     label: "Performance/Delivery",
-    shortLabel: "Performance/Delivery",
+    shortLabel: "Performance / Delivery",
     maxMarks: 3,
   },
 ];
