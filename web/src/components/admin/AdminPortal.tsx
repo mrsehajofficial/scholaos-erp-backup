@@ -27,6 +27,7 @@ import {
 } from "@/components/admin/AdminOperationsSections";
 import { AdminSettingsAndProfileFields } from "@/components/admin/AdminSettingsAndProfileFields";
 import { AdminStaffSection } from "@/components/admin/AdminStaffSection";
+import { AdminStudentAttendanceSection } from "@/components/admin/AdminStudentAttendanceSection";
 import { SuperAdminForensicsPanel } from "@/components/admin/SuperAdminForensicsPanel";
 import { SuperAdminPortal } from "@/components/super-admin/SuperAdminPortal";
 import { TeacherPerformanceBoard } from "@/components/performance/TeacherPerformanceBoard";
@@ -159,6 +160,8 @@ export function AdminPortal({
       return <DailyHomeworkSection roleMode="admin" />;
     case "syllabus":
       return <SyllabusTrackingSection roleMode="admin" canApproveMarks={canManageAdmins} />;
+      case "student_attendance":
+        return <AdminStudentAttendanceSection />;
       case "attendance":
         return <AdminStaffSection initialSubPage="attendance" attendanceOnly={true} />;
       case "teacher_performance":

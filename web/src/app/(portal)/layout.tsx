@@ -70,6 +70,8 @@ const NAV_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   registers: BookMarked,
   syllabus: ListChecks,
   attendance: CheckSquare,
+  student_attendance: ClipboardCheck,
+  daily_attendance: ClipboardCheck,
   teacher_performance: BarChart3,
   my_attendance: CheckSquare,
   behaviour: HeartHandshake,
