@@ -1487,7 +1487,7 @@ ${sec.items
                         <p className="text-[11px] text-slate-500">
                           Endpoint:{" "}
                           <code className="rounded bg-slate-100 px-1 py-0.5 font-mono text-[10px] text-slate-700">
-                            https://www.alots.io/{cfgMetaVer.trim() || "v21.0"}/
+                            https://alots.io/{cfgMetaVer.trim() || "v21.0"}/
                             {cfgMetaPid.trim() || "{phoneNumberId}"}/messages
                           </code>{" "}
                           (HTTP Bearer auth, Meta Cloud API JSON format).

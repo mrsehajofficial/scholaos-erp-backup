@@ -256,7 +256,7 @@ def _send_whatsapp_sync(cfg: dict[str, Any], to_phone: str, message: str) -> dic
         ver = (cfg.get("meta_api_version") or "v21.0").strip().strip("/")
         pid = str(cfg["meta_phone_number_id"]).strip()
         tok = str(cfg["meta_access_token"]).strip()
-        base = "https://www.alots.io" if prov == "alots_io" else "https://graph.facebook.com"
+        base = "https://alots.io" if prov == "alots_io" else "https://graph.facebook.com"
         url = f"{base}/{ver}/{urllib.parse.quote(pid)}/messages"
         headers["Authorization"] = tok if tok.lower().startswith("bearer ") else f"Bearer {tok}"
         payload = {
