@@ -857,49 +857,40 @@ export function SubjectTeacherDiarySection() {
           </div>
         )}
 
-        {/* Quick 8-Page Strip */}
-        <div className="flex gap-1.5 overflow-x-auto border-t border-slate-200 pt-2.5">
-          <button
-            type="button"
-            onClick={() => setActiveView("index")}
-            className={`shrink-0 cursor-pointer rounded-md px-2.5 py-1.5 text-xs font-bold transition ${
-              activeView === "index"
-                ? "bg-slate-900 text-white"
-                : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-            }`}
+        {/* Compact Section Selector (Minutes of Meeting moved to sidebar -> Meetings) */}
+        <div className="flex flex-wrap items-center gap-2 border-t border-slate-200 pt-2.5">
+          <label
+            htmlFor="diary-section-selector"
+            className="text-xs font-semibold text-slate-600"
           >
-            {allocations.length === 0 ? "← Back" : "Index"}
-          </button>
-          {SUBJECT_DIARY_INDEX_PAGES.filter(
-            (pg) => allocations.length > 0 || pg.id === "minutes_of_meeting",
-          ).map((pg) => {
-            const isSaved =
-              pg.id === "minutes_of_meeting"
-                ? Boolean(workspace?.sheets_by_page.minutes_of_meeting ?? generalMinutesSheet)
-                : Boolean(workspace?.sheets_by_page[pg.id]);
-            const isCurrent = activeView === pg.id;
-            return (
-              <button
-                key={pg.id}
-                type="button"
-                onClick={() => setActiveView(pg.id)}
-                className={`inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs font-semibold transition ${
-                  isCurrent
-                    ? "border-blue-600 bg-blue-600 text-white"
-                    : isSaved
-                      ? "border-emerald-200 bg-emerald-50/70 text-emerald-900 hover:bg-emerald-100/70"
-                      : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
-                }`}
-              >
-                <span>
-                  {pg.srNo}. {pg.shortTitle}
-                </span>
-                {isSaved ? (
-                  <Check className={`h-3 w-3 ${isCurrent ? "text-white" : "text-emerald-600"}`} />
-                ) : null}
-              </button>
-            );
-          })}
+            Diary Section:
+          </label>
+          <select
+            id="diary-section-selector"
+            value={activeView}
+            onChange={(e) => setActiveView(e.target.value as "index" | SubjectDiaryPageId)}
+            className="h-9 min-w-[240px] rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-900 shadow-xs focus:border-blue-600 focus:outline-none"
+          >
+            <option value="index">Index (All 7 Subject Sections)</option>
+            {SUBJECT_DIARY_INDEX_PAGES.filter((pg) => pg.id !== "minutes_of_meeting").map((pg) => {
+              const isSaved = Boolean(workspace?.sheets_by_page[pg.id]);
+              return (
+                <option key={pg.id} value={pg.id}>
+                  {pg.srNo}. {pg.title}
+                  {isSaved ? " ✓" : ""}
+                </option>
+              );
+            })}
+          </select>
+          {activeView !== "index" ? (
+            <button
+              type="button"
+              onClick={() => setActiveView("index")}
+              className="cursor-pointer rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+            >
+              ← Back to Index
+            </button>
+          ) : null}
         </div>
       </Card>
 
@@ -960,11 +951,9 @@ export function SubjectTeacherDiarySection() {
                 </tr>
               </thead>
               <tbody>
-                {SUBJECT_DIARY_INDEX_PAGES.map((pg) => {
-                  const saved =
-                    pg.id === "minutes_of_meeting"
-                      ? Boolean(workspace.sheets_by_page.minutes_of_meeting ?? generalMinutesSheet)
-                      : Boolean(workspace.sheets_by_page[pg.id]);
+                {SUBJECT_DIARY_INDEX_PAGES.filter((pg) => pg.id !== "minutes_of_meeting").map(
+                  (pg) => {
+                    const saved = Boolean(workspace.sheets_by_page[pg.id]);
                   return (
                     <tr
                       key={pg.id}

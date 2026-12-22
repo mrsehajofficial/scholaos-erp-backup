@@ -540,39 +540,7 @@ export function ClassRecordRegisterSection({
         }
       />
 
-      {/* Principal / Admin Multi-Section Overview Strip (Desktop/Tablet) */}
-      {isInspector && sections.length > 1 ? (
-        <div className="hidden sm:flex gap-2 overflow-x-auto pb-1 print:hidden">
-          {sections.map((sec) => {
-            const active = sec.section_id === selectedSectionId;
-            return (
-              <button
-                key={sec.section_id}
-                type="button"
-                onClick={() => {
-                  if (!confirmDiscardIfDirty()) return;
-                  setSelectedSectionId(sec.section_id);
-                }}
-                className={`shrink-0 cursor-pointer rounded-xl border px-3.5 py-2 text-left transition-all ${
-                  active
-                    ? "border-blue-600 bg-blue-50/90 shadow-xs"
-                    : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50"
-                }`}
-              >
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-extrabold text-slate-900">{sec.label}</span>
-                  <Badge tone={sec.updated_pages_count > 0 ? "green" : "neutral"}>
-                    {sec.updated_pages_count}/{sec.total_pages_count}
-                  </Badge>
-                </div>
-                <p className="mt-0.5 text-[11px] text-slate-500">
-                  Incharge: {sec.incharge_name ?? "Unassigned"} • {sec.student_count} students
-                </p>
-              </button>
-            );
-          })}
-        </div>
-      ) : null}
+      {/* Section selection is handled by the compact dropdown selector in the header */}
 
       {/* Read-Only Inspection Notice for Principal / Admin */}
       {workspace && !canEdit ? (

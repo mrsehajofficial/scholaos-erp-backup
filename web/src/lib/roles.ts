@@ -35,6 +35,7 @@ const ADMIN_NAV: RoleNavItem[] = [
   { id: "hiring", label: "Hiring", section: "Finance & Operations" },
   { id: "gallery", label: "Gallery", section: "Campus" },
   { id: "notifications", label: "Notifications", section: "Communication" },
+  { id: "meetings", label: "Meetings", section: "Communication" },
   { id: "reports", label: "Reports", section: "Communication" },
   { id: "settings", label: "Settings", section: "Administration" },
   { id: "profile", label: "Profile", section: "Account" },
@@ -44,6 +45,7 @@ const TEACHER_NAV: RoleNavItem[] = [
   { id: "dashboard", label: "Dashboard", section: "Overview" },
   { id: "ai_assistant", label: "AI Assistant", section: "Overview" },
   { id: "my_students", label: "My Students", section: "Classroom" },
+  { id: "daily_attendance", label: "Daily Attendance", section: "Classroom" },
   { id: "behaviour", label: "Behaviour", section: "Classroom" },
   { id: "my_attendance", label: "My Attendance", section: "Classroom" },
   { id: "my_schedule", label: "My Schedule", section: "Classroom" },
@@ -55,6 +57,7 @@ const TEACHER_NAV: RoleNavItem[] = [
   { id: "fees", label: "Fees", section: "Finance" },
   { id: "my_performance", label: "My Performance", section: "Analytics" },
   { id: "notifications", label: "Notifications", section: "Communication" },
+  { id: "meetings", label: "Meetings", section: "Communication" },
   { id: "profile", label: "Profile", section: "Account" },
 ];
 
@@ -79,6 +82,7 @@ const RECEPTIONIST_NAV: RoleNavItem[] = [
   { id: "attendance", label: "Teacher Attendance", section: "Academics" },
   { id: "my_performance", label: "My Performance", section: "Analytics" },
   { id: "notifications", label: "Notifications", section: "Communication" },
+  { id: "meetings", label: "Meetings", section: "Communication" },
   { id: "profile", label: "Profile", section: "Account" },
 ];
 

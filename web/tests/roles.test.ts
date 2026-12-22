@@ -30,6 +30,7 @@ describe("Distinct Role Workspace Registry", () => {
       "dashboard",
       "ai_assistant",
       "my_students",
+      "daily_attendance",
       "behaviour",
       "my_attendance",
       "my_schedule",
@@ -41,13 +42,15 @@ describe("Distinct Role Workspace Registry", () => {
       "fees",
       "my_performance",
       "notifications",
+      "meetings",
       "profile",
     ]);
     expect(teacherNav).not.toContain("salary");
     expect(teacherNav).not.toContain("users");
 
     const adminNav = getRoleWorkspaceConfig("school_admin").navItems.map((i) => i.id);
-    expect(adminNav).toHaveLength(24);
+    expect(adminNav).toHaveLength(25);
+    expect(adminNav).toContain("meetings");
     expect(adminNav).toContain("teacher_performance");
     expect(adminNav).not.toContain("security_forensics");
     expect(adminNav).not.toContain("platform_console");
@@ -84,6 +87,7 @@ describe("Distinct Role Workspace Registry", () => {
       "attendance",
       "my_performance",
       "notifications",
+      "meetings",
       "profile",
     ]);
     expect(receptionistNav).not.toContain("staff");
