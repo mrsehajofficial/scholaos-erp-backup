@@ -83,31 +83,31 @@ function renderCopy(d: PrintableReceiptData, copyLabel: string): string {
 export function buildLandscapeReceiptHtml(d: PrintableReceiptData): string {
   return `<!doctype html><html><head><title>${esc(d.receiptNumber)}</title>
 <style>
-@page{size:A5 landscape;margin:6mm}
+@page{size:A5 landscape;margin:4mm}
 *{box-sizing:border-box}
-body{font-family:Arial,Helvetica,sans-serif;color:#0f172a;margin:10px}
-.sheet{display:grid;grid-template-columns:1fr 1fr;gap:0;width:100%;max-width:198mm;margin:0 auto}
-.copy{padding:8px 10px;border:1px solid #cbd5e1;break-inside:avoid;page-break-inside:avoid}
+body{font-family:Arial,Helvetica,sans-serif;color:#0f172a;margin:8px}
+.sheet{display:grid;grid-template-columns:1fr 1fr;gap:0;width:100%;max-width:202mm;margin:0 auto;break-inside:avoid;page-break-inside:avoid}
+.copy{padding:5px 8px;border:1px solid #cbd5e1;break-inside:avoid;page-break-inside:avoid}
 .copy:first-child{border-right:2px dashed #64748b}
 .copy:last-child{border-left:none}
-.h{border-bottom:1.5px solid #0f172a;padding-bottom:5px;margin-bottom:6px}
-.h-top{display:flex;align-items:center;justify-content:space-between;gap:6px}
-.brand{display:flex;align-items:center;gap:7px;min-width:0}
-.logo{height:30px;width:auto;max-width:60px;object-fit:contain;flex-shrink:0}
+.h{border-bottom:1.5px solid #0f172a;padding-bottom:3px;margin-bottom:4px}
+.h-top{display:flex;align-items:center;justify-content:space-between;gap:5px}
+.brand{display:flex;align-items:center;gap:6px;min-width:0}
+.logo{height:24px;width:auto;max-width:52px;object-fit:contain;flex-shrink:0}
 .brand-text{min-width:0}
-.h h1{margin:0;font-size:12px;line-height:1.15}
-.h p{margin:1px 0 0;font-size:8.5px;color:#475569}
-.h p.contact{font-size:7.5px;color:#64748b}
-.foot{margin-top:5px;border-top:1px dashed #94a3b8;padding-top:3px;font-size:7.5px;color:#475569;text-align:center}
-.badge{font-size:7.5px;font-weight:700;letter-spacing:.04em;padding:1.5px 5px;border:1px solid #0f172a;border-radius:3px;white-space:nowrap;flex-shrink:0}
-table{width:100%;border-collapse:collapse;font-size:8.5px;line-height:1.25}
-td{padding:2.5px 5px;border:1px solid #cbd5e1;vertical-align:top;word-break:break-word}
-td.k{width:38%;background:#f8fafc;font-weight:600}
-.tot{margin-top:6px;text-align:right;font-size:11px;font-weight:700}
-.sig{margin-top:18px;display:flex;justify-content:space-between;font-size:8.5px;color:#475569}
+.h h1{margin:0;font-size:11px;line-height:1.1}
+.h p{margin:1px 0 0;font-size:7.5px;line-height:1.15;color:#475569}
+.h p.contact{font-size:6.8px;line-height:1.15;color:#64748b}
+.foot{margin-top:3px;border-top:1px dashed #94a3b8;padding-top:2px;font-size:6.8px;line-height:1.15;color:#475569;text-align:center}
+.badge{font-size:6.8px;font-weight:700;letter-spacing:.04em;padding:1px 4px;border:1px solid #0f172a;border-radius:2px;white-space:nowrap;flex-shrink:0}
+table{width:100%;border-collapse:collapse;font-size:7.5px;line-height:1.15}
+td{padding:1.8px 4px;border:1px solid #cbd5e1;vertical-align:top;word-break:break-word}
+td.k{width:37%;background:#f8fafc;font-weight:600;white-space:nowrap}
+.tot{margin-top:4px;text-align:right;font-size:9.5px;font-weight:700}
+.sig{margin-top:14px;display:flex;justify-content:space-between;font-size:7.5px;color:#475569}
 @media print{
-  html,body{width:210mm;height:148mm;margin:0;padding:0}
-  .sheet{max-width:none;width:100%}
+  html,body{margin:0;padding:0;height:auto;overflow:hidden}
+  .sheet{max-width:none;width:100%;page-break-after:avoid;break-after:avoid}
 }
 </style></head><body>
 <div class="sheet">
