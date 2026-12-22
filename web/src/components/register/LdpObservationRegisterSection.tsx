@@ -6,6 +6,7 @@ import {
   Calendar,
   CheckCircle2,
   ClipboardList,
+  Phone,
   Plus,
   Printer,
   RefreshCw,
@@ -51,6 +52,7 @@ function makeEmptyObservationRow(index: number, task = ""): LdpObservationRow {
     is_absent: false,
     replacement_student_id: "",
     replacement_name: "",
+    remark: "",
     entry_on_stage: "",
     intro: "",
     topical_statement: "",
@@ -126,6 +128,7 @@ function normalizeObservationRowsFromSaved(entriesJson: Record<string, unknown>)
       is_absent: Boolean(r.is_absent),
       replacement_student_id: String(r.replacement_student_id ?? ""),
       replacement_name: String(r.replacement_name ?? ""),
+      remark: String(r.remark ?? ""),
       entry_on_stage: String(r.entry_on_stage ?? ""),
       intro: String(r.intro ?? ""),
       topical_statement: String(r.topical_statement ?? ""),
@@ -603,6 +606,16 @@ export function LdpObservationRegisterSection() {
         });
         setSaveNotice(`Saved Monthly LDP Duty Roster (${dutyMonthLabel}).`);
       } else {
+        const presentRemarks = obsRows.filter(
+          (r) => !r.is_absent && Boolean((r.remark ?? "").trim()),
+        ).length;
+        if (presentRemarks < 4) {
+          setActionError(
+            `Please enter at least 4 remarks for present students before submitting the LDP observation mark sheet (currently ${presentRemarks}/4 filled).`,
+          );
+          setSaving(false);
+          return;
+        }
         const key = slugifyLdpSheetKey(activeObsKey || `obs-${obsDateDisplay || todayIso}`);
         const validIso = /^\d{4}-\d{2}-\d{2}$/.test(obsIsoDate) ? obsIsoDate : null;
         const saved = await saveLdpSheet(secId, "observation", key, {
@@ -1331,6 +1344,12 @@ export function LdpObservationRegisterSection() {
                       <div>Total Marks</div>
                       <div className="mt-0.5 text-[11px]">(15)</div>
                     </th>
+                    <th className="border border-slate-800 px-2 py-2 text-left text-xs font-extrabold whitespace-normal normal-case tracking-normal text-slate-900 min-w-[140px]">
+                      Remark
+                    </th>
+                    <th className="border border-slate-800 px-1.5 py-2 text-center text-xs font-extrabold whitespace-normal normal-case tracking-normal text-slate-900 print:hidden">
+                      Call
+                    </th>
                     {canEdit ? (
                       <th className="border border-slate-800 p-1 text-center text-xs normal-case tracking-normal print:hidden">
                         ×
@@ -1362,22 +1381,44 @@ export function LdpObservationRegisterSection() {
                         <td className="border border-slate-800 p-1">
                           <div className="space-y-1">
                             <div className="flex items-center gap-1">
-                              <input
-                                type="text"
-                                size={1}
-                                list={datalistId}
-                                value={row.name}
-                                title={row.name || undefined}
+                              <select
+                                value={row.student_id || ""}
                                 disabled={!canEdit}
-                                onChange={(e) => handleUpdateObsRow(row.id, "name", e.target.value)}
-                                placeholder="Select or type student..."
                                 aria-label={`Row ${idx + 1} Student Name`}
-                                className={`hide-datalist-arrow block w-full min-w-0 truncate bg-transparent px-1.5 py-1 text-xs font-bold focus:bg-blue-50 focus:text-clip focus:outline-none ${
+                                onChange={(e) => {
+                                  const sid = e.target.value;
+                                  const stObj = (workspace?.students ?? []).find(
+                                    (s) => s.student_id === sid,
+                                  );
+                                  setObsRows((prev) =>
+                                    prev.map((r) =>
+                                      r.id === row.id
+                                        ? {
+                                            ...r,
+                                            student_id: sid,
+                                            name: stObj?.display_name ?? "",
+                                            roll_no:
+                                              stObj?.roll_number != null
+                                                ? String(stObj.roll_number)
+                                                : r.roll_no,
+                                          }
+                                        : r,
+                                    ),
+                                  );
+                                }}
+                                className={`block h-7 w-full min-w-[130px] rounded border border-slate-200 bg-white px-1.5 text-xs font-bold focus:border-blue-600 focus:outline-none disabled:bg-slate-50 ${
                                   row.is_absent
-                                    ? "text-rose-600 line-through"
+                                    ? "text-rose-600 line-through border-rose-300 bg-rose-50/60"
                                     : "text-slate-900"
                                 }`}
-                              />
+                              >
+                                <option value="">Select student...</option>
+                                {(workspace?.students ?? []).map((st) => (
+                                  <option key={st.student_id} value={st.student_id}>
+                                    {st.display_name}
+                                  </option>
+                                ))}
+                              </select>
                               {canEdit ? (
                                 <button
                                   type="button"
@@ -1385,9 +1426,9 @@ export function LdpObservationRegisterSection() {
                                   title={
                                     row.is_absent
                                       ? "Mark student present"
-                                      : "Mark student absent (-1 behaviour point & assign replacement)"
+                                      : "Mark student absent (-1 behaviour point & assign next student)"
                                   }
-                                  className={`shrink-0 cursor-pointer rounded px-1.5 py-0.5 text-[10px] font-bold transition print:hidden ${
+                                  className={`shrink-0 cursor-pointer rounded px-1.5 py-1 text-[10px] font-bold transition print:hidden ${
                                     row.is_absent
                                       ? "bg-rose-600 text-white hover:bg-rose-700"
                                       : "border border-slate-200 bg-slate-50 text-slate-500 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700"
@@ -1402,24 +1443,42 @@ export function LdpObservationRegisterSection() {
                               ) : null}
                             </div>
                             {row.is_absent ? (
-                              <div className="space-y-0.5 rounded border border-rose-200 bg-rose-50/70 px-1.5 py-1">
+                              <div className="space-y-1 rounded border border-rose-200 bg-rose-50/80 px-1.5 py-1">
                                 <span className="block text-[9px] font-bold text-rose-700">
-                                  Absent (-1 behaviour pt on save) • Replacement:
+                                  {row.name || "Student"} is Absent (-1 pt) — Next student selected:
                                 </span>
-                                <input
-                                  type="text"
-                                  size={1}
-                                  list={datalistId}
-                                  value={row.replacement_name ?? ""}
-                                  title={row.replacement_name || undefined}
+                                <select
+                                  value={row.replacement_student_id || ""}
                                   disabled={!canEdit}
-                                  onChange={(e) =>
-                                    handleUpdateObsRow(row.id, "replacement_name", e.target.value)
-                                  }
-                                  placeholder="Assign replacement student..."
                                   aria-label={`Row ${idx + 1} Replacement Student`}
-                                  className="hide-datalist-arrow block w-full min-w-0 rounded border border-rose-200 bg-white px-1.5 py-0.5 text-[11px] font-semibold text-slate-900 focus:border-blue-600 focus:outline-none"
-                                />
+                                  onChange={(e) => {
+                                    const rsid = e.target.value;
+                                    const rst = (workspace?.students ?? []).find(
+                                      (s) => s.student_id === rsid,
+                                    );
+                                    setObsRows((prev) =>
+                                      prev.map((r) =>
+                                        r.id === row.id
+                                          ? {
+                                              ...r,
+                                              replacement_student_id: rsid,
+                                              replacement_name: rst?.display_name ?? "",
+                                            }
+                                          : r,
+                                      ),
+                                    );
+                                  }}
+                                  className="block h-7 w-full min-w-0 rounded border border-rose-300 bg-white px-1.5 text-[11px] font-semibold text-slate-900 focus:border-blue-600 focus:outline-none"
+                                >
+                                  <option value="">Select next student...</option>
+                                  {(workspace?.students ?? [])
+                                    .filter((st) => st.student_id !== row.student_id)
+                                    .map((st) => (
+                                      <option key={st.student_id} value={st.student_id}>
+                                        {st.display_name}
+                                      </option>
+                                    ))}
+                                </select>
                               </div>
                             ) : null}
                           </div>
@@ -1465,6 +1524,44 @@ export function LdpObservationRegisterSection() {
 
                         <td className="border border-slate-800 bg-amber-50/60 px-2 py-1 text-center text-xs font-black text-slate-900">
                           {rowTotal !== null ? rowTotal : "—"}
+                        </td>
+
+                        <td className="border border-slate-800 p-1">
+                          <input
+                            type="text"
+                            size={1}
+                            value={row.remark ?? ""}
+                            disabled={!canEdit}
+                            onChange={(e) => handleUpdateObsRow(row.id, "remark", e.target.value)}
+                            placeholder={row.is_absent ? "Absent (optional)" : "Enter remark..."}
+                            aria-label={`Row ${idx + 1} Remark`}
+                            className="block h-7 w-full min-w-[120px] rounded border border-slate-200 bg-white px-1.5 text-[11px] text-slate-900 focus:border-blue-600 focus:outline-none disabled:bg-slate-50"
+                          />
+                        </td>
+
+                        <td className="border border-slate-800 p-1 text-center print:hidden">
+                          {(() => {
+                            const callSid =
+                              row.is_absent && row.replacement_student_id
+                                ? row.replacement_student_id
+                                : row.student_id;
+                            const callSt = (workspace?.students ?? []).find(
+                              (s) => s.student_id === callSid,
+                            );
+                            const phone = (callSt?.phone ?? "").trim();
+                            return phone ? (
+                              <a
+                                href={`tel:${phone}`}
+                                title={`Call ${callSt?.display_name ?? "parent"} (${phone})`}
+                                className="inline-flex h-7 items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2 text-[11px] font-bold text-emerald-700 hover:bg-emerald-100"
+                              >
+                                <Phone className="h-3 w-3" />
+                                Call
+                              </a>
+                            ) : (
+                              <span className="text-[11px] text-slate-400">—</span>
+                            );
+                          })()}
                         </td>
 
                         {canEdit ? (

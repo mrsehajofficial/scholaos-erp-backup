@@ -447,6 +447,23 @@ async def upsert_ldp_sheet(
 
     if page_type == "observation":
         obs_rows = (payload.entries_json or {}).get("rows") or []
+        present_remarks_count = sum(
+            1
+            for r in obs_rows
+            if isinstance(r, dict)
+            and not r.get("is_absent")
+            and str(r.get("remark") or "").strip()
+        )
+        if present_remarks_count < 4:
+            raise AppError(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                error_type="ldp_remarks_required",
+                title="Remarks Required",
+                detail=(
+                    "Please enter at least 4 remarks for present students before submitting "
+                    f"the LDP observation mark sheet (currently {present_remarks_count}/4 filled)."
+                ),
+            )
         obs_date = payload.sheet_date or date.today()
         section_students = await _load_sorted_section_students(
             session, school_id, acad_session.id, sec.id

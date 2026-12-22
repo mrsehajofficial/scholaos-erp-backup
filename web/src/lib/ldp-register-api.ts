@@ -102,6 +102,7 @@ export interface LdpObservationRow {
   is_absent?: boolean;
   replacement_student_id?: string;
   replacement_name?: string;
+  remark?: string;
   entry_on_stage: string;
   intro: string;
   topical_statement: string;
