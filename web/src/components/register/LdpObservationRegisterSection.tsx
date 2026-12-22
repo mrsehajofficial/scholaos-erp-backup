@@ -1378,9 +1378,21 @@ export function LdpObservationRegisterSection() {
                 <tbody>
                   {obsRows.map((row, idx) => {
                     const rowTotal = computeLdpRowTotal(row);
+                    const replStudent = row.replacement_student_id
+                      ? (workspace?.students ?? []).find(
+                          (s) => s.student_id === row.replacement_student_id,
+                        )
+                      : undefined;
+                    const primaryStudent = row.student_id
+                      ? (workspace?.students ?? []).find((s) => s.student_id === row.student_id)
+                      : undefined;
+                    const primaryPhone = (primaryStudent?.phone ?? "").trim();
+                    const replPhone = (replStudent?.phone ?? "").trim();
+
                     return (
-                      <tr key={row.id} className="hover:bg-blue-50/30">
-                        <td className="sticky left-0 z-10 border border-slate-300 bg-white p-1">
+                      <React.Fragment key={row.id}>
+                      <tr className={row.is_absent ? "bg-rose-50/40" : "hover:bg-blue-50/30"}>
+                        <td className={`sticky left-0 z-10 border border-slate-300 p-1 ${row.is_absent ? "bg-rose-50" : "bg-white"}`}>
                           <input
                             type="text"
                             size={1}
@@ -1395,7 +1407,7 @@ export function LdpObservationRegisterSection() {
                           />
                         </td>
 
-                        <td className="sticky left-[58px] z-10 border border-slate-300 bg-white p-1.5 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.06)]">
+                        <td className={`sticky left-[58px] z-10 border border-slate-300 p-1.5 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.06)] ${row.is_absent ? "bg-rose-50" : "bg-white"}`}>
                           <div className="space-y-1">
                             <div className="flex items-center gap-1">
                               <select
@@ -1423,10 +1435,10 @@ export function LdpObservationRegisterSection() {
                                     ),
                                   );
                                 }}
-                                className={`block h-7 w-full min-w-[130px] rounded border border-slate-200 bg-white px-1.5 text-xs font-bold focus:border-blue-600 focus:outline-none disabled:bg-slate-50 ${
+                                className={`block h-7 w-full min-w-[130px] rounded border bg-white px-1.5 text-xs font-bold focus:border-blue-600 focus:outline-none disabled:bg-slate-50 ${
                                   row.is_absent
-                                    ? "text-rose-600 line-through border-rose-300 bg-rose-50/60"
-                                    : "text-slate-900"
+                                    ? "text-rose-700 line-through border-rose-300"
+                                    : "border-slate-200 text-slate-900"
                                 }`}
                               >
                                 <option value="">Select student...</option>
@@ -1443,7 +1455,7 @@ export function LdpObservationRegisterSection() {
                                   title={
                                     row.is_absent
                                       ? "Mark student present"
-                                      : "Mark student absent (-1 behaviour point & assign next student)"
+                                      : "Mark student absent (-1 behaviour point & open replacement sub-row)"
                                   }
                                   className={`shrink-0 cursor-pointer rounded px-1.5 py-1 text-[10px] font-bold transition print:hidden ${
                                     row.is_absent
@@ -1460,48 +1472,14 @@ export function LdpObservationRegisterSection() {
                               ) : null}
                             </div>
                             {row.is_absent ? (
-                              <div className="space-y-1 rounded border border-rose-200 bg-rose-50/80 px-1.5 py-1">
-                                <span className="block text-[9px] font-bold text-rose-700">
-                                  {row.name || "Student"} is Absent (-1 pt) — Next student selected:
-                                </span>
-                                <select
-                                  value={row.replacement_student_id || ""}
-                                  disabled={!canEdit}
-                                  aria-label={`Row ${idx + 1} Replacement Student`}
-                                  onChange={(e) => {
-                                    const rsid = e.target.value;
-                                    const rst = (workspace?.students ?? []).find(
-                                      (s) => s.student_id === rsid,
-                                    );
-                                    setObsRows((prev) =>
-                                      prev.map((r) =>
-                                        r.id === row.id
-                                          ? {
-                                              ...r,
-                                              replacement_student_id: rsid,
-                                              replacement_name: rst?.display_name ?? "",
-                                            }
-                                          : r,
-                                      ),
-                                    );
-                                  }}
-                                  className="block h-7 w-full min-w-0 rounded border border-rose-300 bg-white px-1.5 text-[11px] font-semibold text-slate-900 focus:border-blue-600 focus:outline-none"
-                                >
-                                  <option value="">Select next student...</option>
-                                  {(workspace?.students ?? [])
-                                    .filter((st) => st.student_id !== row.student_id)
-                                    .map((st) => (
-                                      <option key={st.student_id} value={st.student_id}>
-                                        {st.display_name}
-                                      </option>
-                                    ))}
-                                </select>
-                              </div>
+                              <span className="block text-[10px] font-semibold text-rose-700">
+                                Absent on {obsDateDisplay || obsIsoDate} • -1 behaviour pt
+                              </span>
                             ) : null}
                           </div>
                         </td>
 
-                        <td className="border border-slate-800 p-1">
+                        <td className="border border-slate-300 p-1">
                           <input
                             type="text"
                             size={1}
@@ -1516,73 +1494,84 @@ export function LdpObservationRegisterSection() {
                           />
                         </td>
 
-                        {LDP_RUBRIC_COLUMNS.map((col) => (
-                          <td key={col.key} className="border border-slate-800 p-1">
-                            <input
-                              type="number"
-                              min={0}
-                              max={col.maxMarks}
-                              step={0.5}
-                              value={row[col.key]}
-                              disabled={!canEdit}
-                              onChange={(e) =>
-                                handleUpdateRubricScore(
-                                  row.id,
-                                  col.key,
-                                  col.maxMarks,
-                                  e.target.value,
-                                )
-                              }
-                              aria-label={`Row ${idx + 1} ${col.label}`}
-                              className="block w-full min-w-0 bg-transparent px-1 py-1 text-center text-xs font-semibold text-slate-900 focus:bg-blue-50 focus:outline-none"
-                            />
-                          </td>
-                        ))}
-
-                        <td className="border border-slate-800 bg-amber-50/60 px-2 py-1 text-center text-xs font-black text-slate-900">
-                          {rowTotal !== null ? rowTotal : "—"}
-                        </td>
-
-                        <td className="border border-slate-800 p-1">
-                          <input
-                            type="text"
-                            size={1}
-                            value={row.remark ?? ""}
-                            disabled={!canEdit}
-                            onChange={(e) => handleUpdateObsRow(row.id, "remark", e.target.value)}
-                            placeholder={row.is_absent ? "Absent (optional)" : "Enter remark..."}
-                            aria-label={`Row ${idx + 1} Remark`}
-                            className="block h-7 w-full min-w-[120px] rounded border border-slate-200 bg-white px-1.5 text-[11px] text-slate-900 focus:border-blue-600 focus:outline-none disabled:bg-slate-50"
-                          />
-                        </td>
-
-                        <td className="border border-slate-800 p-1 text-center print:hidden">
-                          {(() => {
-                            const callSid =
-                              row.is_absent && row.replacement_student_id
-                                ? row.replacement_student_id
-                                : row.student_id;
-                            const callSt = (workspace?.students ?? []).find(
-                              (s) => s.student_id === callSid,
-                            );
-                            const phone = (callSt?.phone ?? "").trim();
-                            return phone ? (
-                              <a
-                                href={`tel:${phone}`}
-                                title={`Call ${callSt?.display_name ?? "parent"} (${phone})`}
-                                className="inline-flex h-7 items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2 text-[11px] font-bold text-emerald-700 hover:bg-emerald-100"
+                        {row.is_absent
+                          ? LDP_RUBRIC_COLUMNS.map((col) => (
+                              <td
+                                key={col.key}
+                                className="border border-slate-300 bg-rose-50/50 px-1 py-1.5 text-center text-[11px] font-bold text-rose-400"
                               >
-                                <Phone className="h-3 w-3" />
-                                Call
-                              </a>
-                            ) : (
-                              <span className="text-[11px] text-slate-400">—</span>
-                            );
-                          })()}
+                                AB
+                              </td>
+                            ))
+                          : LDP_RUBRIC_COLUMNS.map((col) => (
+                              <td key={col.key} className="border border-slate-300 p-1">
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={col.maxMarks}
+                                  step={0.5}
+                                  value={row[col.key]}
+                                  disabled={!canEdit}
+                                  onChange={(e) =>
+                                    handleUpdateRubricScore(
+                                      row.id,
+                                      col.key,
+                                      col.maxMarks,
+                                      e.target.value,
+                                    )
+                                  }
+                                  aria-label={`Row ${idx + 1} ${col.label}`}
+                                  className="block w-full min-w-0 bg-transparent px-1 py-1 text-center text-xs font-semibold text-slate-900 focus:bg-blue-50 focus:outline-none"
+                                />
+                              </td>
+                            ))}
+
+                        <td
+                          className={`border border-slate-300 px-2 py-1 text-center text-xs font-black ${
+                            row.is_absent
+                              ? "bg-rose-100/70 text-rose-700"
+                              : "bg-amber-50/60 text-slate-900"
+                          }`}
+                        >
+                          {row.is_absent ? "AB" : rowTotal !== null ? rowTotal : "—"}
+                        </td>
+
+                        <td className="border border-slate-300 p-1">
+                          {row.is_absent ? (
+                            <span className="block px-1.5 text-[11px] italic text-rose-700">
+                              Absent for assigned duty
+                            </span>
+                          ) : (
+                            <input
+                              type="text"
+                              size={1}
+                              value={row.remark ?? ""}
+                              disabled={!canEdit}
+                              onChange={(e) => handleUpdateObsRow(row.id, "remark", e.target.value)}
+                              placeholder="Enter remark..."
+                              aria-label={`Row ${idx + 1} Remark`}
+                              className="block h-7 w-full min-w-[120px] rounded border border-slate-200 bg-white px-1.5 text-[11px] text-slate-900 focus:border-blue-600 focus:outline-none disabled:bg-slate-50"
+                            />
+                          )}
+                        </td>
+
+                        <td className="border border-slate-300 p-1 text-center print:hidden">
+                          {primaryPhone ? (
+                            <a
+                              href={`tel:${primaryPhone}`}
+                              title={`Call ${primaryStudent?.display_name ?? "parent"} (${primaryPhone})`}
+                              className="inline-flex h-7 items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2 text-[11px] font-bold text-emerald-700 hover:bg-emerald-100"
+                            >
+                              <Phone className="h-3 w-3" />
+                              Call
+                            </a>
+                          ) : (
+                            <span className="text-[11px] text-slate-400">—</span>
+                          )}
                         </td>
 
                         {canEdit ? (
-                          <td className="border border-slate-800 p-0.5 text-center print:hidden">
+                          <td className="border border-slate-300 p-0.5 text-center print:hidden">
                             <button
                               type="button"
                               onClick={() =>
@@ -1598,6 +1587,110 @@ export function LdpObservationRegisterSection() {
                           </td>
                         ) : null}
                       </tr>
+
+                      {/* Replacement Sub-Row shown directly beneath when primary student is Absent */}
+                      {row.is_absent ? (
+                        <tr className="bg-blue-50/50">
+                          <td className="sticky left-0 z-10 border border-slate-300 bg-blue-50 p-1 text-center text-xs font-extrabold text-blue-700">
+                            ↳{replStudent?.roll_number != null ? ` ${replStudent.roll_number}` : ""}
+                          </td>
+                          <td className="sticky left-[58px] z-10 border border-slate-300 bg-blue-50 p-1.5 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.06)]">
+                            <div className="space-y-1">
+                              <span className="block text-[10px] font-bold text-blue-800">
+                                Doing duty now (replaces {row.name || "absent student"}):
+                              </span>
+                              <select
+                                value={row.replacement_student_id || ""}
+                                disabled={!canEdit}
+                                aria-label={`Row ${idx + 1} Replacement Student`}
+                                onChange={(e) => {
+                                  const rsid = e.target.value;
+                                  const rst = (workspace?.students ?? []).find(
+                                    (s) => s.student_id === rsid,
+                                  );
+                                  setObsRows((prev) =>
+                                    prev.map((r) =>
+                                      r.id === row.id
+                                        ? {
+                                            ...r,
+                                            replacement_student_id: rsid,
+                                            replacement_name: rst?.display_name ?? "",
+                                          }
+                                        : r,
+                                    ),
+                                  );
+                                }}
+                                className="block h-7 w-full min-w-0 rounded border border-blue-300 bg-white px-1.5 text-xs font-semibold text-slate-900 focus:border-blue-600 focus:outline-none"
+                              >
+                                <option value="">Select replacement student...</option>
+                                {(workspace?.students ?? [])
+                                  .filter((st) => st.student_id !== row.student_id)
+                                  .map((st) => (
+                                    <option key={st.student_id} value={st.student_id}>
+                                      {st.display_name}
+                                    </option>
+                                  ))}
+                              </select>
+                            </div>
+                          </td>
+                          <td className="border border-slate-300 px-2 py-1 text-xs font-semibold text-blue-900">
+                            {row.task || "—"}
+                          </td>
+                          {LDP_RUBRIC_COLUMNS.map((col) => (
+                            <td key={`${col.key}-repl`} className="border border-slate-300 p-1">
+                              <input
+                                type="number"
+                                min={0}
+                                max={col.maxMarks}
+                                step={0.5}
+                                value={row[col.key]}
+                                disabled={!canEdit}
+                                onChange={(e) =>
+                                  handleUpdateRubricScore(
+                                    row.id,
+                                    col.key,
+                                    col.maxMarks,
+                                    e.target.value,
+                                  )
+                                }
+                                aria-label={`Row ${idx + 1} Replacement ${col.label}`}
+                                className="block w-full min-w-0 bg-white px-1 py-1 text-center text-xs font-semibold text-slate-900 focus:bg-blue-50 focus:outline-none"
+                              />
+                            </td>
+                          ))}
+                          <td className="border border-slate-300 bg-amber-50/80 px-2 py-1 text-center text-xs font-black text-slate-900">
+                            {rowTotal !== null ? rowTotal : "—"}
+                          </td>
+                          <td className="border border-slate-300 p-1">
+                            <input
+                              type="text"
+                              size={1}
+                              value={row.remark ?? ""}
+                              disabled={!canEdit}
+                              onChange={(e) => handleUpdateObsRow(row.id, "remark", e.target.value)}
+                              placeholder="Remark for replacement..."
+                              aria-label={`Row ${idx + 1} Replacement Remark`}
+                              className="block h-7 w-full min-w-[120px] rounded border border-blue-200 bg-white px-1.5 text-[11px] text-slate-900 focus:border-blue-600 focus:outline-none"
+                            />
+                          </td>
+                          <td className="border border-slate-300 p-1 text-center print:hidden">
+                            {replPhone ? (
+                              <a
+                                href={`tel:${replPhone}`}
+                                title={`Call ${replStudent?.display_name ?? "parent"} (${replPhone})`}
+                                className="inline-flex h-7 items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2 text-[11px] font-bold text-emerald-700 hover:bg-emerald-100"
+                              >
+                                <Phone className="h-3 w-3" />
+                                Call
+                              </a>
+                            ) : (
+                              <span className="text-[11px] text-slate-400">—</span>
+                            )}
+                          </td>
+                          {canEdit ? <td className="border border-slate-300 print:hidden" /> : null}
+                        </tr>
+                      ) : null}
+                      </React.Fragment>
                     );
                   })}
                 </tbody>
