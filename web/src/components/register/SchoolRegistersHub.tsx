@@ -76,38 +76,21 @@ export function SchoolRegistersHub() {
 
   return (
     <div className="min-w-0 max-w-full space-y-3 sm:space-y-4">
-      {/* Mobile: Compact 1-Row Segmented Pill Bar (saves vertical phone screen space) */}
-      <div className="flex gap-1.5 overflow-x-auto rounded-xl border border-slate-200 bg-white p-1.5 sm:hidden print:hidden">
-        {SCHOOL_REGISTER_BOOKS.map((book) => {
-          const Icon = book.icon;
-          const isSelected = book.id === activeBook;
-          return (
-            <button
-              key={book.id}
-              type="button"
-              onClick={() => setActiveBook(book.id)}
-              className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold transition-all ${
-                isSelected
-                  ? "bg-blue-600 text-white shadow-xs"
-                  : book.ready
-                    ? "bg-slate-50 text-slate-800"
-                    : "bg-slate-50 text-slate-400"
-              }`}
-            >
-              <Icon className="h-3.5 w-3.5 shrink-0" />
-              <span>{book.mobileTitle}</span>
-              {!book.ready ? (
-                <span
-                  className={`rounded px-1 py-0.2 text-[10px] font-semibold ${
-                    isSelected ? "bg-white/20 text-white" : "bg-slate-200/70 text-slate-500"
-                  }`}
-                >
-                  Later
-                </span>
-              ) : null}
-            </button>
-          );
-        })}
+      {/* Mobile: Compact Dropdown Selector */}
+      <div className="rounded-xl border border-slate-200 bg-white p-2 sm:hidden print:hidden">
+        <select
+          aria-label="Select Register"
+          value={activeBook}
+          onChange={(e) => setActiveBook(e.target.value as SchoolRegisterBookId)}
+          className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-xs font-bold text-slate-900 focus:border-blue-600 focus:outline-none"
+        >
+          {SCHOOL_REGISTER_BOOKS.map((book) => (
+            <option key={book.id} value={book.id}>
+              {book.title}
+              {!book.ready ? " (Later)" : ""}
+            </option>
+          ))}
+        </select>
       </div>
 
       {/* Tablet & Desktop: 3-Register Selector Cards */}

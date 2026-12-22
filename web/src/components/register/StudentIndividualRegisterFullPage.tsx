@@ -395,38 +395,32 @@ export function StudentIndividualRegisterFullPage({
         }
       />
 
-      {/* Quick Switcher across all 14 Registers for this SAME student */}
-      <div className="flex gap-1.5 overflow-x-auto pb-1 print:hidden">
-        {REGISTER_INDEX_PAGES.map((pg) => {
-          const active = pg.id === registerMeta.id;
-          const hasData = Boolean(data.register_summaries[pg.id]?.has_data);
-          return (
-            <button
-              key={pg.id}
-              type="button"
-              onClick={() =>
-                router.push(`/workspace/${routeSlug}/students/${studentId}/registers/${pg.id}`)
-              }
-              className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-all ${
-                active
-                  ? "border-blue-600 bg-blue-600 text-white shadow-xs"
-                  : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
-              }`}
-            >
-              <span
-                className={`inline-flex h-4 w-4 items-center justify-center rounded text-[10px] font-extrabold ${
-                  active ? "bg-white/20 text-white" : "bg-slate-100 text-slate-700"
-                }`}
-              >
-                {pg.indexNo}
-              </span>
-              <span>{pg.shortTitle}</span>
-              {hasData && !active ? (
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-              ) : null}
-            </button>
-          );
-        })}
+      {/* Register Switcher Dropdown across all Registers for this student */}
+      <div className="flex flex-wrap items-center gap-2 print:hidden">
+        <label
+          htmlFor="student-register-switcher"
+          className="text-xs font-semibold text-slate-600"
+        >
+          Register:
+        </label>
+        <select
+          id="student-register-switcher"
+          value={registerMeta.id}
+          onChange={(e) =>
+            router.push(`/workspace/${routeSlug}/students/${studentId}/registers/${e.target.value}`)
+          }
+          className="h-9 min-w-[240px] rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-900 shadow-xs focus:border-blue-600 focus:outline-none"
+        >
+          {REGISTER_INDEX_PAGES.map((pg) => {
+            const hasData = Boolean(data.register_summaries[pg.id]?.has_data);
+            return (
+              <option key={pg.id} value={pg.id}>
+                {pg.indexNo}. {pg.title}
+                {hasData ? " •" : ""}
+              </option>
+            );
+          })}
+        </select>
       </div>
 
       {error ? (

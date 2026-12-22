@@ -850,25 +850,18 @@ export function NotebookCheckingSheetEditor({
               </button>
             ) : null}
           </div>
-          <div className="flex gap-1.5 overflow-x-auto pb-0.5">
-            {subjects.map((subj) => {
-              const active = subj === activeMobileSubject;
-              return (
-                <button
-                  key={subj}
-                  type="button"
-                  onClick={() => setMobileSubject(subj)}
-                  className={`shrink-0 cursor-pointer rounded-lg border px-3 py-2 text-xs font-bold ${
-                    active
-                      ? "border-blue-600 bg-blue-600 text-white"
-                      : "border-slate-200 bg-slate-50 text-slate-700"
-                  }`}
-                >
-                  {subj}
-                </button>
-              );
-            })}
-          </div>
+          <select
+            aria-label="Select Subject"
+            value={activeMobileSubject}
+            onChange={(e) => setMobileSubject(e.target.value)}
+            className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-xs font-bold text-slate-900 focus:border-blue-600 focus:outline-none"
+          >
+            {subjects.map((subj) => (
+              <option key={subj} value={subj}>
+                {subj}
+              </option>
+            ))}
+          </select>
         </div>
 
         {activeMobileSubject ? (
@@ -1489,36 +1482,19 @@ export function MarksAssessmentSheetEditor({
           <span className="block text-[11px] font-bold uppercase tracking-wide text-slate-500">
             Tap Subject to Enter Marks:
           </span>
-          <div className="flex gap-1.5 overflow-x-auto pb-0.5">
-            {columns.map((col) => {
-              const active = activeMobileCol?.id === col.id && mobileColId !== "all";
-              return (
-                <button
-                  key={col.id}
-                  type="button"
-                  onClick={() => setMobileColId(col.id)}
-                  className={`shrink-0 cursor-pointer rounded-lg border px-3 py-2 text-xs font-bold ${
-                    active
-                      ? "border-blue-600 bg-blue-600 text-white"
-                      : "border-slate-200 bg-slate-50 text-slate-700"
-                  }`}
-                >
-                  {col.label} ({col.max_marks})
-                </button>
-              );
-            })}
-            <button
-              type="button"
-              onClick={() => setMobileColId("all")}
-              className={`shrink-0 cursor-pointer rounded-lg border px-3 py-2 text-xs font-bold ${
-                mobileColId === "all"
-                  ? "border-slate-900 bg-slate-900 text-white"
-                  : "border-slate-200 bg-slate-50 text-slate-700"
-              }`}
-            >
-              All Totals
-            </button>
-          </div>
+          <select
+            aria-label="Select Subject"
+            value={mobileColId}
+            onChange={(e) => setMobileColId(e.target.value)}
+            className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-xs font-bold text-slate-900 focus:border-blue-600 focus:outline-none"
+          >
+            {columns.map((col) => (
+              <option key={col.id} value={col.id}>
+                {col.label} (Max {col.max_marks})
+              </option>
+            ))}
+            <option value="all">All Totals</option>
+          </select>
 
           {activeMobileCol && canEdit ? (
             <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-2 text-xs">
@@ -2095,38 +2071,21 @@ export function ExamResultsSheetEditor({
           <div className="space-y-2.5 md:hidden">
             <div className="rounded-xl border border-slate-200 bg-white p-2.5 space-y-2">
               <span className="block text-[11px] font-bold uppercase tracking-wide text-slate-500">
-                Tap Subject to Enter (80 + 20) Marks:
+                Select Subject to Enter (80 + 20) Marks:
               </span>
-              <div className="flex gap-1.5 overflow-x-auto pb-0.5">
-                {columns.map((col) => {
-                  const active = activeSaSubject?.id === col.id && mobileSaTab !== "extra";
-                  return (
-                    <button
-                      key={col.id}
-                      type="button"
-                      onClick={() => setMobileSaTab(col.id)}
-                      className={`shrink-0 cursor-pointer rounded-lg border px-3 py-2 text-xs font-bold ${
-                        active
-                          ? "border-blue-600 bg-blue-600 text-white"
-                          : "border-slate-200 bg-slate-50 text-slate-700"
-                      }`}
-                    >
-                      {col.label}
-                    </button>
-                  );
-                })}
-                <button
-                  type="button"
-                  onClick={() => setMobileSaTab("extra")}
-                  className={`shrink-0 cursor-pointer rounded-lg border px-3 py-2 text-xs font-bold ${
-                    mobileSaTab === "extra"
-                      ? "border-slate-900 bg-slate-900 text-white"
-                      : "border-slate-200 bg-slate-50 text-slate-700"
-                  }`}
-                >
-                  G.K. / Foundation / Rank
-                </button>
-              </div>
+              <select
+                aria-label="Select Subject"
+                value={mobileSaTab}
+                onChange={(e) => setMobileSaTab(e.target.value)}
+                className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-xs font-bold text-slate-900 focus:border-blue-600 focus:outline-none"
+              >
+                {columns.map((col) => (
+                  <option key={col.id} value={col.id}>
+                    {col.label}
+                  </option>
+                ))}
+                <option value="extra">G.K. / Foundation / Rank</option>
+              </select>
             </div>
 
             {activeSaSubject ? (
@@ -2831,26 +2790,19 @@ export function MonthlyAttendanceSheetEditor({
       {/* MOBILE VIEW: Select Month Pill -> Enter Total Working Days & Student Days in 1 Clean Column */}
       <div className="space-y-2.5 md:hidden">
         <div className="rounded-xl border border-slate-200 bg-white p-2.5 space-y-2.5">
-          <div className="flex gap-1.5 overflow-x-auto pb-0.5">
-            {months.map((m) => {
-              const active = m === mobileMonth;
-              const hasWd = Boolean(getWorkingDay(m));
-              return (
-                <button
-                  key={m}
-                  type="button"
-                  onClick={() => setMobileMonth(m)}
-                  className={`shrink-0 cursor-pointer rounded-lg border px-3 py-2 text-xs font-bold ${
-                    active
-                      ? "border-blue-600 bg-blue-600 text-white"
-                      : "border-slate-200 bg-slate-50 text-slate-700"
-                  }`}
-                >
-                  {m.slice(0, 3)} {hasWd ? "•" : ""}
-                </button>
-              );
-            })}
-          </div>
+          <select
+            aria-label="Select Month"
+            value={mobileMonth}
+            onChange={(e) => setMobileMonth(e.target.value)}
+            className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-xs font-bold text-slate-900 focus:border-blue-600 focus:outline-none"
+          >
+            {months.map((m) => (
+              <option key={m} value={m}>
+                {m}
+                {getWorkingDay(m) ? " •" : ""}
+              </option>
+            ))}
+          </select>
 
           <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2.5">
             <div>
