@@ -1305,53 +1305,70 @@ export function LdpObservationRegisterSection() {
               </div>
             </div>
 
-            {/* 11-Column Stage Rubric Table */}
-            <div className="w-full overflow-x-auto pb-1">
-              <table className="w-full min-w-[1210px] table-fixed border-collapse border border-slate-800 text-xs">
+            {/* 14-Column Stage Rubric Table (generous widths, zero overlap, sticky left) */}
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="text-slate-500">
+                Scroll horizontally to view all criteria, remarks, and call buttons.
+              </span>
+              {(() => {
+                const count = obsRows.filter(
+                  (r) => !r.is_absent && Boolean((r.remark ?? "").trim()),
+                ).length;
+                return (
+                  <Badge tone={count >= 4 ? "green" : "amber"}>
+                    Present Remarks: {count} / 4 min
+                  </Badge>
+                );
+              })()}
+            </div>
+            <div className="w-full overflow-x-auto rounded-lg border border-slate-300 pb-1">
+              <table className="w-full min-w-[1520px] table-fixed border-collapse text-xs">
                 <colgroup>
-                  <col style={{ width: "64px" }} />
-                  <col style={{ width: "196px" }} />
-                  <col style={{ width: "184px" }} />
+                  <col style={{ width: "58px" }} />
+                  <col style={{ width: "248px" }} />
+                  <col style={{ width: "176px" }} />
                   {LDP_RUBRIC_COLUMNS.map((col) => (
-                    <col key={col.key} style={{ width: "92px" }} />
+                    <col key={col.key} style={{ width: "86px" }} />
                   ))}
-                  <col style={{ width: "92px" }} />
-                  {canEdit ? <col className="print:hidden" style={{ width: "36px" }} /> : null}
+                  <col style={{ width: "100px" }} />
+                  <col style={{ width: "228px" }} />
+                  <col className="print:hidden" style={{ width: "82px" }} />
+                  {canEdit ? <col className="print:hidden" style={{ width: "40px" }} /> : null}
                 </colgroup>
                 <thead>
                   <tr className="bg-slate-100 text-slate-900">
-                    <th className="border border-slate-800 px-1.5 py-2 text-center text-xs font-extrabold whitespace-normal normal-case tracking-normal text-slate-900">
-                      Roll No.
+                    <th className="sticky left-0 z-20 border border-slate-300 bg-slate-100 px-1.5 py-2.5 text-center text-[11px] font-extrabold whitespace-normal normal-case tracking-normal text-slate-900">
+                      Roll
                     </th>
-                    <th className="border border-slate-800 px-2.5 py-2 text-left text-xs font-extrabold whitespace-normal normal-case tracking-normal text-slate-900">
-                      Name
+                    <th className="sticky left-[58px] z-20 border border-slate-300 bg-slate-100 px-2.5 py-2.5 text-left text-[11px] font-extrabold whitespace-normal normal-case tracking-normal text-slate-900 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.08)]">
+                      Student Name &amp; Status
                     </th>
-                    <th className="border border-slate-800 px-2.5 py-2 text-left text-xs font-extrabold whitespace-normal normal-case tracking-normal text-slate-900">
+                    <th className="border border-slate-300 px-2.5 py-2.5 text-left text-[11px] font-extrabold whitespace-normal normal-case tracking-normal text-slate-900">
                       LDP Task
                     </th>
                     {LDP_RUBRIC_COLUMNS.map((col) => (
                       <th
                         key={col.key}
-                        className="border border-slate-800 px-1.5 py-2 text-center text-xs font-extrabold leading-tight whitespace-normal normal-case tracking-normal text-slate-900"
+                        className="border border-slate-300 px-1.5 py-2.5 text-center text-[11px] font-extrabold leading-tight whitespace-normal normal-case tracking-normal text-slate-900"
                       >
                         <div>{col.shortLabel}</div>
-                        <div className="mt-0.5 text-[11px] font-bold text-slate-700">
+                        <div className="mt-0.5 text-[10px] font-bold text-slate-600">
                           ({col.maxMarks})
                         </div>
                       </th>
                     ))}
-                    <th className="border border-slate-800 bg-amber-50 px-1.5 py-2 text-center text-xs font-black leading-tight whitespace-normal normal-case tracking-normal text-slate-900">
-                      <div>Total Marks</div>
-                      <div className="mt-0.5 text-[11px]">(15)</div>
+                    <th className="border border-slate-300 bg-amber-50 px-1.5 py-2.5 text-center text-[11px] font-black leading-tight whitespace-normal normal-case tracking-normal text-slate-900">
+                      <div>Total</div>
+                      <div className="mt-0.5 text-[10px]">(15)</div>
                     </th>
-                    <th className="border border-slate-800 px-2 py-2 text-left text-xs font-extrabold whitespace-normal normal-case tracking-normal text-slate-900 min-w-[140px]">
+                    <th className="border border-slate-300 px-2.5 py-2.5 text-left text-[11px] font-extrabold whitespace-normal normal-case tracking-normal text-slate-900">
                       Remark
                     </th>
-                    <th className="border border-slate-800 px-1.5 py-2 text-center text-xs font-extrabold whitespace-normal normal-case tracking-normal text-slate-900 print:hidden">
+                    <th className="border border-slate-300 px-2 py-2.5 text-center text-[11px] font-extrabold whitespace-normal normal-case tracking-normal text-slate-900 print:hidden">
                       Call
                     </th>
                     {canEdit ? (
-                      <th className="border border-slate-800 p-1 text-center text-xs normal-case tracking-normal print:hidden">
+                      <th className="border border-slate-300 p-1 text-center text-xs normal-case tracking-normal print:hidden">
                         ×
                       </th>
                     ) : null}
@@ -1363,7 +1380,7 @@ export function LdpObservationRegisterSection() {
                     const rowTotal = computeLdpRowTotal(row);
                     return (
                       <tr key={row.id} className="hover:bg-blue-50/30">
-                        <td className="border border-slate-800 p-1">
+                        <td className="sticky left-0 z-10 border border-slate-300 bg-white p-1">
                           <input
                             type="text"
                             size={1}
@@ -1378,7 +1395,7 @@ export function LdpObservationRegisterSection() {
                           />
                         </td>
 
-                        <td className="border border-slate-800 p-1">
+                        <td className="sticky left-[58px] z-10 border border-slate-300 bg-white p-1.5 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.06)]">
                           <div className="space-y-1">
                             <div className="flex items-center gap-1">
                               <select
