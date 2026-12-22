@@ -192,7 +192,7 @@ def is_whatsapp_api_configured(cfg: dict[str, Any]) -> bool:
     if not cfg.get("enabled"):
         return False
     prov = cfg.get("provider") or "meta_cloud"
-    if prov == "meta_cloud":
+    if prov in {"meta_cloud", "alots_io"}:
         return bool(
             str(cfg.get("meta_phone_number_id") or "").strip()
             and str(cfg.get("meta_access_token") or "").strip()
@@ -244,12 +244,13 @@ def _send_whatsapp_sync(cfg: dict[str, Any], to_phone: str, message: str) -> dic
         "Accept": "application/json",
         "User-Agent": "ScholaOS-ERP-WhatsApp/1.0",
     }
-    if prov == "meta_cloud":
+    if prov in {"meta_cloud", "alots_io"}:
         ver = (cfg.get("meta_api_version") or "v21.0").strip().strip("/")
         pid = str(cfg["meta_phone_number_id"]).strip()
         tok = str(cfg["meta_access_token"]).strip()
-        url = f"https://graph.facebook.com/{ver}/{urllib.parse.quote(pid)}/messages"
-        headers["Authorization"] = f"Bearer {tok}"
+        base = "https://www.alots.io" if prov == "alots_io" else "https://graph.facebook.com"
+        url = f"{base}/{ver}/{urllib.parse.quote(pid)}/messages"
+        headers["Authorization"] = tok if tok.lower().startswith("bearer ") else f"Bearer {tok}"
         payload = {
             "messaging_product": "whatsapp",
             "recipient_type": "individual",

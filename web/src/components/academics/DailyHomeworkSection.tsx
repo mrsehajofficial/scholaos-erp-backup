@@ -79,7 +79,7 @@ export interface HomeworkDispatchLogItem {
 export interface HomeworkWhatsAppPublicConfig {
   enabled: boolean;
   is_configured: boolean;
-  provider: "meta_cloud" | "custom_webhook";
+  provider: "meta_cloud" | "alots_io" | "custom_webhook";
   meta_phone_number_id: string;
   has_meta_access_token: boolean;
   meta_api_version: string;
@@ -175,7 +175,9 @@ export function DailyHomeworkSection({
 
   // Admin WhatsApp & Cutoff Settings state
   const [cfgEnabled, setCfgEnabled] = useState(false);
-  const [cfgProvider, setCfgProvider] = useState<"meta_cloud" | "custom_webhook">("meta_cloud");
+  const [cfgProvider, setCfgProvider] = useState<"meta_cloud" | "alots_io" | "custom_webhook">(
+    "meta_cloud",
+  );
   const [cfgMetaPid, setCfgMetaPid] = useState("");
   const [cfgMetaToken, setCfgMetaToken] = useState("");
   const [cfgMetaVer, setCfgMetaVer] = useState("v21.0");
@@ -1411,9 +1413,12 @@ ${sec.items
                       <Select
                         value={cfgProvider}
                         onChange={(e) =>
-                          setCfgProvider(e.target.value as "meta_cloud" | "custom_webhook")
+                          setCfgProvider(
+                            e.target.value as "meta_cloud" | "alots_io" | "custom_webhook",
+                          )
                         }
                       >
+                        <option value="alots_io">Alots.io (WhatsApp Business API)</option>
                         <option value="meta_cloud">Official Meta WhatsApp Cloud API</option>
                         <option value="custom_webhook">
                           Custom WhatsApp HTTP Gateway (Evolution / Ultramsg / WATI)
@@ -1422,27 +1427,47 @@ ${sec.items
                     </div>
                   </div>
 
-                  {cfgProvider === "meta_cloud" ? (
-                    <div className="grid gap-3 sm:grid-cols-3">
-                      <Input
-                        label="Meta Phone Number ID"
-                        value={cfgMetaPid}
-                        onChange={(e) => setCfgMetaPid(e.target.value)}
-                        placeholder="e.g. 109283746510293"
-                      />
-                      <Input
-                        label={`Meta Access Token ${data.whatsapp_config.has_meta_access_token ? "(Saved — leave blank to keep)" : ""}`}
-                        type="password"
-                        value={cfgMetaToken}
-                        onChange={(e) => setCfgMetaToken(e.target.value)}
-                        placeholder="EAAG..."
-                      />
-                      <Input
-                        label="Graph API Version"
-                        value={cfgMetaVer}
-                        onChange={(e) => setCfgMetaVer(e.target.value)}
-                        placeholder="v21.0"
-                      />
+                  {cfgProvider === "meta_cloud" || cfgProvider === "alots_io" ? (
+                    <div className="space-y-2">
+                      <div className="grid gap-3 sm:grid-cols-3">
+                        <Input
+                          label={
+                            cfgProvider === "alots_io"
+                              ? "Alots.io Phone Number ID"
+                              : "Meta Phone Number ID"
+                          }
+                          value={cfgMetaPid}
+                          onChange={(e) => setCfgMetaPid(e.target.value)}
+                          placeholder={
+                            cfgProvider === "alots_io"
+                              ? "From GET Get Channels (or sender ID)"
+                              : "e.g. 109283746510293"
+                          }
+                        />
+                        <Input
+                          label={`${cfgProvider === "alots_io" ? "Alots.io Bearer Token" : "Meta Access Token"} ${data.whatsapp_config.has_meta_access_token ? "(Saved — leave blank to keep)" : ""}`}
+                          type="password"
+                          value={cfgMetaToken}
+                          onChange={(e) => setCfgMetaToken(e.target.value)}
+                          placeholder={cfgProvider === "alots_io" ? "Paste Bearer token" : "EAAG..."}
+                        />
+                        <Input
+                          label={cfgProvider === "alots_io" ? "API Version" : "Graph API Version"}
+                          value={cfgMetaVer}
+                          onChange={(e) => setCfgMetaVer(e.target.value)}
+                          placeholder="v21.0"
+                        />
+                      </div>
+                      {cfgProvider === "alots_io" ? (
+                        <p className="text-[11px] text-slate-500">
+                          Endpoint:{" "}
+                          <code className="rounded bg-slate-100 px-1 py-0.5 font-mono text-[10px] text-slate-700">
+                            https://www.alots.io/{cfgMetaVer.trim() || "v21.0"}/
+                            {cfgMetaPid.trim() || "{phoneNumberId}"}/messages
+                          </code>{" "}
+                          (HTTP Bearer auth, Meta Cloud API JSON format).
+                        </p>
+                      ) : null}
                     </div>
                   ) : (
                     <div className="grid gap-3 sm:grid-cols-2">

@@ -4902,7 +4902,7 @@ class HomeworkDispatchRequest(BaseModel):
 
 class HomeworkWhatsAppSettingsUpdate(BaseModel):
     enabled: bool = False
-    provider: Literal["meta_cloud", "custom_webhook"] = "meta_cloud"
+    provider: Literal["meta_cloud", "alots_io", "custom_webhook"] = "meta_cloud"
     meta_phone_number_id: str = Field(default="", max_length=120)
     meta_access_token: str | None = Field(default=None, max_length=1000)
     meta_api_version: str = Field(default="v21.0", max_length=24)
