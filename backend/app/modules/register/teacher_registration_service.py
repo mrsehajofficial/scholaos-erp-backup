@@ -53,6 +53,7 @@ class TeacherPublicRegistrationPayload(BaseModel):
     cbse_registration_no: str = Field(default="", max_length=64)
     cbse_teacher_id: str = Field(default="", max_length=64)
     address: str = Field(default="", max_length=400)
+    oasis_details: dict[str, Any] = Field(default_factory=dict)
 
 
 class TeacherRegistrationRejectPayload(BaseModel):
@@ -177,6 +178,7 @@ async def submit_public_teacher_registration(
         "cbse_registration_no": payload.cbse_registration_no.strip(),
         "cbse_teacher_id": payload.cbse_teacher_id.strip(),
         "address": payload.address.strip(),
+        "oasis_details": dict(payload.oasis_details or {}),
         "status": "pending",
         "employee_code": None,
         "rejection_reason": "",
@@ -339,6 +341,7 @@ async def approve_teacher_registration(
         doj = date.fromisoformat(doj_raw)
     except ValueError:
         doj = date.today()
+    oasis = dict(target.get("oasis_details") or {})
     new_staff = Staff(
         school_id=school_id,
         user_id=new_user.id,
@@ -350,6 +353,7 @@ async def approve_teacher_registration(
         employment_status="active",
         phone=str(target.get("phone") or "").strip() or None,
         gender=str(target.get("gender") or "Female"),
+        category=str(oasis.get("social_category") or "").strip() or None,
         address=str(target.get("address") or "").strip() or None,
     )
     session.add(new_staff)
