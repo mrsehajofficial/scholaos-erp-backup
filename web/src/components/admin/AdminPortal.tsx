@@ -34,6 +34,7 @@ import { TeacherPerformanceBoard } from "@/components/performance/TeacherPerform
 import { GeneralMeetingsSection } from "@/components/meetings/GeneralMeetingsSection";
 import { SchoolCalendarSection } from "@/components/calendar/SchoolCalendarSection";
 import { TeacherAdjustmentSection } from "@/components/academics/TeacherAdjustmentSection";
+import { AppointmentLettersSection } from "@/components/register/AppointmentLettersSection";
 import { MarksEntryPanel } from "@/components/examinations/marks-entry-panel";
 import { NotificationsView } from "@/components/shared/NotificationsView";
 import { ProfileHub } from "@/components/shared/ProfileHub";
@@ -174,6 +175,8 @@ export function AdminPortal({
         return <GeneralMeetingsSection />;
       case "calendar":
         return <SchoolCalendarSection />;
+      case "appointment_letters":
+        return <AppointmentLettersSection />;
       case "my_performance":
         return <TeacherPerformanceBoard roleMode="teacher" />;
       case "behaviour":

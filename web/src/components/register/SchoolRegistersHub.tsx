@@ -3,13 +3,11 @@
 import {
   BookMarked,
   BookOpenCheck,
-  FileSignature,
   MessageSquareWarning,
   Printer,
   Sparkles,
 } from "lucide-react";
 import React, { useEffect, useState } from "react";
-import { AppointmentLettersSection } from "@/components/register/AppointmentLettersSection";
 import { ClassRecordRegisterSection } from "@/components/register/ClassRecordRegisterSection";
 import { ComplaintRegisterSection } from "@/components/register/ComplaintRegisterSection";
 import { LdpObservationRegisterSection } from "@/components/register/LdpObservationRegisterSection";
@@ -23,8 +21,7 @@ export type SchoolRegisterBookId =
   | "subject_teacher_diary"
   | "ldp_observation"
   | "complaint_register"
-  | "printing_register"
-  | "appointment_letters";
+  | "printing_register";
 
 const SCHOOL_REGISTER_BOOKS: Array<{
   id: SchoolRegisterBookId;
@@ -74,14 +71,6 @@ const SCHOOL_REGISTER_BOOKS: Array<{
     ready: true,
     icon: Printer,
   },
-  {
-    id: "appointment_letters",
-    title: "Appointment Letters",
-    mobileTitle: "Appointments",
-    subtitle: "Form sent to Principal; salary entered & letter locked for safe A4 PDF print",
-    ready: true,
-    icon: FileSignature,
-  },
 ];
 
 export function SchoolRegistersHub() {
@@ -120,8 +109,8 @@ export function SchoolRegistersHub() {
         </select>
       </div>
 
-      {/* Tablet & Desktop: 6-Register Selector Cards */}
-      <div className="hidden gap-3 sm:grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 print:hidden">
+      {/* Tablet & Desktop: 5-Register Selector Cards */}
+      <div className="hidden gap-3 sm:grid sm:grid-cols-2 lg:grid-cols-5 print:hidden">
         {SCHOOL_REGISTER_BOOKS.map((book) => {
           const Icon = book.icon;
           const isSelected = book.id === activeBook;
@@ -172,8 +161,6 @@ export function SchoolRegistersHub() {
         <ComplaintRegisterSection />
       ) : activeBook === "printing_register" ? (
         <PrintingRegisterSection />
-      ) : activeBook === "appointment_letters" ? (
-        <AppointmentLettersSection />
       ) : (
         <LdpObservationRegisterSection />
       )}
