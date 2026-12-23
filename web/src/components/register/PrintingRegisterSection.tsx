@@ -102,7 +102,7 @@ export function PrintingRegisterSection() {
       if (statusFilter !== "all") qs.set("status", statusFilter);
       if (search.trim()) qs.set("q", search.trim());
       const suffix = qs.toString() ? `?${qs.toString()}` : "";
-      const res = await apiRequest<PrintingRegisterResponse>(`/registers/printing${suffix}`);
+      const res = await apiRequest<PrintingRegisterResponse>(`/register/printing${suffix}`);
       setData(res);
       setTeacherName((prev) => prev || res.current_user_name || "");
     } catch (err) {
@@ -128,7 +128,7 @@ export function PrintingRegisterSection() {
     try {
       const parsedTotal =
         totalCopies.trim() !== "" ? Number(totalCopies) : parseAutoTotalCopies(copiesText);
-      await apiRequest("/registers/printing", {
+      await apiRequest("/register/printing", {
         method: "POST",
         body: JSON.stringify({
           request_date: requestDate,
@@ -164,7 +164,7 @@ export function PrintingRegisterSection() {
     setError(null);
     setNotice(null);
     try {
-      await apiRequest(`/registers/printing/${entryId}/status`, {
+      await apiRequest(`/register/printing/${entryId}/status`, {
         method: "PATCH",
         body: JSON.stringify({ status: nextStatus }),
       });
