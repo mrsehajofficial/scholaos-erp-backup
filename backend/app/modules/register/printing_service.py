@@ -1,0 +1,266 @@
+"""Digital Printing / Photocopy Request Register (permanent school-wide register).
+
+Teachers log what they need printed (PDF/notes/activities/summary), their contact/WhatsApp
+number, class, subject, and number of copies. Records are never deleted and every status
+transition (pending -> printed -> handed_over) is permanently recorded with actor & timestamp.
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, date, datetime
+from typing import Any, Literal
+
+from fastapi import status
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.attributes import flag_modified
+
+from app.core.exceptions import AppError
+from app.modules.academics.models import SchoolClass, Staff
+from app.modules.audit.models import AuditLog
+from app.modules.auth.dependencies import AuthPrincipal
+from app.modules.register.service import require_school_id
+from app.modules.tenancy.models import SchoolSettings
+
+ADMIN_ROLES = {"super_admin", "school_admin", "principal", "vice_principal", "receptionist"}
+BLOCKED_ROLES = {"student", "parent"}
+
+PrintStatus = Literal["pending", "printed", "handed_over"]
+
+
+class PrintingRequestCreatePayload(BaseModel):
+    request_date: date | None = None
+    teacher_name: str = Field(min_length=1, max_length=120)
+    phone: str = Field(default="", max_length=32)
+    class_label: str = Field(default="", max_length=80)
+    subject_label: str = Field(default="", max_length=80)
+    material_details: str = Field(min_length=1, max_length=500)
+    copies_text: str = Field(min_length=1, max_length=80)
+    total_copies: int = Field(default=0, ge=0, le=100000)
+    notes: str = Field(default="", max_length=400)
+
+
+class PrintingRequestStatusPayload(BaseModel):
+    status: PrintStatus
+    notes: str = Field(default="", max_length=400)
+
+
+def _require_staff(principal: AuthPrincipal) -> uuid.UUID:
+    if principal.user.primary_role in BLOCKED_ROLES:
+        raise AppError(
+            status_code=status.HTTP_403_FORBIDDEN,
+            title="Staff Only",
+            detail="The Printing Register is accessible only to school staff.",
+        )
+    return require_school_id(principal)
+
+
+async def _ensure_settings(session: AsyncSession, school_id: uuid.UUID) -> SchoolSettings:
+    row = (
+        await session.execute(select(SchoolSettings).where(SchoolSettings.school_id == school_id))
+    ).scalar_one_or_none()
+    if row is None:
+        row = SchoolSettings(school_id=school_id, notification_defaults={})
+        session.add(row)
+        await session.flush()
+    return row
+
+
+def _read_entries(settings_row: SchoolSettings | None) -> list[dict[str, Any]]:
+    raw = (settings_row.notification_defaults if settings_row else None) or {}
+    items = raw.get("printing_register_entries")
+    return list(items) if isinstance(items, list) else []
+
+
+def _can_manage_status(principal: AuthPrincipal) -> bool:
+    return bool(principal.user.is_platform_admin or principal.user.primary_role in ADMIN_ROLES)
+
+
+async def list_printing_requests(
+    session: AsyncSession,
+    principal: AuthPrincipal,
+    *,
+    status_filter: str | None = None,
+    q: str | None = None,
+) -> dict[str, Any]:
+    school_id = _require_staff(principal)
+    settings_row = (
+        await session.execute(select(SchoolSettings).where(SchoolSettings.school_id == school_id))
+    ).scalar_one_or_none()
+    all_entries = _read_entries(settings_row)
+
+    # Sort newest first (by created_at desc)
+    all_entries.sort(key=lambda e: str(e.get("created_at") or ""), reverse=True)
+
+    counts = {
+        "total": len(all_entries),
+        "pending": sum(1 for e in all_entries if e.get("status") == "pending"),
+        "printed": sum(1 for e in all_entries if e.get("status") == "printed"),
+        "handed_over": sum(1 for e in all_entries if e.get("status") == "handed_over"),
+        "total_copies": sum(int(e.get("total_copies") or 0) for e in all_entries),
+    }
+
+    filtered = all_entries
+    if status_filter and status_filter in {"pending", "printed", "handed_over"}:
+        filtered = [e for e in filtered if e.get("status") == status_filter]
+    if q and q.strip():
+        needle = q.strip().lower()
+        filtered = [
+            e
+            for e in filtered
+            if needle in str(e.get("teacher_name") or "").lower()
+            or needle in str(e.get("phone") or "").lower()
+            or needle in str(e.get("class_label") or "").lower()
+            or needle in str(e.get("subject_label") or "").lower()
+            or needle in str(e.get("material_details") or "").lower()
+            or needle in str(e.get("copies_text") or "").lower()
+        ]
+
+    # Staff & class lookups for clean selector dropdowns
+    staff_rows = (
+        await session.execute(
+            select(Staff.id, Staff.full_name, Staff.phone)
+            .where(Staff.school_id == school_id, Staff.employment_status == "active")
+            .order_by(Staff.full_name.asc())
+        )
+    ).all()
+    class_rows = (
+        await session.execute(
+            select(SchoolClass.name)
+            .where(SchoolClass.school_id == school_id)
+            .order_by(SchoolClass.numeric_order.asc(), SchoolClass.name.asc())
+        )
+    ).scalars().all()
+
+    return {
+        "can_manage_status": _can_manage_status(principal),
+        "current_user_name": principal.user.full_name,
+        "summary": counts,
+        "entries": filtered,
+        "staff_options": [
+            {"id": str(r[0]), "name": r[1], "phone": (r[2] or "").strip()} for r in staff_rows
+        ],
+        "class_options": list(class_rows),
+    }
+
+
+async def create_printing_request(
+    session: AsyncSession,
+    principal: AuthPrincipal,
+    payload: PrintingRequestCreatePayload,
+) -> dict[str, Any]:
+    school_id = _require_staff(principal)
+    settings_row = await _ensure_settings(session, school_id)
+    entries = _read_entries(settings_row)
+
+    now_iso = datetime.now(UTC).isoformat()
+    req_date = (payload.request_date or date.today()).isoformat()
+    next_sr = max((int(e.get("sr_no") or 0) for e in entries), default=0) + 1
+    entry_id = str(uuid.uuid4())
+
+    record: dict[str, Any] = {
+        "id": entry_id,
+        "sr_no": next_sr,
+        "request_date": req_date,
+        "teacher_name": payload.teacher_name.strip(),
+        "phone": payload.phone.strip(),
+        "class_label": payload.class_label.strip(),
+        "subject_label": payload.subject_label.strip(),
+        "material_details": payload.material_details.strip(),
+        "copies_text": payload.copies_text.strip(),
+        "total_copies": int(payload.total_copies or 0),
+        "notes": payload.notes.strip(),
+        "status": "pending",
+        "created_by_user_id": str(principal.user.id),
+        "created_by_name": principal.user.full_name,
+        "created_at": now_iso,
+        "printed_by": None,
+        "printed_at": None,
+        "handed_over_by": None,
+        "handed_over_at": None,
+    }
+    entries.insert(0, record)
+
+    nd = dict(settings_row.notification_defaults or {})
+    nd["printing_register_entries"] = entries
+    settings_row.notification_defaults = nd
+    flag_modified(settings_row, "notification_defaults")
+
+    session.add(
+        AuditLog(
+            school_id=school_id,
+            actor_user_id=principal.user.id,
+            actor_email=principal.user.email,
+            actor_role=principal.user.primary_role,
+            action="register.printing.create",
+            resource_type="printing_request",
+            resource_id=entry_id,
+            after_state=record,
+            metadata_json={},
+        )
+    )
+    await session.flush()
+    return record
+
+
+async def update_printing_request_status(
+    session: AsyncSession,
+    principal: AuthPrincipal,
+    entry_id: str,
+    payload: PrintingRequestStatusPayload,
+) -> dict[str, Any]:
+    school_id = _require_staff(principal)
+    if not _can_manage_status(principal):
+        raise AppError(
+            status_code=status.HTTP_403_FORBIDDEN,
+            title="Permission Denied",
+            detail="Only Admin, Principal, or Reception staff can update print status.",
+        )
+
+    settings_row = await _ensure_settings(session, school_id)
+    entries = _read_entries(settings_row)
+    target = next((e for e in entries if str(e.get("id")) == entry_id), None)
+    if target is None:
+        raise AppError(
+            status_code=status.HTTP_404_NOT_FOUND,
+            title="Entry Not Found",
+            detail="Printing register entry was not found.",
+        )
+
+    prev_status = target.get("status")
+    now_iso = datetime.now(UTC).isoformat()
+    target["status"] = payload.status
+    if payload.notes.strip():
+        target["notes"] = payload.notes.strip()
+    if payload.status == "printed":
+        target["printed_by"] = principal.user.full_name
+        target["printed_at"] = now_iso
+    elif payload.status == "handed_over":
+        if not target.get("printed_at"):
+            target["printed_by"] = principal.user.full_name
+            target["printed_at"] = now_iso
+        target["handed_over_by"] = principal.user.full_name
+        target["handed_over_at"] = now_iso
+
+    nd = dict(settings_row.notification_defaults or {})
+    nd["printing_register_entries"] = entries
+    settings_row.notification_defaults = nd
+    flag_modified(settings_row, "notification_defaults")
+
+    session.add(
+        AuditLog(
+            school_id=school_id,
+            actor_user_id=principal.user.id,
+            actor_email=principal.user.email,
+            actor_role=principal.user.primary_role,
+            action="register.printing.status_update",
+            resource_type="printing_request",
+            resource_id=entry_id,
+            after_state={"prev_status": prev_status, "status": payload.status},
+            metadata_json={},
+        )
+    )
+    await session.flush()
+    return target

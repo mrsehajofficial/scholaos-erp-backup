@@ -1,0 +1,575 @@
+"use client";
+
+import {
+  CheckCircle2,
+  Download,
+  MessageCircle,
+  Phone,
+  Plus,
+  Printer,
+  RefreshCw,
+} from "lucide-react";
+import React, { useCallback, useEffect, useState } from "react";
+import { Alert, Badge, Button, Card, Input } from "@/components/ui/primitives";
+import { apiRequest } from "@/lib/api-client";
+
+interface PrintingEntry {
+  id: string;
+  sr_no: number;
+  request_date: string;
+  teacher_name: string;
+  phone: string;
+  class_label: string;
+  subject_label: string;
+  material_details: string;
+  copies_text: string;
+  total_copies: number;
+  notes: string;
+  status: "pending" | "printed" | "handed_over";
+  created_by_name: string;
+  created_at: string;
+  printed_by?: string | null;
+  printed_at?: string | null;
+  handed_over_by?: string | null;
+  handed_over_at?: string | null;
+}
+
+interface PrintingRegisterResponse {
+  can_manage_status: boolean;
+  current_user_name: string;
+  summary: {
+    total: number;
+    pending: number;
+    printed: number;
+    handed_over: number;
+    total_copies: number;
+  };
+  entries: PrintingEntry[];
+  staff_options: Array<{ id: string; name: string; phone: string }>;
+  class_options: string[];
+}
+
+function parseAutoTotalCopies(text: string): number {
+  const nums = (text.match(/\d+/g) || []).map((n) => Number(n)).filter((n) => n > 0 && n < 50000);
+  if (nums.length === 0) return 0;
+  if (nums.length === 1) return nums[0];
+  if (/[-+&,\/]/.test(text)) {
+    return nums.reduce((a, b) => a + b, 0);
+  }
+  return nums[0];
+}
+
+function cleanWaDigits(phone: string): string {
+  const d = phone.replace(/\D/g, "");
+  if (d.length === 10) return `91${d}`;
+  return d;
+}
+
+function csvCell(val: string | number | null | undefined): string {
+  const s = String(val ?? "");
+  return `"${s.replace(/"/g, '""')}"`;
+}
+
+export function PrintingRegisterSection() {
+  const [data, setData] = useState<PrintingRegisterResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const [statusFilter, setStatusFilter] = useState<"all" | "pending" | "printed" | "handed_over">(
+    "all",
+  );
+  const [search, setSearch] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  // New Request Form
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const [requestDate, setRequestDate] = useState(todayIso);
+  const [teacherName, setTeacherName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [classLabel, setClassLabel] = useState("");
+  const [subjectLabel, setSubjectLabel] = useState("");
+  const [materialDetails, setMaterialDetails] = useState("");
+  const [copiesText, setCopiesText] = useState("");
+  const [totalCopies, setTotalCopies] = useState("");
+  const [notes, setNotes] = useState("");
+
+  const loadRegister = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const qs = new URLSearchParams();
+      if (statusFilter !== "all") qs.set("status", statusFilter);
+      if (search.trim()) qs.set("q", search.trim());
+      const suffix = qs.toString() ? `?${qs.toString()}` : "";
+      const res = await apiRequest<PrintingRegisterResponse>(`/registers/printing${suffix}`);
+      setData(res);
+      setTeacherName((prev) => prev || res.current_user_name || "");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load Printing Register.");
+    } finally {
+      setLoading(false);
+    }
+  }, [statusFilter, search]);
+
+  useEffect(() => {
+    void loadRegister();
+  }, [loadRegister]);
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!teacherName.trim() || !materialDetails.trim() || !copiesText.trim()) {
+      setError("Teacher Name, Material to Print, and Copies are required.");
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const parsedTotal =
+        totalCopies.trim() !== "" ? Number(totalCopies) : parseAutoTotalCopies(copiesText);
+      await apiRequest("/registers/printing", {
+        method: "POST",
+        body: JSON.stringify({
+          request_date: requestDate,
+          teacher_name: teacherName.trim(),
+          phone: phone.trim(),
+          class_label: classLabel.trim(),
+          subject_label: subjectLabel.trim(),
+          material_details: materialDetails.trim(),
+          copies_text: copiesText.trim(),
+          total_copies: Number.isFinite(parsedTotal) && parsedTotal > 0 ? Math.round(parsedTotal) : 0,
+          notes: notes.trim(),
+        }),
+      });
+      setMaterialDetails("");
+      setCopiesText("");
+      setTotalCopies("");
+      setNotes("");
+      setNotice("Printing request saved permanently to the Printing Register.");
+      await loadRegister();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to save printing request.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleStatusChange(
+    entryId: string,
+    nextStatus: "pending" | "printed" | "handed_over",
+  ) {
+    setError(null);
+    setNotice(null);
+    try {
+      await apiRequest(`/registers/printing/${entryId}/status`, {
+        method: "PATCH",
+        body: JSON.stringify({ status: nextStatus }),
+      });
+      setNotice(
+        `Status updated to ${
+          nextStatus === "handed_over" ? "Handed Over" : nextStatus === "printed" ? "Printed" : "Pending"
+        }.`,
+      );
+      await loadRegister();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not update status.");
+    }
+  }
+
+  function handleExportCsv() {
+    if (!data?.entries.length) return;
+    const headers = [
+      "Sr.",
+      "Date",
+      "Teacher Name",
+      "Phone / WhatsApp",
+      "Class",
+      "Subject",
+      "Material to Print",
+      "Copies",
+      "Total Copies",
+      "Status",
+      "Notes",
+    ];
+    const lines = [
+      headers.map(csvCell).join(","),
+      ...data.entries.map((e) =>
+        [
+          e.sr_no,
+          e.request_date,
+          e.teacher_name,
+          e.phone,
+          e.class_label,
+          e.subject_label,
+          e.material_details,
+          e.copies_text,
+          e.total_copies,
+          e.status,
+          e.notes,
+        ]
+          .map(csvCell)
+          .join(","),
+      ),
+    ];
+    const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `printing_register_${todayIso}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  return (
+    <div className="space-y-4">
+      {error ? <Alert title="Printing Register notice">{error}</Alert> : null}
+      {notice ? (
+        <Alert title="Saved" tone="success">
+          {notice}
+        </Alert>
+      ) : null}
+
+      {/* KPI Summary */}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+        <Card className="space-y-0.5 p-3">
+          <p className="text-[11px] font-semibold uppercase text-slate-500">Total Requests</p>
+          <p className="text-xl font-bold tabular-nums text-slate-900">
+            {data?.summary.total ?? 0}
+          </p>
+        </Card>
+        <Card className="space-y-0.5 p-3">
+          <p className="text-[11px] font-semibold uppercase text-amber-700">Pending Print</p>
+          <p className="text-xl font-bold tabular-nums text-amber-700">
+            {data?.summary.pending ?? 0}
+          </p>
+        </Card>
+        <Card className="space-y-0.5 p-3">
+          <p className="text-[11px] font-semibold uppercase text-blue-700">Printed (Ready)</p>
+          <p className="text-xl font-bold tabular-nums text-blue-700">
+            {data?.summary.printed ?? 0}
+          </p>
+        </Card>
+        <Card className="space-y-0.5 p-3">
+          <p className="text-[11px] font-semibold uppercase text-emerald-700">Handed Over</p>
+          <p className="text-xl font-bold tabular-nums text-emerald-700">
+            {data?.summary.handed_over ?? 0}
+          </p>
+        </Card>
+        <Card className="space-y-0.5 p-3">
+          <p className="text-[11px] font-semibold uppercase text-slate-500">Total Copies</p>
+          <p className="text-xl font-bold tabular-nums text-slate-900">
+            {(data?.summary.total_copies ?? 0).toLocaleString("en-IN")}
+          </p>
+        </Card>
+      </div>
+
+      {/* Add New Printing Request Form */}
+      <Card className="space-y-3 print:hidden">
+        <div className="flex items-center gap-2">
+          <Printer className="h-4 w-4 text-blue-600" />
+          <div>
+            <h2 className="text-sm font-extrabold text-slate-900">
+              Log New Printing / Photocopy Request
+            </h2>
+            <p className="text-xs text-slate-500">
+              Record teacher name, WhatsApp/phone number (for PDF or follow-up), class, material to
+              print, and copies needed. Records are saved permanently.
+            </p>
+          </div>
+        </div>
+
+        <form onSubmit={handleSubmit} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <Input
+            label="Date"
+            type="date"
+            value={requestDate}
+            onChange={(e) => setRequestDate(e.target.value)}
+            required
+          />
+
+          <div className="space-y-1">
+            <label className="block text-xs font-semibold text-slate-700">Teacher Name</label>
+            <select
+              aria-label="Select Teacher"
+              value={teacherName}
+              onChange={(e) => {
+                const name = e.target.value;
+                setTeacherName(name);
+                const match = data?.staff_options.find((s) => s.name === name);
+                if (match?.phone) setPhone(match.phone);
+              }}
+              className="h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-900"
+            >
+              <option value="">Select teacher...</option>
+              {teacherName && !data?.staff_options.some((s) => s.name === teacherName) ? (
+                <option value={teacherName}>{teacherName}</option>
+              ) : null}
+              {(data?.staff_options ?? []).map((s) => (
+                <option key={s.id} value={s.name}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <Input
+            label="Phone / WhatsApp # (for PDF)"
+            value={phone}
+            onChange={(e) => setPhone(e.target.value)}
+            placeholder="e.g. 9518699548"
+          />
+
+          <div className="space-y-1">
+            <label className="block text-xs font-semibold text-slate-700">Class</label>
+            <select
+              aria-label="Select Class"
+              value={classLabel}
+              onChange={(e) => setClassLabel(e.target.value)}
+              className="h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-900"
+            >
+              <option value="">Select class...</option>
+              {(data?.class_options ?? []).map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+              <option value="All / General">All / General</option>
+            </select>
+          </div>
+
+          <Input
+            label="Subject"
+            value={subjectLabel}
+            onChange={(e) => setSubjectLabel(e.target.value)}
+            placeholder="e.g. Foundation, English, SSt"
+          />
+
+          <div className="sm:col-span-2">
+            <Input
+              label="What to Print (Material / Files / Chapter)"
+              value={materialDetails}
+              onChange={(e) => setMaterialDetails(e.target.value)}
+              placeholder="e.g. Ch-12 Summary, Notes, Activity, Mind map (3 files)"
+              required
+            />
+          </div>
+
+          <Input
+            label="Copies (e.g. 70 or 50-50-50)"
+            value={copiesText}
+            onChange={(e) => {
+              setCopiesText(e.target.value);
+              const auto = parseAutoTotalCopies(e.target.value);
+              if (auto > 0) setTotalCopies(String(auto));
+            }}
+            placeholder="e.g. 50-50-50 copies"
+            required
+          />
+
+          <Input
+            label="Total Copies #"
+            type="number"
+            min={0}
+            value={totalCopies}
+            onChange={(e) => setTotalCopies(e.target.value)}
+            placeholder="Auto-calculated"
+          />
+
+          <div className="sm:col-span-2">
+            <Input
+              label="Extra Note / Follow-up Info (Optional)"
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="e.g. Double-sided, Page 8 only, PDF sent on WhatsApp..."
+            />
+          </div>
+
+          <div className="flex items-end">
+            <Button type="submit" disabled={saving} className="w-full">
+              <Plus className="mr-1.5 h-3.5 w-3.5" />
+              {saving ? "Saving..." : "Add to Printing Register"}
+            </Button>
+          </div>
+        </form>
+      </Card>
+
+      {/* Register Table */}
+      <Card className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search teacher, phone, class, material..."
+              className="w-64 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
+            />
+            <select
+              aria-label="Filter printing status"
+              value={statusFilter}
+              onChange={(e) =>
+                setStatusFilter(e.target.value as "all" | "pending" | "printed" | "handed_over")
+              }
+              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold"
+            >
+              <option value="all">All Statuses</option>
+              <option value="pending">Pending Print</option>
+              <option value="printed">Printed (Ready)</option>
+              <option value="handed_over">Handed Over</option>
+            </select>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="button" size="sm" variant="secondary" onClick={() => void loadRegister()}>
+              <RefreshCw className="mr-1 h-3.5 w-3.5" />
+              Refresh
+            </Button>
+            <Button type="button" size="sm" variant="secondary" onClick={handleExportCsv}>
+              <Download className="mr-1 h-3.5 w-3.5" />
+              CSV
+            </Button>
+            <Button type="button" size="sm" variant="secondary" onClick={() => window.print()}>
+              <Printer className="mr-1 h-3.5 w-3.5" />
+              Print
+            </Button>
+          </div>
+        </div>
+
+        {loading ? (
+          <p className="py-6 text-center text-xs text-slate-500">Loading Printing Register...</p>
+        ) : !data?.entries.length ? (
+          <p className="py-8 text-center text-xs text-slate-500">
+            No printing requests logged yet. Use the form above to add the first entry.
+          </p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[920px] text-left text-xs">
+              <thead>
+                <tr className="border-b-2 border-slate-800 bg-slate-50 text-[11px] font-bold uppercase text-slate-700">
+                  <th className="px-2.5 py-2">Sr.</th>
+                  <th className="px-2.5 py-2">Date</th>
+                  <th className="px-2.5 py-2">Teacher Name</th>
+                  <th className="px-2.5 py-2">Phone / WhatsApp</th>
+                  <th className="px-2.5 py-2">Class &amp; Subject</th>
+                  <th className="px-2.5 py-2">Material to Print</th>
+                  <th className="px-2.5 py-2">Copies</th>
+                  <th className="px-2.5 py-2">Status</th>
+                  <th className="px-2.5 py-2 text-right print:hidden">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {data.entries.map((entry) => {
+                  const waDigits = entry.phone ? cleanWaDigits(entry.phone) : "";
+                  return (
+                    <tr key={entry.id} className="hover:bg-slate-50/80">
+                      <td className="px-2.5 py-2.5 font-semibold tabular-nums text-slate-500">
+                        {entry.sr_no}
+                      </td>
+                      <td className="px-2.5 py-2.5 whitespace-nowrap font-medium text-slate-800">
+                        {entry.request_date}
+                      </td>
+                      <td className="px-2.5 py-2.5 font-bold text-slate-900">
+                        {entry.teacher_name}
+                      </td>
+                      <td className="px-2.5 py-2.5">
+                        {entry.phone ? (
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-mono text-[11px] text-slate-700">
+                              {entry.phone}
+                            </span>
+                            <a
+                              href={`tel:${entry.phone}`}
+                              title="Call teacher"
+                              className="inline-flex h-6 w-6 items-center justify-center rounded border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 print:hidden"
+                            >
+                              <Phone className="h-3 w-3" />
+                            </a>
+                            {waDigits.length >= 10 ? (
+                              <a
+                                href={`https://wa.me/${waDigits}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                title="Open WhatsApp chat (get PDF / follow up)"
+                                className="inline-flex h-6 w-6 items-center justify-center rounded border border-green-200 bg-green-50 text-green-700 hover:bg-green-100 print:hidden"
+                              >
+                                <MessageCircle className="h-3 w-3" />
+                              </a>
+                            ) : null}
+                          </div>
+                        ) : (
+                          <span className="text-slate-400">—</span>
+                        )}
+                      </td>
+                      <td className="px-2.5 py-2.5">
+                        <div className="font-semibold text-slate-900">
+                          {entry.class_label || "—"}
+                        </div>
+                        {entry.subject_label ? (
+                          <div className="text-[11px] text-slate-500">{entry.subject_label}</div>
+                        ) : null}
+                      </td>
+                      <td className="max-w-xs px-2.5 py-2.5">
+                        <div className="font-medium text-slate-900">{entry.material_details}</div>
+                        {entry.notes ? (
+                          <div className="mt-0.5 text-[11px] italic text-slate-500">
+                            {entry.notes}
+                          </div>
+                        ) : null}
+                      </td>
+                      <td className="px-2.5 py-2.5 whitespace-nowrap">
+                        <div className="font-bold text-slate-900">{entry.copies_text}</div>
+                        {entry.total_copies > 0 ? (
+                          <div className="text-[10px] text-slate-500">
+                            Total: {entry.total_copies}
+                          </div>
+                        ) : null}
+                      </td>
+                      <td className="px-2.5 py-2.5 whitespace-nowrap">
+                        {entry.status === "handed_over" ? (
+                          <Badge tone="green">Handed Over</Badge>
+                        ) : entry.status === "printed" ? (
+                          <Badge tone="blue">Printed</Badge>
+                        ) : (
+                          <Badge tone="amber">Pending</Badge>
+                        )}
+                      </td>
+                      <td className="px-2.5 py-2.5 text-right whitespace-nowrap print:hidden">
+                        {data.can_manage_status ? (
+                          entry.status === "pending" ? (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="secondary"
+                              onClick={() => void handleStatusChange(entry.id, "printed")}
+                            >
+                              Mark Printed
+                            </Button>
+                          ) : entry.status === "printed" ? (
+                            <Button
+                              type="button"
+                              size="sm"
+                              onClick={() => void handleStatusChange(entry.id, "handed_over")}
+                            >
+                              <CheckCircle2 className="mr-1 h-3.5 w-3.5" />
+                              Handed Over
+                            </Button>
+                          ) : (
+                            <span className="text-[11px] text-emerald-700 font-semibold">
+                              Done
+                            </span>
+                          )
+                        ) : (
+                          <span className="text-[11px] text-slate-400">Logged</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+    </div>
+  );
+}

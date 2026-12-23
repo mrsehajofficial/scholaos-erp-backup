@@ -426,3 +426,58 @@ async def reopen_single_complaint(
     result = await reopen_complaint(session, principal, complaint_id, payload)
     await session.commit()
     return result
+
+
+# ==============================================================================
+# Register #5: Printing / Photocopy Request Register (permanent records)
+# ==============================================================================
+
+
+@router.get("/printing")
+async def get_printing_register(
+    status_filter: str | None = Query(default=None, alias="status"),
+    q: str | None = Query(default=None, max_length=120),
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """List permanent printing/photocopy requests with staff & class lookups."""
+    from app.modules.register.printing_service import list_printing_requests
+
+    return await list_printing_requests(session, principal, status_filter=status_filter, q=q)
+
+
+@router.post("/printing", status_code=status.HTTP_201_CREATED)
+async def add_printing_request(
+    payload: dict[str, Any],
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Log a new teacher printing/photocopy request (PDF info, phone, class, copies)."""
+    from app.modules.register.printing_service import (
+        PrintingRequestCreatePayload,
+        create_printing_request,
+    )
+
+    parsed = PrintingRequestCreatePayload.model_validate(payload)
+    result = await create_printing_request(session, principal, parsed)
+    await session.commit()
+    return result
+
+
+@router.patch("/printing/{entry_id}/status")
+async def change_printing_request_status(
+    entry_id: str,
+    payload: dict[str, Any],
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Update printing request status: pending -> printed -> handed_over."""
+    from app.modules.register.printing_service import (
+        PrintingRequestStatusPayload,
+        update_printing_request_status,
+    )
+
+    parsed = PrintingRequestStatusPayload.model_validate(payload)
+    result = await update_printing_request_status(session, principal, entry_id, parsed)
+    await session.commit()
+    return result
