@@ -3,10 +3,11 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Query, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
+from app.modules.audit.service import record_audit_event
 from app.modules.auth.dependencies import AuthPrincipal, get_current_principal
 from app.modules.register.complaint_service import (
     add_complaint_note,
@@ -548,3 +549,121 @@ async def reject_teacher_reg(
     result = await reject_teacher_registration(session, principal, reg_id, parsed)
     await session.commit()
     return result
+
+
+# =============================================================================
+# Appointment Letter Workflow (Staff draft -> Principal enters salary & locks)
+# =============================================================================
+
+
+@router.get("/appointment-letters")
+async def get_appointment_letters(
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """List appointment letter drafts, pending Principal approvals, and issued letters."""
+    from app.modules.register.appointment_letter_service import list_appointment_letters
+
+    return await list_appointment_letters(session, principal)
+
+
+@router.post("/appointment-letters", status_code=status.HTTP_201_CREATED)
+async def create_appointment_letter(
+    payload: dict[str, Any],
+    request: Request,
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Submit a new Appointment Letter draft to the Principal (salary locked to Principal)."""
+    from app.modules.register.appointment_letter_service import (
+        AppointmentLetterCreatePayload,
+        create_appointment_letter_draft,
+    )
+
+    parsed = AppointmentLetterCreatePayload.model_validate(payload)
+    record = await create_appointment_letter_draft(session, principal, parsed)
+    await record_audit_event(
+        session,
+        actor=principal.user,
+        action="register.appointment_letter.create",
+        resource_type="appointment_letter",
+        resource_id=record["id"],
+        school_id=principal.effective_school_id,
+        after_state={
+            "candidate_name": record["candidate_name"],
+            "designation": record["designation"],
+            "status": record["status"],
+        },
+        request=request,
+    )
+    await session.commit()
+    return record
+
+
+@router.post("/appointment-letters/{letter_id}/approve")
+async def approve_appointment_letter_endpoint(
+    letter_id: str,
+    payload: dict[str, Any],
+    request: Request,
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Principal/Admin: enter confidential salary & joining date, lock & issue official letter."""
+    from app.modules.register.appointment_letter_service import (
+        AppointmentLetterApprovePayload,
+        approve_appointment_letter,
+    )
+
+    parsed = AppointmentLetterApprovePayload.model_validate(payload)
+    record = await approve_appointment_letter(session, principal, letter_id, parsed)
+    await record_audit_event(
+        session,
+        actor=principal.user,
+        action="register.appointment_letter.approve",
+        resource_type="appointment_letter",
+        resource_id=letter_id,
+        school_id=principal.effective_school_id,
+        after_state={
+            "ref_no": record["ref_no"],
+            "candidate_name": record["candidate_name"],
+            "designation": record["designation"],
+            "status": "issued",
+        },
+        request=request,
+    )
+    await session.commit()
+    return record
+
+
+@router.post("/appointment-letters/{letter_id}/reject")
+async def reject_appointment_letter_endpoint(
+    letter_id: str,
+    payload: dict[str, Any],
+    request: Request,
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Principal/Admin: reject an Appointment Letter draft with required reason."""
+    from app.modules.register.appointment_letter_service import (
+        AppointmentLetterRejectPayload,
+        reject_appointment_letter,
+    )
+
+    parsed = AppointmentLetterRejectPayload.model_validate(payload)
+    record = await reject_appointment_letter(session, principal, letter_id, parsed)
+    await record_audit_event(
+        session,
+        actor=principal.user,
+        action="register.appointment_letter.reject",
+        resource_type="appointment_letter",
+        resource_id=letter_id,
+        school_id=principal.effective_school_id,
+        after_state={
+            "candidate_name": record["candidate_name"],
+            "status": "rejected",
+            "reason": record["rejection_reason"],
+        },
+        request=request,
+    )
+    await session.commit()
+    return record
