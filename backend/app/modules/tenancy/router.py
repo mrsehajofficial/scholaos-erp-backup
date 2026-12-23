@@ -30,6 +30,13 @@ from app.modules.tenancy.schemas import (
     SchoolStatusRequest,
     SchoolUpdateRequest,
 )
+from app.modules.tenancy.school_calendar import (
+    CalendarBulkUpdateRequest,
+    CalendarDayUpdateRequest,
+    build_month_calendar_response,
+    bulk_update_calendar,
+    upsert_calendar_day,
+)
 
 platform_router = APIRouter(prefix="/platform/schools", tags=["Platform Tenancy"])
 school_router = APIRouter(prefix="/school", tags=["School Configuration"])
@@ -1073,8 +1080,6 @@ async def get_school_calendar(
     session: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     """Return the school calendar overrides (holidays & staff-only days) for a month or all."""
-    from app.modules.tenancy.school_calendar import build_month_calendar_response
-
     if principal.active_school_id is None:
         raise AppError(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -1091,17 +1096,12 @@ async def get_school_calendar(
 
 @school_router.put("/calendar/day")
 async def set_school_calendar_day(
-    payload: Any,
+    payload: CalendarDayUpdateRequest,
     request: Request,
     auth: tuple[AuthPrincipal, EffectiveAccess] = Depends(require_permission("settings.manage")),
     session: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     """Mark a single date as holiday, staff_only, or working (Admin only)."""
-    from app.modules.tenancy.school_calendar import (
-        CalendarDayUpdateRequest,
-        upsert_calendar_day,
-    )
-
     principal, _ = auth
     if principal.active_school_id is None:
         raise AppError(
@@ -1109,12 +1109,11 @@ async def set_school_calendar_day(
             code="SCHOOL_REQUIRED",
             message="Select a school context first.",
         )
-    parsed = CalendarDayUpdateRequest.model_validate(payload)
     actor_name = principal.user.full_name or principal.user.email
     result = await upsert_calendar_day(
         session,
         school_id=principal.active_school_id,
-        payload=parsed,
+        payload=payload,
         actor_name=actor_name,
     )
     await record_audit_event(
@@ -1125,9 +1124,9 @@ async def set_school_calendar_day(
         resource_id=principal.active_school_id,
         school_id=principal.active_school_id,
         after_state={
-            "date": parsed.date,
-            "day_type": parsed.day_type,
-            "label": parsed.label,
+            "date": payload.date,
+            "day_type": payload.day_type,
+            "label": payload.label,
         },
         request=request,
     )
@@ -1136,17 +1135,12 @@ async def set_school_calendar_day(
 
 @school_router.post("/calendar/bulk")
 async def bulk_set_school_calendar(
-    payload: Any,
+    payload: CalendarBulkUpdateRequest,
     request: Request,
     auth: tuple[AuthPrincipal, EffectiveAccess] = Depends(require_permission("settings.manage")),
     session: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     """Bulk update holidays or staff-only days (range, Sundays, 2nd/4th Saturdays, clear month)."""
-    from app.modules.tenancy.school_calendar import (
-        CalendarBulkUpdateRequest,
-        bulk_update_calendar,
-    )
-
     principal, _ = auth
     if principal.active_school_id is None:
         raise AppError(
@@ -1154,12 +1148,11 @@ async def bulk_set_school_calendar(
             code="SCHOOL_REQUIRED",
             message="Select a school context first.",
         )
-    parsed = CalendarBulkUpdateRequest.model_validate(payload)
     actor_name = principal.user.full_name or principal.user.email
     result = await bulk_update_calendar(
         session,
         school_id=principal.active_school_id,
-        payload=parsed,
+        payload=payload,
         actor_name=actor_name,
     )
     await record_audit_event(
@@ -1170,11 +1163,11 @@ async def bulk_set_school_calendar(
         resource_id=principal.active_school_id,
         school_id=principal.active_school_id,
         after_state={
-            "mode": parsed.mode,
-            "day_type": parsed.day_type,
-            "month": parsed.month,
-            "start_date": parsed.start_date,
-            "end_date": parsed.end_date,
+            "mode": payload.mode,
+            "day_type": payload.day_type,
+            "month": payload.month,
+            "start_date": payload.start_date,
+            "end_date": payload.end_date,
             "affected_days": result["affected_days"],
         },
         request=request,
