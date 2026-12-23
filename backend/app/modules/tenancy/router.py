@@ -1080,7 +1080,7 @@ async def get_school_calendar(
     session: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     """Return the school calendar overrides (holidays & staff-only days) for a month or all."""
-    if principal.active_school_id is None:
+    if principal.effective_school_id is None:
         raise AppError(
             status_code=status.HTTP_400_BAD_REQUEST,
             code="SCHOOL_REQUIRED",
@@ -1088,7 +1088,7 @@ async def get_school_calendar(
         )
     settings_row = (
         await session.execute(
-            select(SchoolSettings).where(SchoolSettings.school_id == principal.active_school_id)
+            select(SchoolSettings).where(SchoolSettings.school_id == principal.effective_school_id)
         )
     ).scalar_one_or_none()
     return build_month_calendar_response(settings_row, month)
@@ -1103,7 +1103,7 @@ async def set_school_calendar_day(
 ) -> dict[str, Any]:
     """Mark a single date as holiday, staff_only, or working (Admin only)."""
     principal, _ = auth
-    if principal.active_school_id is None:
+    if principal.effective_school_id is None:
         raise AppError(
             status_code=status.HTTP_400_BAD_REQUEST,
             code="SCHOOL_REQUIRED",
@@ -1112,7 +1112,7 @@ async def set_school_calendar_day(
     actor_name = principal.user.full_name or principal.user.email
     result = await upsert_calendar_day(
         session,
-        school_id=principal.active_school_id,
+        school_id=principal.effective_school_id,
         payload=payload,
         actor_name=actor_name,
     )
@@ -1121,8 +1121,8 @@ async def set_school_calendar_day(
         actor=principal.user,
         action="school_calendar.day.update",
         resource_type="school_calendar",
-        resource_id=principal.active_school_id,
-        school_id=principal.active_school_id,
+        resource_id=principal.effective_school_id,
+        school_id=principal.effective_school_id,
         after_state={
             "date": payload.date,
             "day_type": payload.day_type,
@@ -1142,7 +1142,7 @@ async def bulk_set_school_calendar(
 ) -> dict[str, Any]:
     """Bulk update holidays or staff-only days (range, Sundays, 2nd/4th Saturdays, clear month)."""
     principal, _ = auth
-    if principal.active_school_id is None:
+    if principal.effective_school_id is None:
         raise AppError(
             status_code=status.HTTP_400_BAD_REQUEST,
             code="SCHOOL_REQUIRED",
@@ -1151,7 +1151,7 @@ async def bulk_set_school_calendar(
     actor_name = principal.user.full_name or principal.user.email
     result = await bulk_update_calendar(
         session,
-        school_id=principal.active_school_id,
+        school_id=principal.effective_school_id,
         payload=payload,
         actor_name=actor_name,
     )
@@ -1160,8 +1160,8 @@ async def bulk_set_school_calendar(
         actor=principal.user,
         action="school_calendar.bulk.update",
         resource_type="school_calendar",
-        resource_id=principal.active_school_id,
-        school_id=principal.active_school_id,
+        resource_id=principal.effective_school_id,
+        school_id=principal.effective_school_id,
         after_state={
             "mode": payload.mode,
             "day_type": payload.day_type,
