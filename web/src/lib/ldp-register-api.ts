@@ -87,10 +87,21 @@ export const LDP_RUBRIC_COLUMNS: LdpRubricColumnMeta[] = [
   },
 ];
 
+export const MAX_LDP_DUTY_COLUMNS = 25;
+
 export interface LdpDutyColumn {
   id: string;
   subject: string;
   date: string;
+  teacher_id?: string;
+  teacher_name?: string;
+}
+
+export interface LdpTeacherItem {
+  teacher_id: string;
+  full_name: string;
+  employee_code: string;
+  designation: string;
 }
 
 export interface LdpObservationRow {
@@ -181,6 +192,7 @@ export interface LdpWorkspaceResponse {
     is_inspector: boolean;
   };
   students: LdpStudentItem[];
+  teachers?: LdpTeacherItem[];
   duty_sheets: LdpSavedSheet[];
   observation_sheets: LdpSavedSheet[];
 }

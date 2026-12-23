@@ -363,6 +363,27 @@ async def get_ldp_section_workspace(
     duty_sheets = [_serialize_ldp_sheet(r) for r in rows if r.page_type == "duty_roster"]
     obs_sheets = [_serialize_ldp_sheet(r) for r in rows if r.page_type == "observation"]
 
+    teacher_rows = (
+        await session.execute(
+            select(Teacher.id, Staff.full_name, Staff.employee_code, Staff.designation)
+            .join(Staff, Staff.id == Teacher.staff_id)
+            .where(
+                Teacher.school_id == school_id,
+                Staff.employment_status == "active",
+            )
+            .order_by(Staff.full_name.asc())
+        )
+    ).all()
+    teachers_list = [
+        {
+            "teacher_id": str(tid),
+            "full_name": _clean_person_name(nm) or nm,
+            "employee_code": code,
+            "designation": desig,
+        }
+        for tid, nm, code, desig in teacher_rows
+    ]
+
     return {
         "active_session": {
             "id": str(acad_session.id),
@@ -382,6 +403,7 @@ async def get_ldp_section_workspace(
             "is_inspector": inspector,
         },
         "students": students,
+        "teachers": teachers_list,
         "duty_sheets": duty_sheets,
         "observation_sheets": obs_sheets,
     }

@@ -480,10 +480,10 @@ export function TeacherAdjustmentSection() {
             <table className="w-full min-w-[780px] text-left text-xs">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/40 text-slate-600">
-                  <th className="px-4 py-2.5 font-semibold">Time</th>
-                  <th className="px-4 py-2.5 font-semibold">Class &amp; Subject</th>
-                  <th className="px-4 py-2.5 font-semibold">Absent Teacher</th>
-                  <th className="px-4 py-2.5 font-semibold">Free Teacher Selector</th>
+                  <th className="px-4 py-2.5 font-semibold">Date &amp; Time</th>
+                  <th className="px-4 py-2.5 font-semibold">Which Lecture (Class &amp; Subject)</th>
+                  <th className="px-4 py-2.5 font-semibold">Ab Teacher Name</th>
+                  <th className="px-4 py-2.5 font-semibold">Best Matches Selector (Schedule)</th>
                   <th className="px-4 py-2.5 font-semibold">Action</th>
                 </tr>
               </thead>
@@ -494,7 +494,10 @@ export function TeacherAdjustmentSection() {
                   return (
                     <tr key={sl.timetable_slot_id} className="hover:bg-slate-50/60">
                       <td className="whitespace-nowrap px-4 py-3 font-medium tabular-nums text-slate-800">
-                        {sl.start_time} – {sl.end_time}
+                        <div className="text-[11px] font-semibold text-indigo-700">{dateStr}</div>
+                        <div>
+                          {sl.start_time} – {sl.end_time}
+                        </div>
                         {sl.room_label ? (
                           <div className="text-[11px] font-normal text-slate-500">
                             Room: {sl.room_label}
@@ -522,8 +525,9 @@ export function TeacherAdjustmentSection() {
                           <option value="">
                             Select free teacher ({sl.free_teachers.length} available)...
                           </option>
-                          {sl.free_teachers.map((ft) => (
+                          {sl.free_teachers.map((ft, ftIdx) => (
                             <option key={ft.teacher_id} value={ft.teacher_id}>
+                              {ftIdx === 0 ? "★ Best Match — " : ""}
                               {ft.full_name} — Free ({ft.adjustments_today} adj, {ft.periods_today} periods)
                             </option>
                           ))}
@@ -730,8 +734,9 @@ export function TeacherAdjustmentSection() {
                   ? `Select free teacher (${manualFreeData.free_teachers.length} available)...`
                   : "Set valid start & end time..."}
               </option>
-              {(manualFreeData?.free_teachers ?? []).map((ft) => (
+              {(manualFreeData?.free_teachers ?? []).map((ft, ftIdx) => (
                 <option key={ft.teacher_id} value={ft.teacher_id}>
+                  {ftIdx === 0 ? "★ Best Match — " : ""}
                   {ft.full_name} — Free ({ft.adjustments_today} adj, {ft.periods_today} periods)
                 </option>
               ))}
@@ -777,10 +782,10 @@ export function TeacherAdjustmentSection() {
             <table className="w-full min-w-[680px] text-left text-xs">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/40 text-slate-600">
-                  <th className="px-4 py-2.5 font-semibold">Time / Period</th>
-                  <th className="px-4 py-2.5 font-semibold">Class / Subject</th>
-                  <th className="px-4 py-2.5 font-semibold">Absent Teacher</th>
-                  <th className="px-4 py-2.5 font-semibold">Adjusted With (Free Teacher)</th>
+                  <th className="px-4 py-2.5 font-semibold">Date &amp; Time</th>
+                  <th className="px-4 py-2.5 font-semibold">Which Lecture</th>
+                  <th className="px-4 py-2.5 font-semibold">Ab Teacher Name</th>
+                  <th className="px-4 py-2.5 font-semibold">Best Match Assigned</th>
                   <th className="px-4 py-2.5 font-semibold">Notes</th>
                   <th className="px-4 py-2.5 font-semibold">Action</th>
                 </tr>
@@ -789,7 +794,10 @@ export function TeacherAdjustmentSection() {
                 {board.adjustments.map((adj) => (
                   <tr key={adj.id}>
                     <td className="whitespace-nowrap px-4 py-2.5 tabular-nums font-medium text-slate-800">
-                      {adj.start_time} – {adj.end_time}
+                      <div className="text-[11px] font-semibold text-indigo-700">{adj.date}</div>
+                      <div>
+                        {adj.start_time} – {adj.end_time}
+                      </div>
                       {adj.period_label ? (
                         <div className="text-[11px] font-normal text-slate-500">
                           {adj.period_label}

@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, Badge, Button, Card, Input, PageHeader, Select } from "@/components/ui/primitives";
+import { UpdateCyclesPanel } from "@/components/calendar/UpdateCyclesPanel";
 import { apiRequest } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 
@@ -740,6 +741,9 @@ export function SchoolCalendarSection({ readOnlyOverride }: { readOnlyOverride?:
           </div>
         )}
       </Card>
+
+      {/* School Reminder & Update Cycles */}
+      <UpdateCyclesPanel canManage={Boolean(canManage)} />
     </div>
   );
 }

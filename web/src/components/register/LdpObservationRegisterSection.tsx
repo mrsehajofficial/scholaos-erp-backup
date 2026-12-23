@@ -6,6 +6,7 @@ import {
   Calendar,
   CheckCircle2,
   ClipboardList,
+  Download,
   Lock,
   Phone,
   Plus,
@@ -18,6 +19,7 @@ import {
 } from "lucide-react";
 import React, { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { Alert, Badge, Button, Card, Input } from "@/components/ui/primitives";
+import { printLdpDutyRosterPdf } from "@/lib/ldp-duty-print";
 import {
   buildDefaultDutyCells,
   buildDefaultDutyColumns,
@@ -28,6 +30,7 @@ import {
   LDP_MONTH_PRESETS,
   LDP_RUBRIC_COLUMNS,
   LDP_SUBJECT_CYCLE,
+  MAX_LDP_DUTY_COLUMNS,
   type LdpDutyColumn,
   type LdpObservationRow,
   type LdpPageType,
@@ -79,14 +82,16 @@ function formatShortPaperDate(isoOrRaw: string): string {
 
 function normalizeDutyColumnsFromSaved(rawCols: unknown[]): LdpDutyColumn[] {
   if (!Array.isArray(rawCols) || rawCols.length === 0) {
-    return buildDefaultDutyColumns(12);
+    return buildDefaultDutyColumns(MAX_LDP_DUTY_COLUMNS);
   }
-  return rawCols.map((c, idx) => {
+  return rawCols.slice(0, MAX_LDP_DUTY_COLUMNS).map((c, idx) => {
     const obj = (c && typeof c === "object" ? c : {}) as Record<string, unknown>;
     return {
       id: String(obj.id || `col-${idx + 1}`),
       subject: String(obj.subject ?? LDP_SUBJECT_CYCLE[idx % LDP_SUBJECT_CYCLE.length]),
       date: String(obj.date ?? ""),
+      teacher_id: obj.teacher_id ? String(obj.teacher_id) : "",
+      teacher_name: obj.teacher_name ? String(obj.teacher_name) : "",
     };
   });
 }
@@ -166,9 +171,11 @@ export function LdpObservationRegisterSection() {
   // --- Sheet Type 1: Monthly Duty Roster state ---
   const [activeDutyKey, setActiveDutyKey] = useState<string>("april-may");
   const [dutyMonthLabel, setDutyMonthLabel] = useState<string>("April / May");
-  const [dutyColumns, setDutyColumns] = useState<LdpDutyColumn[]>(() => buildDefaultDutyColumns(12));
+  const [dutyColumns, setDutyColumns] = useState<LdpDutyColumn[]>(() =>
+    buildDefaultDutyColumns(MAX_LDP_DUTY_COLUMNS),
+  );
   const [dutyCells, setDutyCells] = useState<Record<string, Record<string, string>>>(() =>
-    buildDefaultDutyCells(buildDefaultDutyColumns(12)),
+    buildDefaultDutyCells(buildDefaultDutyColumns(MAX_LDP_DUTY_COLUMNS)),
   );
   const [newMonthPreset, setNewMonthPreset] = useState<string>("July");
 
@@ -189,7 +196,7 @@ export function LdpObservationRegisterSection() {
 
   const hydrateDutySheet = useCallback((sheet: LdpSavedSheet | undefined, fallbackMonth = "April / May") => {
     if (!sheet) {
-      const cols = buildDefaultDutyColumns(12);
+      const cols = buildDefaultDutyColumns(MAX_LDP_DUTY_COLUMNS);
       setActiveDutyKey(slugifyLdpSheetKey(fallbackMonth));
       setDutyMonthLabel(fallbackMonth);
       setDutyColumns(cols);
@@ -347,7 +354,7 @@ export function LdpObservationRegisterSection() {
       hydrateDutySheet(existing);
       return;
     }
-    const cols = buildDefaultDutyColumns(12);
+    const cols = buildDefaultDutyColumns(MAX_LDP_DUTY_COLUMNS);
     setActiveDutyKey(key);
     setDutyMonthLabel(label);
     setDutyColumns(cols);
@@ -356,11 +363,19 @@ export function LdpObservationRegisterSection() {
   };
 
   const handleAddDutyColumn = () => {
+    if (dutyColumns.length >= MAX_LDP_DUTY_COLUMNS) {
+      setActionError(
+        `Maximum ${MAX_LDP_DUTY_COLUMNS} columns allowed per month on the LDP Duty Roster.`,
+      );
+      return;
+    }
     const nextIdx = dutyColumns.length;
     const newCol: LdpDutyColumn = {
       id: `col-${nextIdx + 1}-${Date.now().toString(36).slice(-3)}`,
       subject: LDP_SUBJECT_CYCLE[nextIdx % LDP_SUBJECT_CYCLE.length],
       date: "",
+      teacher_id: "",
+      teacher_name: "",
     };
     setDutyColumns((prev) => [...prev, newCol]);
     setDutyCells((prev) => {
@@ -375,7 +390,21 @@ export function LdpObservationRegisterSection() {
     });
   };
 
-  const handleUpdateDutyColumn = (colId: string, field: "subject" | "date", value: string) => {
+  const handleUpdateDutyColumn = (
+    colId: string,
+    field: "subject" | "date" | "teacher_id",
+    value: string,
+  ) => {
+    if (field === "teacher_id") {
+      const tName =
+        workspace?.teachers?.find((t) => t.teacher_id === value)?.full_name ?? "";
+      setDutyColumns((prev) =>
+        prev.map((c) =>
+          c.id === colId ? { ...c, teacher_id: value, teacher_name: tName } : c,
+        ),
+      );
+      return;
+    }
     setDutyColumns((prev) =>
       prev.map((c) => (c.id === colId ? { ...c, [field]: value } : c)),
     );
@@ -594,12 +623,24 @@ export function LdpObservationRegisterSection() {
     try {
       const secId = workspace.section.section_id;
       if (activeTab === "duty_roster") {
+        // Require at least one Teacher On Duty for every date column that has a date filled
+        const missingTeacherCols = dutyColumns.filter(
+          (c) => Boolean(c.date.trim()) && !Boolean((c.teacher_name || c.teacher_id || "").trim()),
+        );
+        if (missingTeacherCols.length > 0) {
+          const labels = missingTeacherCols.map((c) => c.date.trim()).join(", ");
+          setActionError(
+            `Assign at least one Teacher On Duty for every dated column before saving (missing teacher on: ${labels}).`,
+          );
+          setSaving(false);
+          return;
+        }
         const key = slugifyLdpSheetKey(activeDutyKey || dutyMonthLabel);
         const saved = await saveLdpSheet(secId, "duty_roster", key, {
           title: `LDP Duty Roster — ${dutyMonthLabel}`,
           sheet_date: null,
           month_label: dutyMonthLabel,
-          columns_json: dutyColumns,
+          columns_json: dutyColumns.slice(0, MAX_LDP_DUTY_COLUMNS),
           entries_json: { cells: dutyCells },
           meta_json: { class_label: workspace.section.label },
         });
@@ -981,9 +1022,32 @@ export function LdpObservationRegisterSection() {
                   size="sm"
                   variant="secondary"
                   onClick={handleAddDutyColumn}
+                  disabled={dutyColumns.length >= MAX_LDP_DUTY_COLUMNS}
+                  title={`Maximum ${MAX_LDP_DUTY_COLUMNS} columns per month`}
                 >
                   <Plus className="mr-1 h-3.5 w-3.5" />
-                  Add Date Col
+                  Add Date Col ({dutyColumns.length}/{MAX_LDP_DUTY_COLUMNS})
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => {
+                    const ok = printLdpDutyRosterPdf({
+                      classLabel: workspace.section.label,
+                      monthLabel: dutyMonthLabel,
+                      inchargeName: workspace.section.incharge_name,
+                      ldpTeacherName: workspace.section.ldp_teacher_name,
+                      columns: dutyColumns,
+                      cells: dutyCells,
+                    });
+                    if (!ok) {
+                      setActionError("Please allow pop-ups in your browser to download the LDP Duty PDF.");
+                    }
+                  }}
+                >
+                  <Download className="mr-1 h-3.5 w-3.5" />
+                  Download PDF
                 </Button>
                 {currentDutySaved ? (
                   <Button
@@ -1097,6 +1161,47 @@ export function LdpObservationRegisterSection() {
                         </div>
                       </th>
                     ))}
+                  </tr>
+                  {/* Row 3: Teacher On Duty (required — at least 1 teacher per day) */}
+                  <tr className="bg-indigo-50/70">
+                    <th className="w-[228px] border-r-2 border-b-2 border-slate-800 bg-indigo-50 px-3 py-2 text-left align-middle text-xs font-extrabold normal-case tracking-normal text-indigo-950 sm:sticky sm:left-0 sm:z-10">
+                      Teacher On Duty *
+                    </th>
+                    {dutyColumns.map((col, idx) => {
+                      const hasDate = Boolean(col.date.trim());
+                      const missing = hasDate && !col.teacher_id && !col.teacher_name;
+                      return (
+                        <th
+                          key={`t-${col.id}`}
+                          className={`w-[168px] border-r border-b-2 border-slate-800 p-1.5 text-center align-middle normal-case tracking-normal ${
+                            missing ? "bg-rose-50" : "bg-indigo-50/60"
+                          }`}
+                        >
+                          <select
+                            aria-label={`Teacher On Duty column ${idx + 1}`}
+                            value={col.teacher_id || ""}
+                            disabled={!canEdit}
+                            onChange={(e) =>
+                              handleUpdateDutyColumn(col.id, "teacher_id", e.target.value)
+                            }
+                            className={`block h-7 w-full min-w-0 rounded border bg-white px-1.5 text-[11px] font-semibold focus:outline-none ${
+                              missing
+                                ? "border-rose-400 text-rose-800 ring-1 ring-rose-300"
+                                : "border-indigo-200 text-indigo-950 focus:border-indigo-500"
+                            }`}
+                          >
+                            <option value="">
+                              {missing ? "Required: Select teacher" : "Select teacher..."}
+                            </option>
+                            {(workspace.teachers ?? []).map((t) => (
+                              <option key={t.teacher_id} value={t.teacher_id}>
+                                {t.full_name}
+                              </option>
+                            ))}
+                          </select>
+                        </th>
+                      );
+                    })}
                   </tr>
                 </thead>
 

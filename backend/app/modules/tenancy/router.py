@@ -20,6 +20,11 @@ from app.modules.rbac.catalog import ensure_rbac_catalog
 from app.modules.rbac.evaluator import EffectiveAccess, require_permission, require_platform_admin
 from app.modules.rbac.models import Role, UserRole
 from app.modules.tenancy.models import School, SchoolSettings
+from app.modules.tenancy.reminder_cycles import (
+    ReminderCyclesUpdateRequest,
+    read_reminder_cycles,
+    save_reminder_cycles,
+)
 from app.modules.tenancy.schemas import (
     SchoolBrandingRequest,
     SchoolCreateRequest,
@@ -1171,6 +1176,68 @@ async def bulk_set_school_calendar(
             "end_date": payload.end_date,
             "affected_days": result["affected_days"],
         },
+        request=request,
+    )
+    await session.commit()
+    return result
+
+
+@school_router.get("/reminder-cycles")
+async def get_school_reminder_cycles(
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Return the school's configured register reminder & update cycles."""
+    if principal.effective_school_id is None:
+        raise AppError(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code="SCHOOL_REQUIRED",
+            message="Select a school context first.",
+        )
+    settings_row = (
+        await session.execute(
+            select(SchoolSettings).where(SchoolSettings.school_id == principal.effective_school_id)
+        )
+    ).scalar_one_or_none()
+    nd = (settings_row.notification_defaults if settings_row else None) or {}
+    meta = nd.get("reminder_cycles") if isinstance(nd.get("reminder_cycles"), dict) else {}
+    return {
+        "cycles": read_reminder_cycles(settings_row),
+        "updated_at": meta.get("updated_at"),
+        "updated_by": meta.get("updated_by"),
+    }
+
+
+@school_router.put("/reminder-cycles")
+async def update_school_reminder_cycles(
+    payload: ReminderCyclesUpdateRequest,
+    request: Request,
+    auth: tuple[AuthPrincipal, EffectiveAccess] = Depends(require_permission("settings.manage")),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Update the school's register reminder & update cycles (Admin only)."""
+    principal, _ = auth
+    if principal.effective_school_id is None:
+        raise AppError(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code="SCHOOL_REQUIRED",
+            message="Select a school context first.",
+        )
+    actor_name = principal.user.full_name or principal.user.email
+    result = await save_reminder_cycles(
+        session,
+        school_id=principal.effective_school_id,
+        payload=payload,
+        actor_name=actor_name,
+    )
+    await record_audit_event(
+        session,
+        actor=principal.user,
+        action="school.reminder_cycles.update",
+        resource_type="school_settings",
+        resource_id=principal.effective_school_id,
+        school_id=principal.effective_school_id,
+        after_state={"cycles_count": len(result["cycles"])},
         request=request,
     )
     await session.commit()
