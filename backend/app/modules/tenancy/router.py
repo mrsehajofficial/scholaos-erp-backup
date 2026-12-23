@@ -1130,6 +1130,7 @@ async def set_school_calendar_day(
         },
         request=request,
     )
+    await session.commit()
     return result
 
 
@@ -1172,4 +1173,5 @@ async def bulk_set_school_calendar(
         },
         request=request,
     )
+    await session.commit()
     return result

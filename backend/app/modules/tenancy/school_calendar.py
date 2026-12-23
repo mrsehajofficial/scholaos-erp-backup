@@ -220,7 +220,7 @@ async def upsert_calendar_day(
         entries[iso] = saved_entry
 
     _save_entries(settings_row, entries)
-    await session.commit()
+    await session.flush()
     return {
         "date": iso,
         "day_type": payload.day_type,
@@ -331,7 +331,7 @@ async def bulk_update_calendar(
                     affected += 1
 
     _save_entries(settings_row, entries)
-    await session.commit()
+    await session.flush()
     return {
         "affected_days": affected,
         "month_summary": build_month_calendar_response(settings_row, response_month),
