@@ -115,6 +115,13 @@ from app.modules.academics.student_import import (
     bulk_import_or_update_students,
     compute_family_sibling_key,
 )
+from app.modules.academics.teacher_adjustments import (
+    TeacherAdjustmentCreateRequest,
+    create_or_update_adjustment,
+    delete_adjustment,
+    find_free_teachers_for_window,
+    get_teacher_adjustments_board,
+)
 from app.modules.audit.service import record_audit_event
 from app.modules.auth.dependencies import AuthPrincipal, get_current_principal
 from app.modules.billing.service import assert_student_capacity
@@ -6361,4 +6368,116 @@ async def delete_student_behaviour_record(
         after_state=res,
         request=request,
     )
+    return res
+
+
+@router.get("/teacher-adjustments")
+async def get_teacher_adjustments(
+    date_str: str = Query(
+        default_factory=lambda: date.today().isoformat(),
+        alias="date",
+        pattern=r"^\d{4}-\d{2}-\d{2}$",
+    ),
+    auth: tuple[AuthPrincipal, EffectiveAccess] = Depends(
+        require_permission("academics.timetables.manage")
+    ),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Return absent teachers, uncovered timetable periods with free teachers, and adjustments."""
+    principal, _ = auth
+    school_id = _require_school(principal)
+    return await get_teacher_adjustments_board(session, school_id=school_id, date_str=date_str)
+
+
+@router.get("/teacher-adjustments/free-teachers")
+async def get_free_teachers_endpoint(
+    date_str: str = Query(alias="date", pattern=r"^\d{4}-\d{2}-\d{2}$"),
+    start_time: str = Query(pattern=r"^\d{2}:\d{2}$"),
+    end_time: str = Query(pattern=r"^\d{2}:\d{2}$"),
+    exclude_teacher_id: str | None = Query(default=None),
+    auth: tuple[AuthPrincipal, EffectiveAccess] = Depends(
+        require_permission("academics.timetables.manage")
+    ),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Return free and busy teachers for a specific date and period time window."""
+    principal, _ = auth
+    school_id = _require_school(principal)
+    return await find_free_teachers_for_window(
+        session,
+        school_id=school_id,
+        date_str=date_str,
+        start_time_str=start_time,
+        end_time_str=end_time,
+        exclude_teacher_id=exclude_teacher_id,
+    )
+
+
+@router.post("/teacher-adjustments", status_code=status.HTTP_201_CREATED)
+async def create_teacher_adjustment_endpoint(
+    payload: TeacherAdjustmentCreateRequest,
+    request: Request,
+    auth: tuple[AuthPrincipal, EffectiveAccess] = Depends(
+        require_permission("academics.timetables.manage")
+    ),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Assign a free teacher as substitute for an absent teacher's period."""
+    principal, _ = auth
+    school_id = _require_school(principal)
+    actor_name = principal.user.full_name or principal.user.email
+    record = await create_or_update_adjustment(
+        session,
+        school_id=school_id,
+        payload=payload,
+        actor_name=actor_name,
+    )
+    await record_audit_event(
+        session,
+        action="academics.teacher_adjustment.assign",
+        resource_type="teacher_adjustment",
+        resource_id=record["id"],
+        actor=principal.user,
+        school_id=school_id,
+        after_state={
+            "date": record["date"],
+            "section_label": record["section_label"],
+            "absent_teacher": record["absent_teacher_name"],
+            "substitute_teacher": record["substitute_teacher_name"],
+            "time": f"{record['start_time']}-{record['end_time']}",
+        },
+        request=request,
+    )
+    await session.commit()
+    return record
+
+
+@router.delete("/teacher-adjustments/{adjustment_id}")
+async def delete_teacher_adjustment_endpoint(
+    adjustment_id: str,
+    request: Request,
+    auth: tuple[AuthPrincipal, EffectiveAccess] = Depends(
+        require_permission("academics.timetables.manage")
+    ),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Remove a teacher adjustment assignment."""
+    principal, _ = auth
+    school_id = _require_school(principal)
+    res = await delete_adjustment(
+        session,
+        school_id=school_id,
+        adjustment_id=adjustment_id,
+    )
+    await record_audit_event(
+        session,
+        action="academics.teacher_adjustment.delete",
+        resource_type="teacher_adjustment",
+        resource_id=adjustment_id,
+        actor=principal.user,
+        school_id=school_id,
+        after_state=res,
+        request=request,
+    )
+    await session.commit()
     return res

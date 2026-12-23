@@ -26,6 +26,7 @@ const ADMIN_NAV: RoleNavItem[] = [
   { id: "syllabus", label: "Syllabus", section: "Academics" },
   { id: "student_attendance", label: "Student Attendance", section: "Academics" },
   { id: "attendance", label: "Teacher Attendance", section: "Academics" },
+  { id: "teacher_adjustments", label: "Teacher Adjustments", section: "Academics" },
   { id: "teacher_performance", label: "Teacher Performance", section: "Academics" },
   { id: "behaviour", label: "Behaviour", section: "Academics" },
   { id: "examination", label: "Examination", section: "Academics" },

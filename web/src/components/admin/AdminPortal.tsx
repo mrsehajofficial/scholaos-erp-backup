@@ -33,6 +33,7 @@ import { SuperAdminPortal } from "@/components/super-admin/SuperAdminPortal";
 import { TeacherPerformanceBoard } from "@/components/performance/TeacherPerformanceBoard";
 import { GeneralMeetingsSection } from "@/components/meetings/GeneralMeetingsSection";
 import { SchoolCalendarSection } from "@/components/calendar/SchoolCalendarSection";
+import { TeacherAdjustmentSection } from "@/components/academics/TeacherAdjustmentSection";
 import { MarksEntryPanel } from "@/components/examinations/marks-entry-panel";
 import { NotificationsView } from "@/components/shared/NotificationsView";
 import { ProfileHub } from "@/components/shared/ProfileHub";
@@ -165,6 +166,8 @@ export function AdminPortal({
         return <AdminStudentAttendanceSection />;
       case "attendance":
         return <AdminStaffSection initialSubPage="attendance" attendanceOnly={true} />;
+      case "teacher_adjustments":
+        return <TeacherAdjustmentSection />;
       case "teacher_performance":
         return <TeacherPerformanceBoard roleMode="admin" />;
       case "meetings":
