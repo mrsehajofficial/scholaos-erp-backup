@@ -13,7 +13,7 @@ from typing import Any, Literal
 
 from fastapi import status
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import flag_modified
 
@@ -21,13 +21,15 @@ from app.core.exceptions import AppError
 from app.modules.academics.models import SchoolClass, Staff
 from app.modules.audit.models import AuditLog
 from app.modules.auth.dependencies import AuthPrincipal
+from app.modules.auth.models import User
+from app.modules.notifications.models import Notification
 from app.modules.register.service import require_school_id
 from app.modules.tenancy.models import SchoolSettings
 
 ADMIN_ROLES = {"super_admin", "school_admin", "principal", "vice_principal", "receptionist"}
 BLOCKED_ROLES = {"student", "parent"}
 
-PrintStatus = Literal["pending", "printed", "handed_over"]
+PrintStatus = Literal["pending", "approved", "printed", "handed_over", "rejected"]
 
 
 class PrintingRequestCreatePayload(BaseModel):
@@ -45,6 +47,7 @@ class PrintingRequestCreatePayload(BaseModel):
 class PrintingRequestStatusPayload(BaseModel):
     status: PrintStatus
     notes: str = Field(default="", max_length=400)
+    rejection_reason: str = Field(default="", max_length=400)
 
 
 def _require_staff(principal: AuthPrincipal) -> uuid.UUID:
@@ -97,13 +100,21 @@ async def list_printing_requests(
     counts = {
         "total": len(all_entries),
         "pending": sum(1 for e in all_entries if e.get("status") == "pending"),
+        "approved": sum(1 for e in all_entries if e.get("status") == "approved"),
         "printed": sum(1 for e in all_entries if e.get("status") == "printed"),
         "handed_over": sum(1 for e in all_entries if e.get("status") == "handed_over"),
+        "rejected": sum(1 for e in all_entries if e.get("status") == "rejected"),
         "total_copies": sum(int(e.get("total_copies") or 0) for e in all_entries),
     }
 
     filtered = all_entries
-    if status_filter and status_filter in {"pending", "printed", "handed_over"}:
+    if status_filter and status_filter in {
+        "pending",
+        "approved",
+        "printed",
+        "handed_over",
+        "rejected",
+    }:
         filtered = [e for e in filtered if e.get("status") == status_filter]
     if q and q.strip():
         needle = q.strip().lower()
@@ -201,6 +212,45 @@ async def create_printing_request(
             metadata_json={},
         )
     )
+
+    # Notify Admins/Principal on ERP that a new printing request needs approval
+    admin_ids = list(
+        (
+            await session.execute(
+                select(User.id).where(
+                    User.is_active.is_(True),
+                    or_(
+                        (User.school_id == school_id)
+                        & (User.primary_role.in_(["school_admin", "principal"])),
+                        User.is_platform_admin.is_(True),
+                        User.primary_role == "super_admin",
+                    ),
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    req_summary = (
+        f"{record['teacher_name']} requested printing of '{record['material_details']}' "
+        f"({record['copies_text']}) for {record['class_label'] or 'General'} "
+        f"on {record['request_date']}. Open Registers -> Printing Register to Approve or Reject."
+    )
+    for aid in admin_ids:
+        session.add(
+            Notification(
+                school_id=school_id,
+                recipient_user_id=aid,
+                channel="in_app",
+                category="approval",
+                title=(
+                    f"Printing Approval Needed: {record['teacher_name']} "
+                    f"({record['copies_text']})"
+                )[:180],
+                body=req_summary,
+                is_read=False,
+            )
+        )
     await session.flush()
 
     # Automatically remind the teacher on WhatsApp not to forget sending the PDF / file
@@ -287,12 +337,27 @@ async def update_printing_request_status(
             detail="Printing register entry was not found.",
         )
 
+    if payload.status == "rejected" and not payload.rejection_reason.strip():
+        raise AppError(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            title="Rejection Reason Required",
+            detail="Please enter a reason when rejecting a printing request.",
+        )
+
     prev_status = target.get("status")
     now_iso = datetime.now(UTC).isoformat()
     target["status"] = payload.status
     if payload.notes.strip():
         target["notes"] = payload.notes.strip()
-    if payload.status == "printed":
+    if payload.status == "approved":
+        target["approved_by"] = principal.user.full_name
+        target["approved_at"] = now_iso
+        target["rejection_reason"] = ""
+    elif payload.status == "rejected":
+        target["rejected_by"] = principal.user.full_name
+        target["rejected_at"] = now_iso
+        target["rejection_reason"] = payload.rejection_reason.strip()
+    elif payload.status == "printed":
         target["printed_by"] = principal.user.full_name
         target["printed_at"] = now_iso
     elif payload.status == "handed_over":
@@ -307,6 +372,49 @@ async def update_printing_request_status(
     settings_row.notification_defaults = nd
     flag_modified(settings_row, "notification_defaults")
 
+    # Notify the teacher on ERP about approval / rejection (with reason!)
+    creator_uid_str = str(target.get("created_by_user_id") or "")
+    if creator_uid_str and payload.status in {"approved", "rejected"}:
+        try:
+            creator_uid = uuid.UUID(creator_uid_str)
+            mat_title = str(target.get("material_details") or "")
+            if payload.status == "rejected":
+                session.add(
+                    Notification(
+                        school_id=school_id,
+                        recipient_user_id=creator_uid,
+                        channel="in_app",
+                        category="approval",
+                        title=f"Printing Request Rejected: {mat_title}"[:180],
+                        body=(
+                            f"Your printing request for '{mat_title}' "
+                            f"({target.get('copies_text')}) was rejected by "
+                            f"{principal.user.full_name}.\n\n"
+                            f"Reason: {target.get('rejection_reason')}"
+                        ),
+                        is_read=False,
+                    )
+                )
+            else:
+                session.add(
+                    Notification(
+                        school_id=school_id,
+                        recipient_user_id=creator_uid,
+                        channel="in_app",
+                        category="approval",
+                        title=f"Printing Request Approved: {mat_title}"[:180],
+                        body=(
+                            f"Your printing request for '{mat_title}' "
+                            f"({target.get('copies_text')}) was approved by "
+                            f"{principal.user.full_name}. "
+                            "Don't forget to send the PDF if not sent yet!"
+                        ),
+                        is_read=False,
+                    )
+                )
+        except ValueError:
+            pass
+
     session.add(
         AuditLog(
             school_id=school_id,
@@ -316,7 +424,11 @@ async def update_printing_request_status(
             action="register.printing.status_update",
             resource_type="printing_request",
             resource_id=entry_id,
-            after_state={"prev_status": prev_status, "status": payload.status},
+            after_state={
+                "prev_status": prev_status,
+                "status": payload.status,
+                "rejection_reason": target.get("rejection_reason") or "",
+            },
             metadata_json={},
         )
     )

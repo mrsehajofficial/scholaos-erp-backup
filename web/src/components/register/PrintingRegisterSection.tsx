@@ -25,7 +25,10 @@ interface PrintingEntry {
   copies_text: string;
   total_copies: number;
   notes: string;
-  status: "pending" | "printed" | "handed_over";
+  status: "pending" | "approved" | "printed" | "handed_over" | "rejected";
+  rejection_reason?: string | null;
+  approved_by?: string | null;
+  rejected_by?: string | null;
   created_by_name: string;
   created_at: string;
   printed_by?: string | null;
@@ -40,8 +43,10 @@ interface PrintingRegisterResponse {
   summary: {
     total: number;
     pending: number;
+    approved?: number;
     printed: number;
     handed_over: number;
+    rejected?: number;
     total_copies: number;
   };
   entries: PrintingEntry[];
@@ -76,11 +81,13 @@ export function PrintingRegisterSection() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const [statusFilter, setStatusFilter] = useState<"all" | "pending" | "printed" | "handed_over">(
-    "all",
-  );
+  const [statusFilter, setStatusFilter] = useState<
+    "all" | "pending" | "approved" | "printed" | "handed_over" | "rejected"
+  >("all");
   const [search, setSearch] = useState("");
   const [saving, setSaving] = useState(false);
+  const [rejectingId, setRejectingId] = useState<string | null>(null);
+  const [rejectReason, setRejectReason] = useState("");
 
   // New Request Form
   const todayIso = new Date().toISOString().slice(0, 10);
@@ -159,20 +166,36 @@ export function PrintingRegisterSection() {
 
   async function handleStatusChange(
     entryId: string,
-    nextStatus: "pending" | "printed" | "handed_over",
+    nextStatus: "pending" | "approved" | "printed" | "handed_over" | "rejected",
+    reason?: string,
   ) {
     setError(null);
     setNotice(null);
+    if (nextStatus === "rejected" && !(reason ?? "").trim()) {
+      setError("Please enter a reason when rejecting a printing request.");
+      return;
+    }
     try {
       await apiRequest(`/register/printing/${entryId}/status`, {
         method: "PATCH",
-        body: JSON.stringify({ status: nextStatus }),
+        body: JSON.stringify({
+          status: nextStatus,
+          rejection_reason: nextStatus === "rejected" ? (reason ?? "").trim() : "",
+        }),
       });
-      setNotice(
-        `Status updated to ${
-          nextStatus === "handed_over" ? "Handed Over" : nextStatus === "printed" ? "Printed" : "Pending"
-        }.`,
-      );
+      setRejectingId(null);
+      setRejectReason("");
+      const label =
+        nextStatus === "handed_over"
+          ? "Handed Over"
+          : nextStatus === "printed"
+            ? "Printed"
+            : nextStatus === "approved"
+              ? "Approved (teacher notified on ERP)"
+              : nextStatus === "rejected"
+                ? "Rejected (teacher notified with reason on ERP)"
+                : "Pending";
+      setNotice(`Status updated to ${label}.`);
       await loadRegister();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not update status.");
@@ -411,14 +434,24 @@ export function PrintingRegisterSection() {
               aria-label="Filter printing status"
               value={statusFilter}
               onChange={(e) =>
-                setStatusFilter(e.target.value as "all" | "pending" | "printed" | "handed_over")
+                setStatusFilter(
+                  e.target.value as
+                    | "all"
+                    | "pending"
+                    | "approved"
+                    | "printed"
+                    | "handed_over"
+                    | "rejected",
+                )
               }
               className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold"
             >
               <option value="all">All Statuses</option>
-              <option value="pending">Pending Print</option>
+              <option value="pending">Pending Approval</option>
+              <option value="approved">Approved</option>
               <option value="printed">Printed (Ready)</option>
               <option value="handed_over">Handed Over</option>
+              <option value="rejected">Rejected</option>
             </select>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -517,6 +550,11 @@ export function PrintingRegisterSection() {
                             {entry.notes}
                           </div>
                         ) : null}
+                        {entry.status === "rejected" && entry.rejection_reason ? (
+                          <div className="mt-1 rounded border border-rose-200 bg-rose-50 px-2 py-0.5 text-[11px] font-medium text-rose-800">
+                            Rejected Reason: {entry.rejection_reason}
+                          </div>
+                        ) : null}
                       </td>
                       <td className="px-2.5 py-2.5 whitespace-nowrap">
                         <div className="font-bold text-slate-900">{entry.copies_text}</div>
@@ -531,13 +569,72 @@ export function PrintingRegisterSection() {
                           <Badge tone="green">Handed Over</Badge>
                         ) : entry.status === "printed" ? (
                           <Badge tone="blue">Printed</Badge>
+                        ) : entry.status === "approved" ? (
+                          <Badge tone="blue">Approved</Badge>
+                        ) : entry.status === "rejected" ? (
+                          <Badge tone="red">Rejected</Badge>
                         ) : (
-                          <Badge tone="amber">Pending</Badge>
+                          <Badge tone="amber">Pending Approval</Badge>
                         )}
                       </td>
                       <td className="px-2.5 py-2.5 text-right whitespace-nowrap print:hidden">
                         {data.can_manage_status ? (
                           entry.status === "pending" ? (
+                            rejectingId === entry.id ? (
+                              <div className="flex flex-col items-end gap-1.5">
+                                <input
+                                  type="text"
+                                  value={rejectReason}
+                                  onChange={(e) => setRejectReason(e.target.value)}
+                                  placeholder="Enter rejection reason..."
+                                  className="w-48 rounded border border-rose-300 bg-white px-2 py-1 text-[11px]"
+                                />
+                                <div className="flex items-center gap-1">
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="secondary"
+                                    onClick={() => {
+                                      setRejectingId(null);
+                                      setRejectReason("");
+                                    }}
+                                  >
+                                    Cancel
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    onClick={() =>
+                                      void handleStatusChange(entry.id, "rejected", rejectReason)
+                                    }
+                                  >
+                                    Confirm Reject
+                                  </Button>
+                                </div>
+                              </div>
+                            ) : (
+                              <div className="flex items-center justify-end gap-1.5">
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  onClick={() => void handleStatusChange(entry.id, "approved")}
+                                >
+                                  Approve
+                                </Button>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="secondary"
+                                  onClick={() => {
+                                    setRejectingId(entry.id);
+                                    setRejectReason("");
+                                  }}
+                                >
+                                  Reject
+                                </Button>
+                              </div>
+                            )
+                          ) : entry.status === "approved" ? (
                             <Button
                               type="button"
                               size="sm"
@@ -555,8 +652,12 @@ export function PrintingRegisterSection() {
                               <CheckCircle2 className="mr-1 h-3.5 w-3.5" />
                               Handed Over
                             </Button>
+                          ) : entry.status === "rejected" ? (
+                            <span className="text-[11px] font-semibold text-rose-700">
+                              Rejected
+                            </span>
                           ) : (
-                            <span className="text-[11px] text-emerald-700 font-semibold">
+                            <span className="text-[11px] font-semibold text-emerald-700">
                               Done
                             </span>
                           )
