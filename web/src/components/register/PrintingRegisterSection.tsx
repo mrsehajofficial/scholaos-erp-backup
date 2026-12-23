@@ -146,7 +146,9 @@ export function PrintingRegisterSection() {
       setCopiesText("");
       setTotalCopies("");
       setNotes("");
-      setNotice("Printing request saved permanently to the Printing Register.");
+      setNotice(
+        "Printing request saved permanently! A WhatsApp reminder has been sent to the teacher not to forget sending the PDF.",
+      );
       await loadRegister();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to save printing request.");

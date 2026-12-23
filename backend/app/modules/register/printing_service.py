@@ -202,7 +202,65 @@ async def create_printing_request(
         )
     )
     await session.flush()
-    return record
+
+    # Automatically remind the teacher on WhatsApp not to forget sending the PDF / file
+    wa_reminder_status = "skipped"
+    try:
+        from app.modules.academics.homework_whatsapp import (
+            _append_dispatch_log,
+            extract_all_whatsapp_phones,
+            read_hw_whatsapp_config,
+            send_whatsapp_template_batch,
+        )
+
+        cfg = read_hw_whatsapp_config(settings_row)
+        if cfg.get("enabled"):
+            cc = cfg["default_country_code"]
+            phones = extract_all_whatsapp_phones(record["phone"], cc)
+            subj_part = f"({record['subject_label']})" if record["subject_label"] else ""
+            cls_subj = " ".join(p for p in [record["class_label"], subj_part] if p) or "General"
+            fallback_msg = (
+                f"Dear {record['teacher_name']},\n\n"
+                f"Your printing request has been logged in the ERP.\n\n"
+                f"• Date: {record['request_date']}\n"
+                f"• Class / Subject: {cls_subj}\n"
+                f"• Material: {record['material_details']}\n"
+                f"• Copies: {record['copies_text']}\n\n"
+                "Reminder: Please don't forget to send the PDF / file so printing can start "
+                "on time."
+            )
+            batch_res = await send_whatsapp_template_batch(
+                cfg,
+                phones,
+                template_name="erp_printing_pdf_reminder",
+                body_params=[
+                    record["teacher_name"],
+                    record["request_date"],
+                    cls_subj,
+                    record["material_details"],
+                    record["copies_text"],
+                ],
+                fallback_text=fallback_msg,
+            )
+            wa_reminder_status = batch_res["status"]
+            _append_dispatch_log(
+                cfg,
+                kind="printing_pdf_reminder",
+                section_label=cls_subj[:80],
+                subject_name=record["material_details"][:80],
+                teacher_name=record["teacher_name"][:80],
+                batch_res=batch_res,
+                preview_text=fallback_msg,
+            )
+            nd2 = dict(settings_row.notification_defaults or {})
+            nd2["homework_whatsapp"] = cfg
+            settings_row.notification_defaults = nd2
+            flag_modified(settings_row, "notification_defaults")
+            await session.flush()
+    except Exception:
+        wa_reminder_status = "failed"
+
+    return {**record, "whatsapp_reminder_status": wa_reminder_status}
 
 
 async def update_printing_request_status(
