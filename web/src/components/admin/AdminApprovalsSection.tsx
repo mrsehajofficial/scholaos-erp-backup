@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
+import { TeacherRegistrationsPanel } from "@/components/admin/TeacherRegistrationsPanel";
 import { Alert, Badge, Button, Card, PageHeader } from "@/components/ui/primitives";
 import {
   listApprovals,
@@ -104,6 +105,8 @@ export function AdminApprovalsSection() {
           {notice}
         </Alert>
       ) : null}
+
+      <TeacherRegistrationsPanel />
 
       <Card className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">

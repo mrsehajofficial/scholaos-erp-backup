@@ -1,4 +1,5 @@
 import { GraduationCap } from "lucide-react";
+import Link from "next/link";
 import React from "react";
 import { LoginForm } from "@/components/auth/login-form";
 import { SchoolIdentity } from "@/components/auth/SchoolIdentity";
@@ -67,6 +68,12 @@ export default function LoginPage() {
           <Card>
             <LoginForm />
           </Card>
+          <p className="text-center text-xs text-slate-600">
+            New teacher?{" "}
+            <Link href="/teacher-register" className="font-bold text-blue-600 hover:underline">
+              Register here for Admin approval
+            </Link>
+          </p>
         </div>
 
         <p className="text-center text-xs text-slate-500">

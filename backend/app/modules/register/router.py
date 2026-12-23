@@ -481,3 +481,70 @@ async def change_printing_request_status(
     result = await update_printing_request_status(session, principal, entry_id, parsed)
     await session.commit()
     return result
+
+
+# ==============================================================================
+# Teacher Self-Registration & Admin Approval (Auto ID + Password + WhatsApp)
+# ==============================================================================
+
+
+@router.post("/teacher-registration/public", status_code=status.HTTP_201_CREATED)
+async def public_teacher_register(
+    payload: dict[str, Any],
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Public form endpoint: teachers submit details for Admin approval."""
+    from app.modules.register.teacher_registration_service import (
+        TeacherPublicRegistrationPayload,
+        submit_public_teacher_registration,
+    )
+
+    parsed = TeacherPublicRegistrationPayload.model_validate(payload)
+    result = await submit_public_teacher_registration(session, parsed)
+    await session.commit()
+    return result
+
+
+@router.get("/teacher-registrations")
+async def get_teacher_registrations(
+    status_filter: str | None = Query(default=None, alias="status"),
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Admin/Principal: list teacher self-registration requests."""
+    from app.modules.register.teacher_registration_service import list_teacher_registrations
+
+    return await list_teacher_registrations(session, principal, status_filter=status_filter)
+
+
+@router.post("/teacher-registrations/{reg_id}/approve")
+async def approve_teacher_reg(
+    reg_id: str,
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Admin/Principal: approve registration, generate ID & temp password, send via WhatsApp."""
+    from app.modules.register.teacher_registration_service import approve_teacher_registration
+
+    result = await approve_teacher_registration(session, principal, reg_id)
+    await session.commit()
+    return result
+
+
+@router.post("/teacher-registrations/{reg_id}/reject")
+async def reject_teacher_reg(
+    reg_id: str,
+    payload: dict[str, Any],
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Admin/Principal: reject registration with required reason."""
+    from app.modules.register.teacher_registration_service import (
+        TeacherRegistrationRejectPayload,
+        reject_teacher_registration,
+    )
+
+    parsed = TeacherRegistrationRejectPayload.model_validate(payload)
+    result = await reject_teacher_registration(session, principal, reg_id, parsed)
+    await session.commit()
+    return result
