@@ -71,6 +71,17 @@ interface SlotNeedingCover {
   busy_teachers: TeacherAvailability[];
 }
 
+interface TeacherScheduleSlot {
+  timetable_slot_id: string;
+  section_id: string;
+  section_label: string;
+  subject_name: string;
+  start_time: string;
+  end_time: string;
+  room_label: string;
+  already_assigned_to: string | null;
+}
+
 interface AdjustmentBoardResponse {
   date: string;
   day_of_week: number;
@@ -86,6 +97,7 @@ interface AdjustmentBoardResponse {
     attendance_status: string;
     periods_today: number;
   }>;
+  teacher_slots?: Record<string, TeacherScheduleSlot[]>;
   sections: Array<{ section_id: string; label: string }>;
   summary: {
     absent_teachers_count: number;
@@ -126,6 +138,7 @@ export function TeacherAdjustmentSection() {
 
   // Manual adjustment form state
   const [manualAbsentId, setManualAbsentId] = useState("");
+  const [manualSlotId, setManualSlotId] = useState<string>("");
   const [manualSectionId, setManualSectionId] = useState("");
   const [manualSubject, setManualSubject] = useState("");
   const [manualPeriodLabel, setManualPeriodLabel] = useState("");
@@ -135,6 +148,31 @@ export function TeacherAdjustmentSection() {
   const [manualNotes, setManualNotes] = useState("");
   const [manualFreeData, setManualFreeData] = useState<FreeTeachersResponse | null>(null);
   const [loadingFree, setLoadingFree] = useState(false);
+
+  const selectedTeacherSlots = manualAbsentId
+    ? (board?.teacher_slots?.[manualAbsentId] ?? [])
+    : [];
+
+  function applyTeacherSlot(slot: TeacherScheduleSlot) {
+    setManualSlotId(slot.timetable_slot_id);
+    setManualSectionId(slot.section_id);
+    setManualSubject(slot.subject_name);
+    setManualStart(slot.start_time);
+    setManualEnd(slot.end_time);
+    setManualSubId("");
+  }
+
+  function handleManualTeacherChange(tid: string) {
+    setManualAbsentId(tid);
+    setManualSubId("");
+    const tSlots = tid ? (board?.teacher_slots?.[tid] ?? []) : [];
+    if (tSlots.length > 0) {
+      const firstUncovered = tSlots.find((s) => !s.already_assigned_to) ?? tSlots[0];
+      applyTeacherSlot(firstUncovered);
+    } else {
+      setManualSlotId("");
+    }
+  }
 
   const loadBoard = useCallback(async (targetDate: string) => {
     setLoading(true);
@@ -255,7 +293,7 @@ export function TeacherAdjustmentSection() {
         method: "POST",
         body: JSON.stringify({
           date: dateStr,
-          timetable_slot_id: null,
+          timetable_slot_id: manualSlotId || null,
           period_label: manualPeriodLabel.trim(),
           start_time: manualStart,
           end_time: manualEnd,
@@ -553,17 +591,59 @@ export function TeacherAdjustmentSection() {
             <Select
               required
               value={manualAbsentId}
-              onChange={(e) => setManualAbsentId(e.target.value)}
+              onChange={(e) => handleManualTeacherChange(e.target.value)}
             >
               <option value="">Select teacher...</option>
               {(board?.all_teachers ?? []).map((t) => (
                 <option key={t.teacher_id} value={t.teacher_id}>
-                  {t.full_name} ({t.designation})
-                  {t.attendance_status !== "unmarked" ? ` — ${t.attendance_status}` : ""}
+                  {t.full_name} ({t.designation}) — {t.periods_today} period(s)
+                  {t.attendance_status !== "unmarked" ? ` • ${t.attendance_status}` : ""}
                 </option>
               ))}
             </Select>
           </div>
+
+          {manualAbsentId ? (
+            <div className="sm:col-span-2 lg:col-span-4 rounded-xl border border-indigo-100 bg-indigo-50/40 p-3">
+              {selectedTeacherSlots.length > 0 ? (
+                <div>
+                  <div className="mb-2 text-xs font-semibold text-indigo-900">
+                    Auto-Loaded Timetable for {board?.weekday_name} ({selectedTeacherSlots.length} lecture
+                    {selectedTeacherSlots.length === 1 ? "" : "s"}) — click a lecture to auto-fill timing &amp; free teachers:
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {selectedTeacherSlots.map((sl) => {
+                      const active = manualSlotId === sl.timetable_slot_id;
+                      return (
+                        <button
+                          key={sl.timetable_slot_id}
+                          type="button"
+                          onClick={() => applyTeacherSlot(sl)}
+                          className={`rounded-lg border px-3 py-1.5 text-left text-xs transition ${
+                            active
+                              ? "border-indigo-600 bg-indigo-600 text-white shadow-sm"
+                              : "border-slate-200 bg-white text-slate-700 hover:border-indigo-300 hover:bg-indigo-50"
+                          }`}
+                        >
+                          <div className="font-semibold tabular-nums">
+                            {sl.start_time} – {sl.end_time}
+                          </div>
+                          <div className={active ? "text-indigo-100" : "text-slate-500"}>
+                            {sl.section_label} • {sl.subject_name}
+                            {sl.already_assigned_to ? ` (Assigned: ${sl.already_assigned_to})` : ""}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : (
+                <div className="text-xs text-slate-600">
+                  No timetable lecture is scheduled for this teacher on <strong>{board?.weekday_name}</strong>. You can still pick the class and lecture timing manually below.
+                </div>
+              )}
+            </div>
+          ) : null}
 
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-700">

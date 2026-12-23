@@ -412,6 +412,27 @@ async def get_teacher_adjustments_board(
         for tid, t in teachers_by_id.items()
     ]
 
+    teacher_slots: dict[str, list[dict[str, Any]]] = {}
+    for sl in ctx["slots"]:
+        tid = sl["teacher_id"]
+        if not tid:
+            continue
+        existing = adj_by_slot.get(sl["timetable_slot_id"])
+        teacher_slots.setdefault(tid, []).append(
+            {
+                "timetable_slot_id": sl["timetable_slot_id"],
+                "section_id": sl["section_id"],
+                "section_label": sl["section_label"],
+                "subject_name": sl["subject_name"],
+                "start_time": sl["start_time"],
+                "end_time": sl["end_time"],
+                "room_label": sl["room_label"],
+                "already_assigned_to": (
+                    existing["substitute_teacher_name"] if existing else None
+                ),
+            }
+        )
+
     return {
         "date": target_date.isoformat(),
         "day_of_week": ctx["weekday"],
@@ -420,6 +441,7 @@ async def get_teacher_adjustments_board(
         "slots_needing_cover": slots_needing_cover,
         "adjustments": day_adjustments,
         "all_teachers": all_teachers,
+        "teacher_slots": teacher_slots,
         "sections": ctx["sections"],
         "summary": {
             "absent_teachers_count": len(absent_teachers),
