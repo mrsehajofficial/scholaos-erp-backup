@@ -32,6 +32,7 @@ import { SuperAdminForensicsPanel } from "@/components/admin/SuperAdminForensics
 import { SuperAdminPortal } from "@/components/super-admin/SuperAdminPortal";
 import { TeacherPerformanceBoard } from "@/components/performance/TeacherPerformanceBoard";
 import { GeneralMeetingsSection } from "@/components/meetings/GeneralMeetingsSection";
+import { SchoolCalendarSection } from "@/components/calendar/SchoolCalendarSection";
 import { MarksEntryPanel } from "@/components/examinations/marks-entry-panel";
 import { NotificationsView } from "@/components/shared/NotificationsView";
 import { ProfileHub } from "@/components/shared/ProfileHub";
@@ -168,6 +169,8 @@ export function AdminPortal({
         return <TeacherPerformanceBoard roleMode="admin" />;
       case "meetings":
         return <GeneralMeetingsSection />;
+      case "calendar":
+        return <SchoolCalendarSection />;
       case "my_performance":
         return <TeacherPerformanceBoard roleMode="teacher" />;
       case "behaviour":

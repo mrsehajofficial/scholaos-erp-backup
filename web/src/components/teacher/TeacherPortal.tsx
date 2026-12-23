@@ -15,6 +15,7 @@ import { NotificationsView } from "@/components/shared/NotificationsView";
 import { PerformanceAnalyticsView } from "@/components/shared/PerformanceAnalyticsView";
 import { TeacherPerformanceBoard } from "@/components/performance/TeacherPerformanceBoard";
 import { GeneralMeetingsSection } from "@/components/meetings/GeneralMeetingsSection";
+import { SchoolCalendarSection } from "@/components/calendar/SchoolCalendarSection";
 import { ProfileHub } from "@/components/shared/ProfileHub";
 import { WeeklyScheduleView } from "@/components/shared/WeeklyScheduleView";
 import { Badge, Button, Card, PageHeader, StatCard } from "@/components/ui/primitives";
@@ -233,6 +234,10 @@ export function TeacherPortal({
 
   if (tab === "meetings") {
     return <GeneralMeetingsSection />;
+  }
+
+  if (tab === "calendar") {
+    return <SchoolCalendarSection readOnlyOverride={true} />;
   }
 
   if (tab === "my_attendance") {

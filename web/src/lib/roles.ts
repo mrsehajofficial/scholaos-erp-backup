@@ -15,6 +15,7 @@ export interface RoleWorkspaceConfig {
 
 const ADMIN_NAV: RoleNavItem[] = [
   { id: "dashboard", label: "Dashboard", section: "Overview" },
+  { id: "calendar", label: "School Calendar", section: "Overview" },
   { id: "ai_assistant", label: "AI Assistant", section: "Overview" },
   { id: "approvals", label: "Approvals", section: "Overview" },
   { id: "students", label: "Students", section: "People" },
@@ -44,6 +45,7 @@ const ADMIN_NAV: RoleNavItem[] = [
 
 const TEACHER_NAV: RoleNavItem[] = [
   { id: "dashboard", label: "Dashboard", section: "Overview" },
+  { id: "calendar", label: "School Calendar", section: "Overview" },
   { id: "ai_assistant", label: "AI Assistant", section: "Overview" },
   { id: "my_students", label: "My Students", section: "Classroom" },
   { id: "daily_attendance", label: "Daily Attendance", section: "Classroom" },
@@ -64,6 +66,7 @@ const TEACHER_NAV: RoleNavItem[] = [
 
 const STUDENT_NAV: RoleNavItem[] = [
   { id: "dashboard", label: "Dashboard", section: "Overview" },
+  { id: "calendar", label: "School Calendar", section: "Overview" },
   { id: "ai_assistant", label: "AI Assistant", section: "Overview" },
   { id: "my_attendance", label: "My Attendance", section: "Academics" },
   { id: "behaviour", label: "My Behaviour", section: "Academics" },
@@ -79,6 +82,7 @@ const STUDENT_NAV: RoleNavItem[] = [
 
 const RECEPTIONIST_NAV: RoleNavItem[] = [
   { id: "dashboard", label: "Dashboard", section: "Overview" },
+  { id: "calendar", label: "School Calendar", section: "Overview" },
   { id: "students", label: "Students", section: "People" },
   { id: "attendance", label: "Teacher Attendance", section: "Academics" },
   { id: "my_performance", label: "My Performance", section: "Analytics" },

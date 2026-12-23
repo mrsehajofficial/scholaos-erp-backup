@@ -12,6 +12,7 @@ import { BarChartCard, DonutChartCard, LineChartCard } from "@/components/charts
 import { NotificationsView } from "@/components/shared/NotificationsView";
 import { PerformanceAnalyticsView } from "@/components/shared/PerformanceAnalyticsView";
 import { StudentPerformanceGraphs } from "@/components/performance/StudentPerformanceGraphs";
+import { SchoolCalendarSection } from "@/components/calendar/SchoolCalendarSection";
 import { ProfileHub } from "@/components/shared/ProfileHub";
 import { WeeklyScheduleView } from "@/components/shared/WeeklyScheduleView";
 import { Badge, Button, Card, PageHeader, StatCard } from "@/components/ui/primitives";
@@ -71,6 +72,10 @@ export function StudentPortal({
 
   if (tab === "ai_assistant") {
     return <AIAssistantWorkspace roleExperience="student" />;
+  }
+
+  if (tab === "calendar") {
+    return <SchoolCalendarSection readOnlyOverride={true} />;
   }
 
   if (tab === "my_attendance") {

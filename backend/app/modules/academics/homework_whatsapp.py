@@ -1639,6 +1639,24 @@ async def check_missing_homework_and_alert(
         day = target_date or now_local.date()
         day_iso = day.isoformat()
 
+        if not force:
+            from app.modules.tenancy.school_calendar import is_reminder_blocked
+
+            blocked, cal_entry = is_reminder_blocked(settings_row, day, scope="homework")
+            if blocked and cal_entry:
+                lbl = f" ({cal_entry['label']})" if cal_entry.get("label") else ""
+                return {
+                    "missing_count": 0,
+                    "alerted_subjects": 0,
+                    "notified_teachers": 0,
+                    "notified_admins": 0,
+                    "skipped": cal_entry["day_type"],
+                    "message": (
+                        f"Reminders paused: {day_iso} is marked as "
+                        f"{cal_entry['day_type'].replace('_', ' ').title()}{lbl}."
+                    ),
+                }
+
         all_allocs = await _load_active_class_subjects_for_school(sys_sess, school_id)
         if only_class_subject_id is not None:
             all_allocs = [a for a in all_allocs if a["class_subject_id"] == only_class_subject_id]
@@ -1982,6 +2000,16 @@ async def finalize_overdue_homework_and_escalate(
         day = target_date or now_local.date()
         day_iso = day.isoformat()
 
+        from app.modules.tenancy.school_calendar import is_reminder_blocked
+
+        blocked, cal_entry = is_reminder_blocked(settings_row, day, scope="homework")
+        if blocked and cal_entry:
+            return {
+                "escalated_sections": 0,
+                "missed_subjects": 0,
+                "skipped": cal_entry["day_type"],
+            }
+
         all_allocs = await _load_active_class_subjects_for_school(sys_sess, school_id)
         if not all_allocs:
             return {"escalated_sections": 0, "missed_subjects": 0}
@@ -2298,6 +2326,11 @@ async def poll_all_schools_homework_cutoff_once() -> None:
                 now_local = get_school_now(school.timezone)
                 if cfg["skip_sundays"] and now_local.weekday() == 6:
                     continue
+                from app.modules.tenancy.school_calendar import is_reminder_blocked
+
+                blocked, _ = is_reminder_blocked(s_row, now_local.date(), scope="homework")
+                if blocked:
+                    continue
                 now_hhmm = now_local.strftime("%H:%M")
                 if now_hhmm >= cfg["daily_cutoff_time"]:
                     cutoff_targets.append(school.id)
@@ -2343,6 +2376,12 @@ async def dispatch_student_daily_attendance_whatsapp(
     cfg = read_hw_whatsapp_config(settings_row)
     if not cfg.get("enabled"):
         return {"sent_students": 0, "skipped": "disabled"}
+
+    from app.modules.tenancy.school_calendar import is_reminder_blocked
+
+    blocked, cal_entry = is_reminder_blocked(settings_row, attendance_date, scope="student")
+    if blocked and cal_entry:
+        return {"sent_students": 0, "skipped": cal_entry["day_type"]}
 
     school = (
         await session.execute(select(School).where(School.id == school_id))
