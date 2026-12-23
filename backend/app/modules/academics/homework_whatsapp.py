@@ -1974,6 +1974,62 @@ async def check_missing_homework_and_alert(
         }
 
 
+def build_combined_admin_digest_summary(
+    *,
+    settings_row: SchoolSettings | None,
+    day_iso: str,
+    missed_hw_items: list[dict[str, Any]],
+) -> str:
+    """Build a single-line Meta-safe summary combining HW, Adjustments, Printing & Approvals.
+
+    Reuses the approved ``erp_homework_principal_report_v2`` template without creating
+    a new template or using forbidden newline/tab characters in template variables.
+    """
+    parts: list[str] = []
+    if missed_hw_items:
+        hw_preview = ", ".join(
+            f"{m['subject_name']} ({m['section_label']}) - {m['teacher_name']}"
+            for m in missed_hw_items[:10]
+        )
+        more = (
+            f" +{len(missed_hw_items) - 10} more" if len(missed_hw_items) > 10 else ""
+        )
+        parts.append(f"HW Pending ({len(missed_hw_items)}): {hw_preview}{more}")
+    else:
+        parts.append("HW: All submitted")
+
+    nd = (settings_row.notification_defaults if settings_row else None) or {}
+
+    ta_entries = ((nd.get("teacher_adjustments") or {}).get("entries")) or []
+    if isinstance(ta_entries, list):
+        today_adj = [e for e in ta_entries if e.get("date") == day_iso]
+        if today_adj:
+            parts.append(f"Adjustments: {len(today_adj)} assigned")
+
+    print_entries = ((nd.get("printing_register") or {}).get("entries")) or []
+    if isinstance(print_entries, list):
+        pending_print = [
+            e
+            for e in print_entries
+            if str(e.get("approval_status") or "").lower() == "pending"
+        ]
+        if pending_print:
+            parts.append(f"Printing Approvals: {len(pending_print)} pending")
+
+    treg_entries = ((nd.get("teacher_registrations") or {}).get("entries")) or []
+    if isinstance(treg_entries, list):
+        pending_treg = [
+            e for e in treg_entries if str(e.get("status") or "").lower() == "pending"
+        ]
+        if pending_treg:
+            parts.append(f"Teacher Regs: {len(pending_treg)} pending")
+
+    summary = " | ".join(parts)
+    # Strip forbidden whitespace for Meta Cloud API template params
+    summary = " ".join(summary.replace("\n", " ").replace("\r", " ").replace("\t", " ").split())
+    return summary[:950]
+
+
 async def finalize_overdue_homework_and_escalate(
     school_id: uuid.UUID,
     *,
@@ -2189,9 +2245,10 @@ async def finalize_overdue_homework_and_escalate(
                         if p not in principal_phones:
                             principal_phones.append(p)
 
-            miss_summary = ", ".join(
-                f"{m['subject_name']} ({m['section_label']}) - {m['teacher_name']}"
-                for m in missed_for_principal[:20]
+            miss_summary = build_combined_admin_digest_summary(
+                settings_row=settings_row,
+                day_iso=day_iso,
+                missed_hw_items=missed_for_principal,
             )
             p_wa_res = await send_whatsapp_template_batch(
                 cfg,
