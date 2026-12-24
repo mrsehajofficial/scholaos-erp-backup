@@ -101,6 +101,26 @@ export function AdminStaffSection({
   const [editAddress, setEditAddress] = useState("");
   const [savingEdit, setSavingEdit] = useState(false);
 
+  const handleMoveStaffCategory = async (
+    s: StaffMember,
+    targetCategory: "teacher" | "non_teacher",
+  ) => {
+    const label = targetCategory === "non_teacher" ? "Non-Teaching" : "Teaching";
+    if (!window.confirm(`Move ${s.full_name} to ${label} Staff?`)) return;
+    setError(null);
+    setNotice(null);
+    try {
+      await apiRequest(`/academics/staff/${s.id}/category`, {
+        method: "POST",
+        body: JSON.stringify({ target_category: targetCategory }),
+      });
+      setNotice(`Moved ${s.full_name} to ${label} Staff.`);
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : `Failed to move ${s.full_name} to ${label}.`);
+    }
+  };
+
   const openEditStaff = (s: StaffMember) => {
     setEditingStaff(s);
     setEditEmpCode(s.employee_code);
@@ -819,6 +839,13 @@ export function AdminStaffSection({
                               {s.is_admin ? "Remove Admin" : "Make Admin"}
                             </Button>
                           ) : null}
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => void handleMoveStaffCategory(s, "non_teacher")}
+                          >
+                            To Non-Teaching
+                          </Button>
                           <Button size="sm" variant="secondary" onClick={() => openEditStaff(s)}>
                             Edit
                           </Button>
@@ -1080,6 +1107,13 @@ export function AdminStaffSection({
                         </td>
                         <td className="px-3 py-2 text-right">
                           <div className="inline-flex items-center gap-1.5">
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              onClick={() => void handleMoveStaffCategory(s, "teacher")}
+                            >
+                              To Teaching
+                            </Button>
                             <Button size="sm" variant="secondary" onClick={() => openEditStaff(s)}>
                               Edit
                             </Button>

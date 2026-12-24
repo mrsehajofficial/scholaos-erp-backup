@@ -5801,6 +5801,156 @@ async def update_staff(
     )
 
 
+class StaffCategoryMoveRequest(BaseModel):
+    target_category: Literal["teacher", "non_teacher"]
+
+
+@router.post("/staff/{staff_id}/category")
+async def move_staff_category(
+    staff_id: uuid.UUID,
+    payload: StaffCategoryMoveRequest,
+    request: Request,
+    auth: tuple[AuthPrincipal, EffectiveAccess] = Depends(require_permission("staff.manage")),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Move a staff member between Teaching and Non-Teaching without deleting their account."""
+    principal, _ = auth
+    school_id = _require_school(principal)
+    st = (
+        await session.execute(
+            select(Staff).where(Staff.school_id == school_id, Staff.id == staff_id)
+        )
+    ).scalar_one_or_none()
+    if st is None:
+        raise AppError(status_code=404, title="Not Found", detail="Staff member not found.")
+
+    teacher = (
+        await session.execute(
+            select(Teacher).where(Teacher.school_id == school_id, Teacher.staff_id == st.id)
+        )
+    ).scalar_one_or_none()
+
+    if payload.target_category == "non_teacher":
+        if teacher is not None:
+            cs_count = int(
+                (
+                    await session.execute(
+                        select(func.count())
+                        .select_from(ClassSubject)
+                        .where(
+                            ClassSubject.school_id == school_id,
+                            ClassSubject.teacher_id == teacher.id,
+                        )
+                    )
+                ).scalar_one()
+            )
+            if cs_count > 0:
+                raise AppError(
+                    status_code=409,
+                    title="Subjects Still Assigned",
+                    detail=(
+                        f"{st.full_name} still has {cs_count} assigned class subject(s). "
+                        "Reassign or remove those subjects before moving to Non-Teaching."
+                    ),
+                )
+            # Safely unlink composite-FK SET NULL references so school_id stays intact
+            await session.execute(
+                update(Section)
+                .where(Section.school_id == school_id, Section.class_teacher_id == teacher.id)
+                .values(class_teacher_id=None)
+            )
+            from app.modules.examinations.models import Assessment
+
+            await session.execute(
+                update(Assessment)
+                .where(
+                    Assessment.school_id == school_id,
+                    Assessment.assigned_teacher_id == teacher.id,
+                )
+                .values(assigned_teacher_id=None)
+            )
+            await session.delete(teacher)
+
+        nt_desig = (
+            await session.execute(
+                select(Designation)
+                .where(
+                    Designation.school_id == school_id,
+                    Designation.category == "non_teacher",
+                )
+                .order_by(Designation.name.asc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if nt_desig is not None:
+            st.designation_id = nt_desig.id
+            st.designation = nt_desig.name
+        else:
+            st.designation_id = None
+            st.designation = "Non-Teaching Staff"
+
+    else:
+        # Move to Teaching
+        if st.user_id is None:
+            raise AppError(
+                status_code=400,
+                title="Login Account Required",
+                detail=(
+                    f"{st.full_name} does not have a linked user login account yet. "
+                    "Create or link a user login before moving to Teaching."
+                ),
+            )
+        if teacher is None:
+            session.add(
+                Teacher(
+                    school_id=school_id,
+                    staff_id=st.id,
+                    user_id=st.user_id,
+                    qualification="",
+                )
+            )
+        t_desig = (
+            await session.execute(
+                select(Designation)
+                .where(
+                    Designation.school_id == school_id,
+                    Designation.category == "teacher",
+                )
+                .order_by(Designation.name.asc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if t_desig is not None:
+            st.designation_id = t_desig.id
+            st.designation = t_desig.name
+        else:
+            st.designation_id = None
+            st.designation = "Teacher"
+
+    await session.flush()
+    await record_audit_event(
+        session,
+        actor=principal.user,
+        action="staff.category.change",
+        resource_type="staff",
+        resource_id=str(st.id),
+        school_id=school_id,
+        after_state={
+            "full_name": st.full_name,
+            "target_category": payload.target_category,
+            "designation": st.designation,
+        },
+        request=request,
+    )
+    await session.commit()
+    return {
+        "staff_id": str(st.id),
+        "full_name": st.full_name,
+        "target_category": payload.target_category,
+        "designation": st.designation,
+    }
+
+
 @router.delete("/staff/{staff_id}")
 async def delete_staff(
     staff_id: uuid.UUID,
