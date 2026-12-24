@@ -13,6 +13,10 @@ const IGNORED_PARENT_DOMAINS = [
   "localhost.run",
   "github.dev",
   "railway.app",
+  "publicvm.com",
+  "duckdns.org",
+  "ddns.net",
+  "hopto.org",
 ];
 
 /** School code from the sub-domain (greenvalley.scholaos.in), ?school= link, or last sign-in. */
