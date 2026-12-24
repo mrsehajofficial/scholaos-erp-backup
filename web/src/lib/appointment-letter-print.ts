@@ -140,19 +140,21 @@ export function printLockedAppointmentLetter(data: AppointmentLetterData): boole
     .highlight-card { border: 1px solid #cbd5e1; border-radius: 6px; padding: 7px 10px; }
     .highlight-label { font-family: system-ui, sans-serif; font-size: 8.2px; font-weight: 700; text-transform: uppercase; color: #64748b; }
     .highlight-val { font-family: system-ui, sans-serif; font-size: 11.2px; font-weight: 700; color: #0f2557; margin-top: 2px; }
-    .opening { font-size: 10.8px; line-height: 1.52; margin: 0 0 8px 0; text-align: justify; }
-    .terms-title { font-family: system-ui, sans-serif; font-size: 9.8px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.7px; color: #0f2557; margin: 2px 0 6px 0; }
-    ol.terms { margin: 0; padding-left: 18px; font-size: 10.1px; line-height: 1.46; }
-    ol.terms li { margin-bottom: 5px; text-align: justify; }
-    .closing { font-size: 10.6px; line-height: 1.48; margin: 11px 0 0 0; }
-    .signatures { margin-top: auto; padding-top: 18px; display: grid; grid-template-columns: 1fr 1fr; gap: 32px; font-family: system-ui, sans-serif; }
-    .sig-box { font-size: 10px; color: #334155; }
-    .sig-box.right { text-align: right; }
-    .sig-space { height: 42px; }
-    .sig-line { border-top: 1.2px solid #0f172a; padding-top: 5px; display: inline-block; min-width: 190px; }
-    .sig-name { font-weight: 800; color: #0f2557; font-size: 11.2px; }
-    .sig-role { font-size: 9.5px; color: #475569; margin-top: 1px; }
-    .footer-caption { font-family: system-ui, sans-serif; font-size: 8.2px; color: #64748b; text-align: center; padding-top: 6px; border-top: 1px solid #e2e8f0; margin-top: 12px; }
+    .opening { font-size: 10.2px; line-height: 1.44; margin: 0 0 6px 0; text-align: justify; }
+    .terms-title { font-family: system-ui, sans-serif; font-size: 9.2px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.7px; color: #0f2557; margin: 2px 0 4px 0; }
+    ol.terms { margin: 0; padding-left: 17px; font-size: 9.05px; line-height: 1.36; }
+    ol.terms li { margin-bottom: 3.6px; text-align: justify; }
+    .closing { font-size: 9.5px; line-height: 1.38; margin: 7px 0 0 0; }
+    .accept-box { margin-top: 8px; padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 6px; background: #f8fafc; font-family: system-ui, sans-serif; font-size: 8.9px; line-height: 1.38; }
+    .accept-title { font-weight: 800; font-size: 8.6px; text-transform: uppercase; letter-spacing: 0.7px; color: #0f2557; margin-bottom: 3px; }
+    .signatures { margin-top: auto; padding-top: 12px; display: grid; grid-template-columns: 1fr 1fr; gap: 28px; font-family: system-ui, sans-serif; }
+    .sig-box { font-size: 9.2px; color: #334155; }
+    .sig-box.right { text-align: left; }
+    .sig-space { height: 28px; }
+    .sig-line { border-top: 1.1px solid #0f172a; padding-top: 4px; display: inline-block; min-width: 210px; }
+    .sig-name { font-weight: 800; color: #0f2557; font-size: 10.5px; }
+    .sig-role { font-size: 8.8px; color: #475569; margin-top: 1px; }
+    .footer-caption { font-family: system-ui, sans-serif; font-size: 7.8px; color: #64748b; text-align: center; padding-top: 5px; border-top: 1px solid #e2e8f0; margin-top: 8px; }
     @media print {
       body { padding: 0; background: #fff; }
       .toolbar { display: none !important; }
@@ -219,38 +221,46 @@ export function printLockedAppointmentLetter(data: AppointmentLetterData): boole
 
       <div class="terms-title">Terms &amp; Conditions of Employment</div>
       <ol class="terms">
-        <li><strong>Remuneration:</strong> You shall receive a consolidated monthly pay of <strong>${salary}</strong> in accordance with the rules of the Institute, effective from your date of joining.</li>
-        <li><strong>Date of Joining:</strong> You are required to report for duty at the Institute on or before <strong>${joiningDate}</strong> (within one week of receiving this offer). Failing to join within the stipulated period will result in automatic withdrawal of this offer.</li>
-        <li><strong>Probation &amp; Confirmation:</strong> You will remain on a probation period of <strong>${probation}</strong> from the date of joining, which may be extended as deemed necessary by the Management. Confirmation of service will depend on satisfactory work performance and conduct during this period.</li>
-        <li><strong>Service Rules:</strong> You shall be governed by the service rules, code of conduct, and policies of the Institute as amended from time to time.</li>
-        <li><strong>Additional Duties:</strong> In addition to your regular responsibilities, you may be assigned additional duties in the interest of the Institute by the Management or any competent authority.</li>
-        <li><strong>Notice Period &amp; Termination:</strong> This appointment may be terminated by either party by giving <strong>one (1) month's prior written notice</strong> or paying one month's salary in lieu thereof, without assigning any reason. However, you will not be relieved during the course of an ongoing academic term until all assigned work is completed to the satisfaction of the Head of Department / Principal.</li>
-        <li><strong>Attendance &amp; Absence:</strong> A minimum attendance of <strong>${minDays} working days per four weeks</strong> is mandatory. Absence for more than <strong>seven (7) consecutive working days</strong> without prior intimation or approval will result in automatic termination of services.</li>
-        <li><strong>Leave Policy:</strong> You will be entitled to <strong>${leaves} leaves per academic year</strong>. Any leave taken for official work requires prior written approval signed by the Principal.</li>
-        <li><strong>Tax Deduction:</strong> TDS shall be deducted, where applicable, in accordance with the provisions of the Income Tax Act, 1961, as amended from time to time.</li>
-        <li><strong>Document Verification:</strong> At the time of joining, you must produce all <strong>original certificates, testimonials, and documents</strong> cited in your CV for verification, along with <strong>three (3) sets of self-attested photocopies</strong> and your latest passport-size photographs.</li>
-        <li><strong>Jurisdiction:</strong> All disputes arising out of or relating to this appointment shall be subject to the exclusive jurisdiction of <strong>Cosmonaut International School / Sirsa courts</strong> only.</li>
+        <li><strong>Remuneration:</strong> You shall receive a consolidated monthly salary of <strong>${salary}</strong>, effective from your date of joining. The salary shall be subject to applicable statutory deductions, wherever applicable.</li>
+        <li><strong>Date of Joining:</strong> You are required to report for duty at the Institute on or before <strong>${joiningDate}</strong>. Failure to join within the stipulated period, without prior written approval from the Management, may result in withdrawal of this offer.</li>
+        <li><strong>Probation &amp; Confirmation:</strong> You shall remain on probation for a period of <strong>${probation}</strong> from the date of joining. The probation period may be extended by the Management through written communication, subject to applicable rules. Confirmation of service shall depend upon satisfactory work performance, discipline, conduct and fulfilment of assigned responsibilities.</li>
+        <li><strong>Service Rules:</strong> You shall be governed by the service rules, code of conduct, disciplinary policies and administrative instructions of the Institute, as amended from time to time, subject to applicable laws and regulations.</li>
+        <li><strong>Additional Duties:</strong> In addition to your regular responsibilities, you may be assigned reasonable additional duties related to academic activities, school administration, institutional operations and other school requirements by the Management or any competent authority.</li>
+        <li><strong>Notice Period &amp; Termination:</strong> This appointment may be terminated by either party by giving <strong>one (1) month&rsquo;s prior written notice</strong>.</li>
+        <li><strong>Minimum Service Commitment:</strong> You are expected to complete at least <strong>one (1) full academic year</strong> of service from your date of joining. Leaving the institution before completion of this period is strongly discouraged. In case you intend to resign before completion of the stipulated period, you must submit a formal written resignation with one month&rsquo;s prior notice and complete all pending responsibilities, documentation and handover procedures to the satisfaction of the Head of the Department/Principal. In the event of a breach of contractual obligations causing demonstrable direct loss to the Institute, the Management reserves the right to pursue appropriate remedies in accordance with applicable law.</li>
+        <li><strong>Attendance &amp; Absence:</strong> You shall maintain regular attendance and punctuality as per the prescribed school working schedule. You are expected to complete <strong>${minDays} working days in every four-week period</strong>, subject to the prescribed weekly rest day and applicable working-hour regulations. Absence without prior intimation or approval for <strong>ten (10) consecutive school working days</strong> may be treated as abandonment of service, subject to written communication and an opportunity to explain the absence, in accordance with applicable service rules.</li>
+        <li><strong>Leave Policy:</strong> You shall be entitled to leave in accordance with the Institute&rsquo;s applicable service rules and prevailing statutory provisions (standard entitlement: <strong>${leaves} leaves per academic year</strong>). All leave applications must be submitted in advance and approved by the Principal or the competent authority, except in unavoidable circumstances, which must be reported promptly.</li>
+        <li><strong>Statutory Deductions:</strong> All applicable statutory deductions, including income tax wherever legally applicable, shall be made in accordance with prevailing income tax laws and other applicable statutory provisions.</li>
+        <li><strong>Document Verification:</strong> At the time of joining, you must produce your original educational certificates, testimonials, identity documents and other credentials mentioned in your CV for verification. The originals shall be returned after verification. You must also submit <strong>three (3) sets of self-attested photocopies</strong> along with your latest passport-size photographs.</li>
+        <li><strong>Jurisdiction:</strong> Any dispute arising out of or relating to this appointment shall be subject to the jurisdiction of the competent courts at <strong>Sirsa, Haryana</strong>, subject to applicable laws governing jurisdiction.</li>
       </ol>
 
       <p class="closing">
-        We welcome you to the <strong>Cosmonaut International School</strong> family and look forward to a fruitful association. Please sign and return the duplicate copy of this letter as a token of your acceptance of the above terms and conditions.
+        We welcome you to the <strong>Cosmonaut International School</strong> family and look forward to a disciplined, professional and fruitful association. Please sign and return the duplicate copy of this letter as a token of your acceptance of the above terms and conditions.
       </p>
+
+      <div class="accept-box">
+        <div class="accept-title">Acceptance by the Employee</div>
+        I, <strong>${esc(data.candidate_name)}</strong>, have carefully read and understood all the above terms and conditions and hereby accept the appointment and agree to abide by the rules, regulations and policies of Cosmonaut International School.
+      </div>
 
       <div class="signatures">
         <div class="sig-box">
-          <div style="font-size:9px;color:#64748b;">For Cosmonaut International School</div>
+          <div style="font-size:8.6px;font-weight:700;text-transform:uppercase;color:#0f2557;">For Cosmonaut International School</div>
           <div class="sig-space"></div>
           <div class="sig-line">
             <div class="sig-name">${principalName}</div>
-            <div class="sig-role">Principal &bull; School Code 42276</div>
+            <div class="sig-role">Principal &bull; Cosmonaut International School</div>
+            <div class="sig-role">Date: __________________</div>
           </div>
         </div>
         <div class="sig-box right">
-          <div style="font-size:9px;color:#64748b;">Accepted by Candidate</div>
+          <div style="font-size:8.6px;font-weight:700;text-transform:uppercase;color:#0f2557;">Employee&rsquo;s Signature</div>
           <div class="sig-space"></div>
-          <div class="sig-line" style="text-align:left;">
+          <div class="sig-line">
             <div class="sig-name">${esc(data.candidate_name)}</div>
-            <div class="sig-role">Signature &amp; Date: _______________</div>
+            <div class="sig-role">Name: ______________________</div>
+            <div class="sig-role">Date: ______________________</div>
           </div>
         </div>
       </div>
