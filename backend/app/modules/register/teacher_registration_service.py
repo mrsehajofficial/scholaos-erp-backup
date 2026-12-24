@@ -101,10 +101,10 @@ async def _next_employee_code(session: AsyncSession, school_id: uuid.UUID) -> st
     ).scalars().all()
     max_num = 0
     for c in codes:
-        m = re.match(r"^TCH-(\d+)$", str(c or "").strip(), re.IGNORECASE)
+        m = re.match(r"^EMP-(\d+)$", str(c or "").strip(), re.IGNORECASE)
         if m:
             max_num = max(max_num, int(m.group(1)))
-    return f"TCH-{max_num + 1:03d}"
+    return f"EMP-{max_num + 1:03d}"
 
 
 async def submit_public_teacher_registration(

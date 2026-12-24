@@ -295,7 +295,7 @@ export default function TeacherRegisterPage() {
               <div className="grid gap-3.5 sm:grid-cols-2">
                 <Input
                   label="Teacher Code (Auto-Generated)"
-                  value="Auto-generated on Admin approval (e.g. TCH-001)"
+                  value="Auto-generated on Admin approval (e.g. EMP-001)"
                   readOnly
                   disabled
                   className="bg-slate-100 text-slate-600 cursor-not-allowed"
@@ -536,11 +536,10 @@ export default function TeacherRegisterPage() {
                   required
                 />
                 <Input
-                  label="Bank Name *"
+                  label="Bank Name (Optional)"
                   maxLength={50}
                   value={bankName}
                   onChange={(e) => setBankName(e.target.value)}
-                  required
                 />
                 <Input
                   label="Working in Present School Since (Year) *"
@@ -551,11 +550,10 @@ export default function TeacherRegisterPage() {
                   required
                 />
                 <Input
-                  label="Bank Account Number *"
+                  label="Bank Account Number (Optional)"
                   maxLength={17}
                   value={accountNumber}
                   onChange={(e) => setAccountNumber(e.target.value.replace(/\D/g, ""))}
-                  required
                 />
                 <SelectField
                   label="Trained to Teach CWSN"
@@ -568,12 +566,11 @@ export default function TeacherRegisterPage() {
                   ]}
                 />
                 <Input
-                  label="IFSC Code *"
+                  label="IFSC Code (Optional)"
                   maxLength={11}
                   value={ifscCode}
                   onChange={(e) => setIfscCode(e.target.value.toUpperCase())}
                   placeholder="e.g. SBIN0001234"
-                  required
                 />
                 <SelectField
                   label="CTET / TET Qualified"
@@ -774,36 +771,31 @@ export default function TeacherRegisterPage() {
                   onChange={(e) => setConfirmationDate(e.target.value)}
                 />
                 <Input
-                  label="Name of Training Course(s) Attended *"
+                  label="Name of Training Course(s) Attended (Optional)"
                   maxLength={500}
                   value={trainingCourseName}
                   onChange={(e) => setTrainingCourseName(e.target.value)}
-                  required
                 />
                 <Input
-                  label="Scale of Pay (Rs) *"
+                  label="Scale of Pay (Rs) (Optional)"
                   maxLength={20}
                   value={scaleOfPay}
                   onChange={(e) => setScaleOfPay(e.target.value)}
-                  required
                 />
                 <Input
-                  label="Duration in Days *"
+                  label="Duration in Days (Optional)"
                   maxLength={4}
                   value={trainingDurationDays}
                   onChange={(e) => setTrainingDurationDays(e.target.value.replace(/\D/g, ""))}
-                  required
                 />
                 <Input
-                  label="Basic Pay (Rs) *"
+                  label="Basic Pay (Rs) (Optional)"
                   maxLength={9}
                   value={basicPay}
                   onChange={(e) => setBasicPay(e.target.value.replace(/\D/g, ""))}
-                  required
                 />
                 <SelectField
-                  label="Training Programme Organized By"
-                  required
+                  label="Training Programme Organized By (Optional)"
                   value={programmeOrganizedBy}
                   onChange={setProgrammeOrganizedBy}
                   options={[
@@ -812,11 +804,10 @@ export default function TeacherRegisterPage() {
                   ]}
                 />
                 <Input
-                  label="DA / Other Allowance (Rs) *"
+                  label="DA / Other Allowance (Rs) (Optional)"
                   maxLength={9}
                   value={otherAllowance}
                   onChange={(e) => setOtherAllowance(e.target.value.replace(/\D/g, ""))}
-                  required
                 />
               </div>
 
