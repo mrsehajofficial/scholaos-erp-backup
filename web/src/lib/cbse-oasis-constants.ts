@@ -6,6 +6,7 @@ export const OASIS_DESIGNATIONS = [
   { value: "PRINCIPAL", label: "PRINCIPAL" },
   { value: "VICE PRINCIPAL", label: "VICE-PRINCIPAL" },
   { value: "HM", label: "HM" },
+  { value: "COORDINATOR", label: "COORDINATOR" },
   { value: "PGT", label: "PGT" },
   { value: "PET", label: "PET" },
   { value: "PTI", label: "PTI" },
