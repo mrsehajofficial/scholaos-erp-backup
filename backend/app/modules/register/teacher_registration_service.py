@@ -99,12 +99,12 @@ async def _next_employee_code(session: AsyncSession, school_id: uuid.UUID) -> st
     codes = (
         await session.execute(select(Staff.employee_code).where(Staff.school_id == school_id))
     ).scalars().all()
-    max_num = 0
+    max_num = 399
     for c in codes:
-        m = re.match(r"^EMP-(\d+)$", str(c or "").strip(), re.IGNORECASE)
+        m = re.match(r"^CIS-(\d+)$", str(c or "").strip(), re.IGNORECASE)
         if m:
             max_num = max(max_num, int(m.group(1)))
-    return f"EMP-{max_num + 1:03d}"
+    return f"CIS-{max_num + 1:03d}"
 
 
 async def submit_public_teacher_registration(

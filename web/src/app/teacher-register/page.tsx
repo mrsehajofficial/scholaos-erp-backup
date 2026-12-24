@@ -295,7 +295,7 @@ export default function TeacherRegisterPage() {
               <div className="grid gap-3.5 sm:grid-cols-2">
                 <Input
                   label="Teacher Code (Auto-Generated)"
-                  value="Auto-generated on Admin approval (e.g. EMP-001)"
+                  value="Auto-generated on Admin approval (e.g. CIS-400)"
                   readOnly
                   disabled
                   className="bg-slate-100 text-slate-600 cursor-not-allowed"
