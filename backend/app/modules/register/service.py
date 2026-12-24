@@ -146,24 +146,23 @@ async def get_section_access(
         ).scalar_one_or_none()
 
     teacher = await get_teacher_profile(session, school_id, principal.user.id)
-    is_incharge = bool(
+    is_school_teacher = bool(
         teacher is not None
-        and sec.class_teacher_id is not None
-        and sec.class_teacher_id == teacher.id
+        or principal.user.primary_role in {"teacher", "class_teacher"}
     )
     inspector = is_register_inspector(principal)
 
-    if not is_incharge and not inspector:
+    if not is_school_teacher and not inspector:
         raise AppError(
             status_code=status.HTTP_403_FORBIDDEN,
             title="Access Restricted",
             detail=(
-                "Only the assigned Class Section Incharge, Principal, or Admin "
+                "Only school teachers, Principal, or Admin "
                 "can view this Record Register."
             ),
         )
 
-    return sec, cls, incharge_name, is_incharge
+    return sec, cls, incharge_name, bool(is_school_teacher or inspector)
 
 
 async def assert_can_edit_register(
@@ -198,19 +197,20 @@ async def list_accessible_register_sections(
         .where(Section.school_id == school_id)
         .order_by(SchoolClass.numeric_order.asc(), Section.name.asc())
     )
-    if not inspector:
-        if teacher is None:
-            return {
-                "active_session": {
-                    "id": str(acad_session.id),
-                    "name": acad_session.name,
-                    "start_date": acad_session.start_date.isoformat(),
-                    "end_date": acad_session.end_date.isoformat(),
-                },
-                "is_inspector": False,
-                "sections": [],
-            }
-        stmt = stmt.where(Section.class_teacher_id == teacher.id)
+    if not inspector and teacher is None and principal.user.primary_role not in {
+        "teacher",
+        "class_teacher",
+    }:
+        return {
+            "active_session": {
+                "id": str(acad_session.id),
+                "name": acad_session.name,
+                "start_date": acad_session.start_date.isoformat(),
+                "end_date": acad_session.end_date.isoformat(),
+            },
+            "is_inspector": False,
+            "sections": [],
+        }
 
     sec_rows = (await session.execute(stmt)).all()
     if not sec_rows:

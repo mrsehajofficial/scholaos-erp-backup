@@ -26,7 +26,6 @@ from app.modules.academics.models import (
 )
 from app.modules.academics.scopes import (
     assert_can_access_student,
-    get_teacher_assigned_section_ids,
     get_teacher_profile,
 )
 from app.modules.auth.dependencies import AuthPrincipal
@@ -148,21 +147,24 @@ async def _resolve_section_ldp_access(
     ldp_teacher_name = _clean_person_name(ldp_t_row) if ldp_t_row else incharge_name
 
     inspector = is_register_inspector(principal)
-    assigned_sec_ids = await get_teacher_assigned_section_ids(session, school_id, principal.user.id)
-    is_assigned_teacher = sec.id in assigned_sec_ids
+    my_teacher = await get_teacher_profile(session, school_id, principal.user.id)
+    is_school_teacher = bool(
+        my_teacher is not None
+        or principal.user.primary_role in {"teacher", "class_teacher"}
+    )
 
-    if not is_assigned_teacher and not inspector:
+    if not is_school_teacher and not inspector:
         raise AppError(
             status_code=status.HTTP_403_FORBIDDEN,
             title="Access Restricted",
             detail=(
-                "Only teachers assigned to this class section, Principal, or Admin "
-                "can access its LDP Observation Register."
+                "Only school teachers, Principal, or Admin "
+                "can access the LDP Observation Register."
             ),
         )
 
     can_edit = bool(
-        is_assigned_teacher
+        is_school_teacher
         or principal.user.is_platform_admin
         or principal.user.primary_role in {"super_admin", "school_admin", "principal"}
     )
@@ -184,33 +186,20 @@ async def list_accessible_ldp_sections(
         .where(Section.school_id == school_id)
         .order_by(SchoolClass.numeric_order.asc(), Section.name.asc())
     )
-    if not inspector:
-        if my_teacher is None:
-            return {
-                "active_session": {
-                    "id": str(acad_session.id),
-                    "name": acad_session.name,
-                    "start_date": acad_session.start_date.isoformat(),
-                    "end_date": acad_session.end_date.isoformat(),
-                },
-                "is_inspector": False,
-                "sections": [],
-            }
-        assigned_sec_ids = await get_teacher_assigned_section_ids(
-            session, school_id, principal.user.id
-        )
-        if not assigned_sec_ids:
-            return {
-                "active_session": {
-                    "id": str(acad_session.id),
-                    "name": acad_session.name,
-                    "start_date": acad_session.start_date.isoformat(),
-                    "end_date": acad_session.end_date.isoformat(),
-                },
-                "is_inspector": False,
-                "sections": [],
-            }
-        stmt = stmt.where(Section.id.in_(assigned_sec_ids))
+    if not inspector and my_teacher is None and principal.user.primary_role not in {
+        "teacher",
+        "class_teacher",
+    }:
+        return {
+            "active_session": {
+                "id": str(acad_session.id),
+                "name": acad_session.name,
+                "start_date": acad_session.start_date.isoformat(),
+                "end_date": acad_session.end_date.isoformat(),
+            },
+            "is_inspector": False,
+            "sections": [],
+        }
 
     sec_rows = (await session.execute(stmt)).all()
     if not sec_rows:
