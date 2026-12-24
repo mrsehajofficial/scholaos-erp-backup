@@ -55,8 +55,7 @@ function SelectField({
 }
 
 export default function TeacherRegisterPage() {
-  // Section 1: Teacher Information
-  const [teacherCode, setTeacherCode] = useState("");
+  // Section 1: Teacher Information (Teacher Code is auto-generated on Admin approval)
   const [salutation, setSalutation] = useState("MS");
   const [fullName, setFullName] = useState("");
   const [phone, setPhone] = useState("");
@@ -157,7 +156,7 @@ export default function TeacherRegisterPage() {
     setSuccessMsg(null);
     try {
       const oasisDetails = {
-        teacher_code: teacherCode.trim(),
+        teacher_code: "AUTO",
         salutation,
         pan_no: panNo.trim().toUpperCase(),
         social_category: socialCategory,
@@ -224,8 +223,8 @@ export default function TeacherRegisterPage() {
           gender,
           date_of_birth: dob || null,
           joining_date: joiningDate || null,
-          cbse_registration_no: teacherCode.trim(),
-          cbse_teacher_id: teacherCode.trim(),
+          cbse_registration_no: "",
+          cbse_teacher_id: "",
           address: address.trim(),
           oasis_details: oasisDetails,
         }),
@@ -295,12 +294,11 @@ export default function TeacherRegisterPage() {
               </h2>
               <div className="grid gap-3.5 sm:grid-cols-2">
                 <Input
-                  label="Teacher Code *"
-                  maxLength={15}
-                  value={teacherCode}
-                  onChange={(e) => setTeacherCode(e.target.value)}
-                  placeholder="e.g. T26003496830"
-                  required
+                  label="Teacher Code (Auto-Generated)"
+                  value="Auto-generated on Admin approval (e.g. TCH-001)"
+                  readOnly
+                  disabled
+                  className="bg-slate-100 text-slate-600 cursor-not-allowed"
                 />
                 <div className="space-y-1">
                   <label className="block text-xs font-semibold text-slate-700">
