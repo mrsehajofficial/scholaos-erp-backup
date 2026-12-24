@@ -563,13 +563,46 @@ export function AppointmentLettersSection() {
 
       {/* Letters Register Table */}
       <Card className="overflow-hidden p-0">
-        <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50/70 px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50/70 px-4 py-3">
           <h3 className="text-sm font-bold text-slate-900">
             Appointment Letters Register ({data?.entries.length ?? 0})
           </h3>
-          <Button variant="secondary" size="sm" onClick={() => void load()} disabled={loading}>
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                const ok = printLockedAppointmentLetter({
+                  id: "test-preview",
+                  status: "issued",
+                  salutation: "Ms.",
+                  candidate_name: "Sample Candidate",
+                  relation_type: "D/O",
+                  guardian_name: "Mr. Sample Guardian",
+                  address_line: "Sample Address, Near Main Road",
+                  city_state_pin: "Sirsa, Haryana – 125055",
+                  designation: "Computer Operator",
+                  ref_no: "CIS/HR/TEST/PREVIEW",
+                  issue_date: getTodayIso(),
+                  joining_date: getTodayIso(),
+                  monthly_salary: 11000,
+                  probation_period: "one (1) year",
+                  annual_leaves: 11,
+                  min_attendance_days: 24,
+                  principal_name: "Mr. Ugersain Dangi",
+                });
+                if (!ok) {
+                  setError("Please allow pop-ups in your browser to preview the test Appointment Letter.");
+                }
+              }}
+            >
+              <Printer className="mr-1 h-3.5 w-3.5" />
+              Preview Test Letter
+            </Button>
+            <Button variant="secondary" size="sm" onClick={() => void load()} disabled={loading}>
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+            </Button>
+          </div>
         </div>
 
         {loading ? (
