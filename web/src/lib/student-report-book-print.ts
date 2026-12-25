@@ -22,16 +22,35 @@ function kvRow(label: string, value: unknown): string {
  * history, register progress notes, Happy Calling, LDP 7-pillar observations & duties,
  * and fee summary.
  */
+export interface ExhaustiveStudentDbDump {
+  attendance_records: Array<Record<string, unknown>>;
+  behaviour_records: Array<Record<string, unknown>>;
+  complaints: Array<Record<string, unknown>>;
+  marks: Array<Record<string, unknown>>;
+  progress_notes: Array<Record<string, unknown>>;
+  ldp_observations: Array<Record<string, unknown>>;
+  ldp_duties: Array<Record<string, unknown>>;
+  invoices: Array<Record<string, unknown>>;
+  payments: Array<Record<string, unknown>>;
+  concessions: Array<Record<string, unknown>>;
+  certificates: Array<Record<string, unknown>>;
+  gatepasses: Array<Record<string, unknown>>;
+  library_issues: Array<Record<string, unknown>>;
+  transport: Array<Record<string, unknown>>;
+  achievements: Array<Record<string, unknown>>;
+}
+
 export function printCompleteStudentReportBook(opts: {
   profile: Student360Profile;
   registers?: StudentRegisterOverviewResponse | null;
   ldp?: StudentLdpSummaryResponse | null;
+  dbDump?: ExhaustiveStudentDbDump | null;
 }): boolean {
   if (typeof window === "undefined") return false;
   const win = window.open("", "_blank", "width=1024,height=900");
   if (!win) return false;
 
-  const { profile, registers, ldp } = opts;
+  const { profile, registers, ldp, dbDump } = opts;
   const st = profile.student;
   const activeEnr =
     profile.enrollments?.find((e) => e.status === "active") ?? profile.enrollments?.[0];
@@ -574,6 +593,122 @@ export function printCompleteStudentReportBook(opts: {
         ? `<h2>7. Fee &amp; Account Summary</h2>
            ${fin ? `<div class="kv-grid">${kvRow("Total Billed", `₹${fin.total_billed}`)}${kvRow("Total Paid", `₹${fin.total_paid}`)}${kvRow("Pending Balance", `₹${fin.total_outstanding}`)}</div>` : ""}
            ${invRowsHtml ? `<table><thead><tr><th>Invoice #</th><th>Due Date</th><th class="num">Net</th><th class="num">Paid</th><th class="num">Balance</th><th>Status</th></tr></thead><tbody>${invRowsHtml}</tbody></table>` : ""}`
+        : ""
+    }
+
+    <!-- 8. Exhaustive Full-Database Records (Zero Truncation) -->
+    ${
+      dbDump
+        ? (() => {
+            const parts: string[] = [];
+            if (dbDump.attendance_records.length > 0) {
+              const rows = dbDump.attendance_records
+                .map((r) => {
+                  const chk: string[] = [];
+                  if (r.homework_completed === false) chk.push("HW Incomplete");
+                  if (r.book_completed === false) chk.push("Book/NB Incomplete");
+                  if (r.uniform_proper === false)
+                    chk.push(`Uniform/Hygiene: ${esc(r.uniform_remark || "Improper")}`);
+                  return `<tr><td class="nowrap">${esc(r.attendance_date)}</td><td>${esc(String(r.status || "").toUpperCase())}</td><td>${chk.length ? chk.join(" • ") : "All OK"}</td><td>${esc(r.remarks || "—")}</td></tr>`;
+                })
+                .join("");
+              parts.push(`<h2>8. Complete Database Attendance Log (${dbDump.attendance_records.length} days)</h2><table><thead><tr><th>Date</th><th>Status</th><th>HW / Book / Uniform &amp; Hygiene</th><th>Remarks</th></tr></thead><tbody>${rows}</tbody></table>`);
+            }
+            if (dbDump.behaviour_records.length > 0) {
+              const rows = dbDump.behaviour_records
+                .map(
+                  (b) =>
+                    `<tr><td class="nowrap">${esc(b.observed_date)}</td><td>${esc(b.evaluation_type)}</td><td>${esc(b.category)}</td><td class="num"><strong>${esc(b.score_delta)}</strong></td><td><strong>${esc(b.title)}</strong></td><td>${esc(b.remarks || "—")}</td><td>${esc(b.recorded_by_name || "—")}</td></tr>`,
+                )
+                .join("");
+              parts.push(`<h2>9. Complete Behaviour Records (All ${dbDump.behaviour_records.length} entries)</h2><table><thead><tr><th>Date</th><th>Type</th><th>Category</th><th class="num">Pts</th><th>Title</th><th>Full Remark</th><th>Recorded By</th></tr></thead><tbody>${rows}</tbody></table>`);
+            }
+            if (dbDump.ldp_observations.length > 0 || dbDump.ldp_duties.length > 0) {
+              const obsRows = dbDump.ldp_observations
+                .map((o) => {
+                  const stText = o.is_absent
+                    ? `ABSENT (Replaced by ${o.replacement_name || "—"})`
+                    : o.role === "Replacement"
+                      ? "Covered as Replacement"
+                      : "Present";
+                  const p = `E:${o.entry_on_stage || "-"} I:${o.intro || "-"} T:${o.topical_statement || "-"} B:${o.body_of_talk || "-"} S:${o.stage_presence || "-"} El:${o.eloquence || "-"} D:${o.delivery || "-"}`;
+                  return `<tr><td class="nowrap">${esc(o.date)}</td><td>${esc(o.subject)}</td><td>${esc(o.task)}</td><td><strong>${esc(stText)}</strong></td><td>${esc(p)}</td><td>${esc(o.remark || "—")}</td></tr>`;
+                })
+                .join("");
+              const dutyRows = dbDump.ldp_duties
+                .map(
+                  (d) =>
+                    `<tr><td class="nowrap">${esc(d.date || d.month)}</td><td>${esc(d.subject)}</td><td>${esc(d.duty)}</td><td>${esc(d.teacher || "—")}</td></tr>`,
+                )
+                .join("");
+              parts.push(
+                `<h2>10. Complete LDP Duties &amp; Absent/Replacement Log</h2>` +
+                  (obsRows
+                    ? `<h3>Every LDP Stage Observation (${dbDump.ldp_observations.length})</h3><table><thead><tr><th>Date</th><th>Subject</th><th>Task</th><th>Status / Absent Info</th><th>7-Pillar Scores</th><th>Remark</th></tr></thead><tbody>${obsRows}</tbody></table>`
+                    : "") +
+                  (dutyRows
+                    ? `<h3>Every Allotted LDP Duty (${dbDump.ldp_duties.length})</h3><table><thead><tr><th>Date / Month</th><th>Subject</th><th>Duty</th><th>Teacher On Duty</th></tr></thead><tbody>${dutyRows}</tbody></table>`
+                    : ""),
+              );
+            }
+            if (dbDump.complaints.length > 0) {
+              const rows = dbDump.complaints
+                .map(
+                  (c) =>
+                    `<tr><td class="nowrap">${esc(c.complaint_date)}</td><td>${esc(c.category)}</td><td>${esc(String(c.status || "").toUpperCase())}</td><td><strong>${esc(c.title)}</strong></td><td>${esc(c.description || "—")}</td><td>${esc(c.resolution_notes || "—")}</td><td>${esc(c.assigned_to_name || "—")}</td></tr>`,
+                )
+                .join("");
+              parts.push(`<h2>11. Complaints History (${dbDump.complaints.length})</h2><table><thead><tr><th>Date</th><th>Category</th><th>Status</th><th>Title</th><th>Description</th><th>Resolution</th><th>Assigned To</th></tr></thead><tbody>${rows}</tbody></table>`);
+            }
+            if (dbDump.payments.length > 0 || dbDump.concessions.length > 0) {
+              const pRows = dbDump.payments
+                .map(
+                  (p) =>
+                    `<tr><td>${esc(p.receipt_number)}</td><td class="nowrap">${esc(p.payment_date)}</td><td class="num">₹${esc(p.amount)}</td><td>${esc(p.payment_method)}</td><td>${esc(p.remarks || "—")}</td></tr>`,
+                )
+                .join("");
+              const cRows = dbDump.concessions
+                .map(
+                  (c) =>
+                    `<tr><td>${esc(c.concession_type)}</td><td class="num">${c.amount ? `₹${esc(c.amount)}` : `${esc(c.percentage)}%`}</td><td>${esc(c.reason || "—")}</td></tr>`,
+                )
+                .join("");
+              parts.push(
+                `<h2>12. Complete Fee Receipts &amp; Concessions</h2>` +
+                  (pRows
+                    ? `<h3>Payment Receipts (${dbDump.payments.length})</h3><table><thead><tr><th>Receipt #</th><th>Date</th><th class="num">Amount</th><th>Mode</th><th>Remarks</th></tr></thead><tbody>${pRows}</tbody></table>`
+                    : "") +
+                  (cRows
+                    ? `<h3>Concessions (${dbDump.concessions.length})</h3><table><thead><tr><th>Type</th><th class="num">Value</th><th>Reason</th></tr></thead><tbody>${cRows}</tbody></table>`
+                    : ""),
+              );
+            }
+            if (
+              dbDump.certificates.length > 0 ||
+              dbDump.gatepasses.length > 0 ||
+              dbDump.library_issues.length > 0 ||
+              dbDump.transport.length > 0 ||
+              dbDump.achievements.length > 0
+            ) {
+              parts.push(`<h2>13. Certificates, Gatepasses, Library, Transport &amp; Achievements</h2>`);
+              if (dbDump.achievements.length > 0) {
+                parts.push(`<h3>Achievements (${dbDump.achievements.length})</h3><table><thead><tr><th>Date</th><th>Title</th><th>Category</th><th>Description</th></tr></thead><tbody>${dbDump.achievements.map((a) => `<tr><td class="nowrap">${esc(a.achievement_date)}</td><td><strong>${esc(a.title)}</strong></td><td>${esc(a.category)}</td><td>${esc(a.description || "—")}</td></tr>`).join("")}</tbody></table>`);
+              }
+              if (dbDump.certificates.length > 0) {
+                parts.push(`<h3>Certificates (${dbDump.certificates.length})</h3><table><thead><tr><th>Type</th><th>Number</th><th>Issued Date</th><th>Remarks</th></tr></thead><tbody>${dbDump.certificates.map((c) => `<tr><td>${esc(c.certificate_type)}</td><td>${esc(c.certificate_number)}</td><td class="nowrap">${esc(c.issued_date)}</td><td>${esc(c.remarks || "—")}</td></tr>`).join("")}</tbody></table>`);
+              }
+              if (dbDump.gatepasses.length > 0) {
+                parts.push(`<h3>Gatepasses (${dbDump.gatepasses.length})</h3><table><thead><tr><th>Issued</th><th>Reason</th><th>Pickup Person</th><th>Phone</th><th>Status</th></tr></thead><tbody>${dbDump.gatepasses.map((g) => `<tr><td class="nowrap">${esc(String(g.issued_at || "").slice(0, 10))}</td><td>${esc(g.reason)}</td><td>${esc(g.pickup_person)}</td><td>${esc(g.pickup_phone)}</td><td>${esc(g.status)}</td></tr>`).join("")}</tbody></table>`);
+              }
+              if (dbDump.library_issues.length > 0) {
+                parts.push(`<h3>Library Issues (${dbDump.library_issues.length})</h3><table><thead><tr><th>Book</th><th>Issued</th><th>Due</th><th>Returned</th><th>Status</th></tr></thead><tbody>${dbDump.library_issues.map((l) => `<tr><td>${esc(l.book_title)}</td><td class="nowrap">${esc(l.issued_date)}</td><td class="nowrap">${esc(l.due_date)}</td><td class="nowrap">${esc(l.returned_date || "—")}</td><td>${esc(l.status)}</td></tr>`).join("")}</tbody></table>`);
+              }
+              if (dbDump.transport.length > 0) {
+                parts.push(`<h3>Transport Allocation</h3><table><thead><tr><th>Route</th><th>Stop</th><th>Pickup Time</th><th>Status</th></tr></thead><tbody>${dbDump.transport.map((t) => `<tr><td>${esc(t.route_name)}</td><td>${esc(t.stop_name)}</td><td>${esc(t.pickup_time || "—")}</td><td>${esc(t.status)}</td></tr>`).join("")}</tbody></table>`);
+              }
+            }
+            return parts.join("\n");
+          })()
         : ""
     }
 

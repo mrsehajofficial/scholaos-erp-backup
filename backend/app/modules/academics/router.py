@@ -6631,3 +6631,20 @@ async def delete_teacher_adjustment_endpoint(
     )
     await session.commit()
     return res
+
+
+@router.get("/students/{student_id}/complete-report-book")
+async def get_student_complete_report_book(
+    student_id: uuid.UUID,
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Return EVERY recorded DB row across all modules for a student's Complete Report Book."""
+    from app.modules.academics.student_report_book import build_exhaustive_student_report_book
+
+    school_id = _require_school(principal)
+    return await build_exhaustive_student_report_book(
+        session,
+        school_id=school_id,
+        student_id=student_id,
+    )

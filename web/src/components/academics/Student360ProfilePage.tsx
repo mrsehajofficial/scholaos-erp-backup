@@ -52,9 +52,13 @@ import {
   type SectionItem,
 } from "@/lib/phase3-api";
 import { downloadStudentReportCardPdf } from "@/lib/phase5-api";
+import { apiRequest } from "@/lib/api-client";
 import { getStudentLdpRecords } from "@/lib/ldp-register-api";
 import { getStudentRegisterRecords } from "@/lib/register-api";
-import { printCompleteStudentReportBook } from "@/lib/student-report-book-print";
+import {
+  printCompleteStudentReportBook,
+  type ExhaustiveStudentDbDump,
+} from "@/lib/student-report-book-print";
 import { getRoleWorkspaceConfig } from "@/lib/roles";
 
 const BEHAVIOUR_CATEGORIES = [
@@ -371,11 +375,14 @@ export function Student360ProfilePage({ studentId }: { studentId: string }) {
               void (async () => {
                 setError(null);
                 try {
-                  const [registers, ldp] = await Promise.all([
+                  const [registers, ldp, dbDump] = await Promise.all([
                     getStudentRegisterRecords(st.id).catch(() => null),
                     getStudentLdpRecords(st.id).catch(() => null),
+                    apiRequest<ExhaustiveStudentDbDump>(
+                      `/academics/students/${st.id}/complete-report-book`,
+                    ).catch(() => null),
                   ]);
-                  const ok = printCompleteStudentReportBook({ profile, registers, ldp });
+                  const ok = printCompleteStudentReportBook({ profile, registers, ldp, dbDump });
                   if (!ok) {
                     setError(
                       "Please allow pop-ups in your browser to download the Complete Student Report Book PDF.",
