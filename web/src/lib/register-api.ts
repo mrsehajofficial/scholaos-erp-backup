@@ -142,7 +142,7 @@ export const REGISTER_INDEX_PAGES: RegisterPageMeta[] = [
     id: "individual_progress",
     indexNo: 13,
     title: "Individual Progress Report",
-    shortTitle: "Student Diary",
+    shortTitle: "Individual Report",
     simpleHint:
       "Click a student's name on the left, tap ready sentences (like 'Coming in proper uniform', 'Homework complete'), or write a short note.",
     sheetMode: "diary",
