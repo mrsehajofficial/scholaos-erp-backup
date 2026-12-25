@@ -55,7 +55,8 @@ function SelectField({
 }
 
 export default function TeacherRegisterPage() {
-  // Section 1: Teacher Information (Teacher Code is auto-generated on Admin approval)
+  // Section 1: Teacher Information (Teacher Code optional — auto-generated as CIS-400+ if blank)
+  const [teacherCode, setTeacherCode] = useState("");
   const [salutation, setSalutation] = useState("MS");
   const [fullName, setFullName] = useState("");
   const [phone, setPhone] = useState("");
@@ -156,7 +157,7 @@ export default function TeacherRegisterPage() {
     setSuccessMsg(null);
     try {
       const oasisDetails = {
-        teacher_code: "AUTO",
+        teacher_code: teacherCode.trim(),
         salutation,
         pan_no: panNo.trim().toUpperCase(),
         social_category: socialCategory,
@@ -223,8 +224,8 @@ export default function TeacherRegisterPage() {
           gender,
           date_of_birth: dob || null,
           joining_date: joiningDate || null,
-          cbse_registration_no: "",
-          cbse_teacher_id: "",
+          cbse_registration_no: teacherCode.trim(),
+          cbse_teacher_id: teacherCode.trim(),
           address: address.trim(),
           oasis_details: oasisDetails,
         }),
@@ -294,11 +295,11 @@ export default function TeacherRegisterPage() {
               </h2>
               <div className="grid gap-3.5 sm:grid-cols-2">
                 <Input
-                  label="Teacher Code (Auto-Generated)"
-                  value="Auto-generated on Admin approval (e.g. CIS-400)"
-                  readOnly
-                  disabled
-                  className="bg-slate-100 text-slate-600 cursor-not-allowed"
+                  label="Teacher Code (Optional — auto CIS-400+ if blank)"
+                  maxLength={32}
+                  value={teacherCode}
+                  onChange={(e) => setTeacherCode(e.target.value)}
+                  placeholder="Enter your code or leave blank for auto (CIS-400+)"
                 />
                 <div className="space-y-1">
                   <label className="block text-xs font-semibold text-slate-700">

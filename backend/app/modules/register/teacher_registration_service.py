@@ -314,7 +314,27 @@ async def approve_teacher_registration(
             detail=f"A user account with email {email} already exists.",
         )
 
-    emp_code = await _next_employee_code(session, school_id)
+    requested_code = str(
+        target.get("cbse_teacher_id")
+        or (target.get("oasis_details") or {}).get("teacher_code")
+        or ""
+    ).strip()
+    if requested_code and requested_code.upper() != "AUTO":
+        existing_code = (
+            await session.execute(
+                select(Staff.id).where(
+                    Staff.school_id == school_id,
+                    Staff.employee_code == requested_code,
+                )
+            )
+        ).scalar_one_or_none()
+        emp_code = (
+            requested_code
+            if existing_code is None
+            else await _next_employee_code(session, school_id)
+        )
+    else:
+        emp_code = await _next_employee_code(session, school_id)
     temp_password = _generate_temp_password()
     school = (
         await session.execute(select(School).where(School.id == school_id))
