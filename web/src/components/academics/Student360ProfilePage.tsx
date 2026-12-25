@@ -52,6 +52,9 @@ import {
   type SectionItem,
 } from "@/lib/phase3-api";
 import { downloadStudentReportCardPdf } from "@/lib/phase5-api";
+import { getStudentLdpRecords } from "@/lib/ldp-register-api";
+import { getStudentRegisterRecords } from "@/lib/register-api";
+import { printCompleteStudentReportBook } from "@/lib/student-report-book-print";
 import { getRoleWorkspaceConfig } from "@/lib/roles";
 
 const BEHAVIOUR_CATEGORIES = [
@@ -364,13 +367,42 @@ export function Student360ProfilePage({ studentId }: { studentId: string }) {
         <div className="flex flex-wrap items-center gap-2">
           <Button
             size="sm"
+            onClick={() => {
+              void (async () => {
+                setError(null);
+                try {
+                  const [registers, ldp] = await Promise.all([
+                    getStudentRegisterRecords(st.id).catch(() => null),
+                    getStudentLdpRecords(st.id).catch(() => null),
+                  ]);
+                  const ok = printCompleteStudentReportBook({ profile, registers, ldp });
+                  if (!ok) {
+                    setError(
+                      "Please allow pop-ups in your browser to download the Complete Student Report Book PDF.",
+                    );
+                  }
+                } catch (err) {
+                  setError(
+                    err instanceof Error
+                      ? err.message
+                      : "Failed to build complete Student Report Book.",
+                  );
+                }
+              })();
+            }}
+          >
+            <Download className="mr-1.5 h-3.5 w-3.5" />
+            Complete Report Book (PDF)
+          </Button>
+          <Button
+            size="sm"
             variant="secondary"
             onClick={() =>
               void downloadStudentReportCardPdf(st.id, `report_card_${st.admission_no}.pdf`)
             }
           >
             <Download className="mr-1.5 h-3.5 w-3.5" />
-            Download Report Card (PDF)
+            Report Card (PDF)
           </Button>
           {canRecordBeh ? (
             <Button
