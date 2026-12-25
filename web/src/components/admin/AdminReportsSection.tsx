@@ -1,5 +1,6 @@
 "use client";
 
+import { downloadFormattedReportPdf, downloadReportCsv } from "@/lib/report-print";
 import { receiptBranding, useSchoolBranding } from "@/lib/school-branding";
 import {
   ArrowLeft,
@@ -699,24 +700,46 @@ export function AdminReportsSection({
   const allPaySum = activePayments.reduce((a, p) => a + p.amt_num, 0);
 
   return (
-    <div className="space-y-5">
+    <div id="scholaos-report-printable" className="space-y-5">
       <PageHeader
         title={activeTitle}
         subtitle={
           view === "home"
             ? "Fee collection reports, monthly register, class-section summaries, and academic analytics"
-            : "Live PostgreSQL fee report with CSV export and print"
+            : "Live PostgreSQL report with formatted A4 PDF & CSV download"
         }
         actions={
           view !== "home" ? (
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-2 print:hidden">
               <Button size="sm" variant="secondary" onClick={() => setView("home")}>
                 <ArrowLeft className="mr-1.5 h-3.5 w-3.5" />
                 Back
               </Button>
-              <Button size="sm" variant="secondary" onClick={() => window.print()}>
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => downloadReportCsv("scholaos-report-printable", activeTitle)}
+              >
+                <Download className="mr-1.5 h-3.5 w-3.5" />
+                CSV
+              </Button>
+              <Button
+                size="sm"
+                onClick={() => {
+                  const ok = downloadFormattedReportPdf({
+                    title: activeTitle,
+                    subtitle: "Cosmonaut International School — Official Report",
+                    containerId: "scholaos-report-printable",
+                  });
+                  if (!ok) {
+                    setError(
+                      "No printable table found in this view, or pop-ups are blocked by your browser.",
+                    );
+                  }
+                }}
+              >
                 <Printer className="mr-1.5 h-3.5 w-3.5" />
-                Print
+                Download PDF
               </Button>
             </div>
           ) : null

@@ -114,15 +114,11 @@ function buildDefaultColumns(
       if (!list.some((s) => s.toLowerCase() === "ldp")) list.push("LDP");
       return list;
     }
-    case "reading_assessment": {
-      const cols: MarksColumnDef[] = baseSubjects.map((s, i) => ({
-        id: `read_${i + 1}`,
-        label: s,
-        max_marks: 100,
-      }));
-      cols.push({ id: "read_foundation", label: "Foundation", max_marks: 100 });
-      return cols;
-    }
+    case "reading_assessment":
+      return [
+        { id: "read_english", label: "English", max_marks: 100 },
+        { id: "read_hindi", label: "Hindi", max_marks: 100 },
+      ];
     case "exam_results":
     case "exam_results_term2":
       return baseSubjects.map((s, i) => ({
