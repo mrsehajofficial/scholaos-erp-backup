@@ -748,7 +748,7 @@ async def get_my_allocations(
     sess = (
         await session.execute(
             select(AcademicSession)
-            .where(AcademicSession.school_id == school_id, AcademicSession.is_current.is_(True))
+            .where(AcademicSession.school_id == school_id, AcademicSession.is_active.is_(True))
             .limit(1)
         )
     ).scalar_one_or_none()
@@ -839,7 +839,7 @@ async def add_my_allocation(
     sess = (
         await session.execute(
             select(AcademicSession)
-            .where(AcademicSession.school_id == school_id, AcademicSession.is_current.is_(True))
+            .where(AcademicSession.school_id == school_id, AcademicSession.is_active.is_(True))
             .limit(1)
         )
     ).scalar_one_or_none()
