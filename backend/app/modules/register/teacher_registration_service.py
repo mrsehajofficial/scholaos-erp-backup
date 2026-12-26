@@ -355,6 +355,27 @@ async def approve_teacher_registration(
     session.add(new_user)
     await session.flush()
 
+    # 1b. Attach RBAC UserRole for 'teacher' so all teacher permissions & access work immediately
+    from app.modules.rbac.models import Role, UserRole
+
+    teacher_role = (
+        await session.execute(
+            select(Role).where(
+                Role.slug == "teacher",
+                (Role.school_id == school_id) | (Role.school_id.is_(None)),
+            )
+        )
+    ).scalars().first()
+    if teacher_role is not None:
+        session.add(
+            UserRole(
+                school_id=school_id,
+                user_id=new_user.id,
+                role_id=teacher_role.id,
+            )
+        )
+        await session.flush()
+
     # 2. Create Staff record
     doj_raw = str(target.get("joining_date") or "").strip()
     try:
@@ -362,6 +383,16 @@ async def approve_teacher_registration(
     except ValueError:
         doj = date.today()
     oasis = dict(target.get("oasis_details") or {})
+    spec_parts: list[str] = []
+    for k in ("main_subject_taught", "appointed_for_subject", "additional_subject_taught"):
+        val = str(oasis.get(k) or "").strip()
+        if val and val.lower() not in {p.lower() for p in spec_parts}:
+            spec_parts.append(val)
+    raw_spec = str(target.get("specialization") or "").strip()
+    if raw_spec and raw_spec.lower() not in {p.lower() for p in spec_parts}:
+        spec_parts.insert(0, raw_spec)
+    combined_spec = ", ".join(spec_parts)
+
     new_staff = Staff(
         school_id=school_id,
         user_id=new_user.id,
@@ -385,7 +416,7 @@ async def approve_teacher_registration(
         staff_id=new_staff.id,
         user_id=new_user.id,
         qualification=str(target.get("qualification") or ""),
-        specialization=str(target.get("specialization") or ""),
+        specialization=combined_spec,
     )
     session.add(new_teacher)
     await session.flush()
