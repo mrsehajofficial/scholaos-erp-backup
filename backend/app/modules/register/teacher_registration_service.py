@@ -439,7 +439,7 @@ async def approve_teacher_registration(
                     direct_cfg,
                     phones,
                     template_name=str(
-                        cfg.get("tpl_teacher_credentials") or "erp_teacher_credentials_v1"
+                        cfg.get("tpl_teacher_credentials") or "erp_teacher_onboarding_v1"
                     ),
                     body_params=[
                         str(target["full_name"]).strip(),
