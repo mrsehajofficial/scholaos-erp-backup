@@ -53,9 +53,9 @@ export function AIAssistantWorkspace({
 
   const [aiCfg, setAiCfg] = useState<AIConfigResp | null>(null);
   const [showCfg, setShowCfg] = useState(false);
-  const [cfgUrl, setCfgUrl] = useState("https://morrowtest.wasmer.app/v1");
+  const [cfgUrl, setCfgUrl] = useState("");
   const [cfgModel, setCfgModel] = useState("gemini-flash-lite");
-  const [cfgKey, setCfgKey] = useState("none");
+  const [cfgKey, setCfgKey] = useState("");
   const [savingCfg, setSavingCfg] = useState(false);
 
   const scrollEndRef = useRef<HTMLDivElement | null>(null);
@@ -173,7 +173,7 @@ export function AIAssistantWorkspace({
         setAiCfg(cfg);
         if (cfg.base_url) setCfgUrl(cfg.base_url);
         if (cfg.model) setCfgModel(cfg.model);
-        setCfgKey(cfg.has_custom_key ? "********" : "none");
+        setCfgKey(cfg.has_custom_key ? "********" : "");
       }
       if (!askingRef.current) {
         setActiveConvId((prev) => {
@@ -530,7 +530,7 @@ export function AIAssistantWorkspace({
                   value={cfgUrl}
                   onChange={(e) => setCfgUrl(e.target.value)}
                   className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
-                  placeholder="https://morrowtest.wasmer.app/v1"
+                  placeholder="https://your-ai-provider.com/v1"
                 />
               </div>
               <div>

@@ -171,10 +171,6 @@ class OpenAICompatibleProvider(AIProvider):
             "Content-Type": "application/json",
         }
         candidates: list[str] = [self.model]
-        if "morrowtest.wasmer.app" in self.endpoint:
-            for fm in _FALLBACK_MODELS:
-                if fm not in candidates:
-                    candidates.append(fm)
 
         last_err: Exception | None = None
         last_resp: AIResponse | None = None
