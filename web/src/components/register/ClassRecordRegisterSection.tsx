@@ -488,7 +488,7 @@ export function ClassRecordRegisterSection({
             : `Online Class Section Record Register • ${sessionName}`
         }
         actions={
-          <div className="flex w-full sm:w-auto flex-wrap items-center gap-2 print:hidden">
+          <div className="flex w-full min-w-0 max-w-full sm:w-auto flex-wrap items-center gap-2 print:hidden">
             {sections.length > 1 ? (
               <select
                 aria-label="Select Class Section"
@@ -497,7 +497,7 @@ export function ClassRecordRegisterSection({
                   if (!confirmDiscardIfDirty()) return;
                   setSelectedSectionId(e.target.value);
                 }}
-                className="h-10 sm:h-9 flex-1 sm:flex-none rounded-lg border border-slate-300 bg-white px-3 text-base sm:text-xs font-bold text-slate-900 shadow-xs focus:border-blue-600 focus:outline-none"
+                className="h-10 sm:h-9 w-full min-w-0 max-w-full sm:w-auto sm:max-w-[320px] truncate rounded-lg border border-slate-300 bg-white px-3 text-sm sm:text-xs font-bold text-slate-900 shadow-xs focus:border-blue-600 focus:outline-none"
               >
                 {sections.map((sec) => (
                   <option key={sec.section_id} value={sec.section_id}>
