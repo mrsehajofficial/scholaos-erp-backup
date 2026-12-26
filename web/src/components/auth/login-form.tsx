@@ -14,6 +14,7 @@ export function LoginForm() {
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [schoolCode, setSchoolCode] = useState("");
   const [showSchoolCode, setShowSchoolCode] = useState(false);
   const [challengeToken, setChallengeToken] = useState<string | null>(null);
@@ -155,16 +156,27 @@ export function LoginForm() {
         autoComplete="email"
       />
 
-      <Input
-        label="Password"
-        name="password"
-        type="password"
-        placeholder="Enter your password"
-        value={password}
-        onChange={(e) => setPassword(e.target.value)}
-        error={fieldErrors.password}
-        autoComplete="current-password"
-      />
+      <div className="relative">
+        <Input
+          label="Password"
+          name="password"
+          type={showPassword ? "text" : "password"}
+          placeholder="Enter your password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          error={fieldErrors.password}
+          autoComplete="current-password"
+          className="pr-14"
+        />
+        <button
+          type="button"
+          onClick={() => setShowPassword((prev) => !prev)}
+          aria-label={showPassword ? "Hide password" : "Show password"}
+          className="absolute right-3 top-[34px] cursor-pointer text-xs font-semibold text-slate-500 hover:text-blue-700"
+        >
+          {showPassword ? "Hide" : "Show"}
+        </button>
+      </div>
 
       {showSchoolCode ? (
         <Input
