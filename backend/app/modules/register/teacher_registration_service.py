@@ -11,8 +11,6 @@ WhatsApp (never storing plaintext passwords in the database or audit logs).
 from __future__ import annotations
 
 import re
-import secrets
-import string
 import uuid
 from datetime import UTC, date, datetime
 from typing import Any
@@ -89,10 +87,12 @@ def _read_regs(settings_row: SchoolSettings | None) -> list[dict[str, Any]]:
     return list(items) if isinstance(items, list) else []
 
 
-def _generate_temp_password() -> str:
-    alphabet = string.ascii_letters + string.digits
-    tail = "".join(secrets.choice(alphabet) for _ in range(7))
-    return f"Cis#{tail}"
+def _generate_temp_password(full_name: str = "") -> str:
+    parts = [p for p in re.split(r"\s+", (full_name or "").strip()) if p]
+    honorifics = {"mr", "mr.", "ms", "ms.", "mrs", "mrs.", "dr", "dr.", "miss", "shri", "smt"}
+    first_raw = next((p for p in parts if p.lower() not in honorifics), parts[0] if parts else "")
+    first = re.sub(r"[^A-Za-z0-9]", "", first_raw)
+    return f"CIS#{first.capitalize() or 'Teacher'}"
 
 
 async def _next_employee_code(session: AsyncSession, school_id: uuid.UUID) -> str:
@@ -335,7 +335,7 @@ async def approve_teacher_registration(
         )
     else:
         emp_code = await _next_employee_code(session, school_id)
-    temp_password = _generate_temp_password()
+    temp_password = _generate_temp_password(str(target.get("full_name") or ""))
     school = (
         await session.execute(select(School).where(School.id == school_id))
     ).scalar_one_or_none()

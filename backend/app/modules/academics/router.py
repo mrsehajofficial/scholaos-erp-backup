@@ -854,11 +854,16 @@ async def create_staff(
         if existing_u is not None:
             resolved_user_id = existing_u.id
         else:
+            from app.modules.register.teacher_registration_service import (
+                _generate_temp_password,
+            )
+
             role_slug = "teacher" if payload.is_teacher else "receptionist"
+            default_pw = _generate_temp_password(payload.full_name)
             new_u = User(
                 school_id=school_id,
                 email=norm_email,
-                password_hash=hash_password(payload.password or "TeacherPass#2026!"),
+                password_hash=hash_password(payload.password or default_pw),
                 full_name=payload.full_name.strip(),
                 primary_role=role_slug,
                 is_platform_admin=False,

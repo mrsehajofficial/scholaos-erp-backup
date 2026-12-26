@@ -643,8 +643,11 @@ async def bulk_import_or_update_staff(
                         candidate_user = existing_u
 
                 if candidate_user is None:
-                    if default_pw_hash is None:
-                        default_pw_hash = hash_password("TeacherPass#2026!")
+                    from app.modules.register.teacher_registration_service import (
+                        _generate_temp_password,
+                    )
+
+                    default_pw_hash = hash_password(_generate_temp_password(full_name))
                     gen_email = (
                         parsed["email"]
                         if parsed["email"] and parsed["email"] not in used_emails_lower
