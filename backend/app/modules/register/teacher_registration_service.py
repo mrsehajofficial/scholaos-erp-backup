@@ -401,44 +401,71 @@ async def approve_teacher_registration(
     settings_row.notification_defaults = nd
     flag_modified(settings_row, "notification_defaults")
 
-    # 4. Send credentials via WhatsApp (respects test_mode_phone override during testing!)
+    # 4. Send credentials directly to the teacher's own WhatsApp number
     wa_status = "skipped"
+    wa_target_phones: list[str] = []
     try:
         from app.modules.academics.homework_whatsapp import (
             _append_dispatch_log,
             extract_all_whatsapp_phones,
             read_hw_whatsapp_config,
-            send_whatsapp_batch,
+            send_whatsapp_template_batch,
         )
 
         cfg = read_hw_whatsapp_config(settings_row)
         if cfg.get("enabled"):
             cc = cfg["default_country_code"]
             phones = extract_all_whatsapp_phones(str(target.get("phone") or ""), cc)
-            cred_msg = (
-                f"Welcome to {school_name}!\n\n"
-                f"Your teacher registration has been approved by {principal.user.full_name}.\n\n"
-                f"• Employee ID: {emp_code}\n"
-                f"• School Code: {school_slug}\n"
-                f"• Login Email: {email}\n"
-                f"• Temporary Password: {temp_password}\n\n"
-                "Please sign in to the ERP and change your password after your first login."
-            )
-            batch_res = await send_whatsapp_batch(cfg, phones, cred_msg)
-            wa_status = batch_res["status"]
-            _append_dispatch_log(
-                cfg,
-                kind="teacher_credentials",
-                section_label="Teacher Onboarding",
-                subject_name=emp_code,
-                teacher_name=str(target["full_name"])[:80],
-                batch_res=batch_res,
-                preview_text=f"Credentials dispatched for {emp_code} ({email}) [password masked]",
-            )
-            nd2 = dict(settings_row.notification_defaults or {})
-            nd2["homework_whatsapp"] = cfg
-            settings_row.notification_defaults = nd2
-            flag_modified(settings_row, "notification_defaults")
+            wa_target_phones = phones
+            if not phones:
+                wa_status = "no_phone"
+            else:
+                # Always deliver personal login credentials to the teacher's own WhatsApp,
+                # bypassing any testing-mode phone redirect used for reminder tests.
+                direct_cfg = {**cfg, "test_mode_phone": ""}
+                cred_msg = (
+                    f"*Welcome to {school_name}!*\n\n"
+                    f"Dear *{str(target['full_name']).strip()}*,\n"
+                    "Your teacher registration has been approved by "
+                    f"{principal.user.full_name}.\n\n"
+                    f"• Employee ID: *{emp_code}*\n"
+                    f"• School Code: *{school_slug}*\n"
+                    f"• Login Email: *{email}*\n"
+                    f"• Default Password: *{temp_password}*\n"
+                    f"• Login Portal: https://ciserp.publicvm.com\n\n"
+                    "Please sign in and change your password after your first login."
+                )
+                batch_res = await send_whatsapp_template_batch(
+                    direct_cfg,
+                    phones,
+                    template_name=str(
+                        cfg.get("tpl_teacher_credentials") or "erp_teacher_credentials_v1"
+                    ),
+                    body_params=[
+                        str(target["full_name"]).strip(),
+                        emp_code,
+                        email,
+                        temp_password,
+                        school_name,
+                    ],
+                    fallback_text=cred_msg,
+                )
+                wa_status = batch_res["status"]
+                _append_dispatch_log(
+                    cfg,
+                    kind="teacher_credentials",
+                    section_label="Teacher Onboarding",
+                    subject_name=emp_code,
+                    teacher_name=str(target["full_name"])[:80],
+                    batch_res=batch_res,
+                    preview_text=(
+                        f"Credentials dispatched for {emp_code} ({email}) [password masked]"
+                    ),
+                )
+                nd2 = dict(settings_row.notification_defaults or {})
+                nd2["homework_whatsapp"] = cfg
+                settings_row.notification_defaults = nd2
+                flag_modified(settings_row, "notification_defaults")
     except Exception:
         wa_status = "failed"
 
@@ -452,7 +479,12 @@ async def approve_teacher_registration(
             action="teacher_registration.approved",
             resource_type="teacher_registration",
             resource_id=reg_id,
-            after_state={"employee_code": emp_code, "email": email, "whatsapp_status": wa_status},
+            after_state={
+                "employee_code": emp_code,
+                "email": email,
+                "whatsapp_status": wa_status,
+                "whatsapp_to": wa_target_phones,
+            },
             metadata_json={},
         )
     )
@@ -466,6 +498,7 @@ async def approve_teacher_registration(
             "email": email,
             "temporary_password": temp_password,
             "whatsapp_status": wa_status,
+            "whatsapp_to": wa_target_phones,
         },
     }
 
