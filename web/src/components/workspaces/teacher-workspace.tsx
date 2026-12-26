@@ -236,15 +236,19 @@ export function TeacherWorkspace() {
         section_id: selectedSectionId,
         attendance_date: todayDate,
         entries: roster.map((r) => {
+          const st = statuses[r.student_id] ?? "present";
+          const isAbsent = st === "absent";
           const c = checks[r.student_id];
+          const uniformOk = isAbsent ? false : (c?.uniform_proper ?? true);
           return {
             student_id: r.student_id,
-            status: statuses[r.student_id] ?? "present",
-            homework_completed: c?.homework_completed ?? true,
-            book_completed: c?.book_completed ?? true,
-            uniform_proper: c?.uniform_proper ?? true,
-            uniform_remark:
-              c && !c.uniform_proper && c.uniform_remark.trim()
+            status: st,
+            homework_completed: isAbsent ? false : (c?.homework_completed ?? true),
+            book_completed: isAbsent ? false : (c?.book_completed ?? true),
+            uniform_proper: uniformOk,
+            uniform_remark: isAbsent
+              ? c?.uniform_remark.trim() || "Absent"
+              : !uniformOk && c?.uniform_remark.trim()
                 ? c.uniform_remark.trim()
                 : null,
           };
@@ -558,12 +562,38 @@ export function TeacherWorkspace() {
                           aria-label={`Attendance status for ${st.full_name}`}
                           disabled={isSubmitted}
                           value={statuses[st.student_id] ?? "present"}
-                          onChange={(e) =>
+                          onChange={(e) => {
+                            const nextStatus = e.target.value;
                             setStatuses((prev) => ({
                               ...prev,
-                              [st.student_id]: e.target.value,
-                            }))
-                          }
+                              [st.student_id]: nextStatus,
+                            }));
+                            if (nextStatus === "absent") {
+                              setChecks((prev) => ({
+                                ...prev,
+                                [st.student_id]: {
+                                  homework_completed: false,
+                                  book_completed: false,
+                                  uniform_proper: false,
+                                  uniform_remark:
+                                    prev[st.student_id]?.uniform_remark?.trim() || "Absent",
+                                },
+                              }));
+                            } else if (statuses[st.student_id] === "absent") {
+                              setChecks((prev) => ({
+                                ...prev,
+                                [st.student_id]: {
+                                  homework_completed: true,
+                                  book_completed: true,
+                                  uniform_proper: true,
+                                  uniform_remark:
+                                    prev[st.student_id]?.uniform_remark === "Absent"
+                                      ? ""
+                                      : prev[st.student_id]?.uniform_remark ?? "",
+                                },
+                              }));
+                            }
+                          }}
                           className="rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold disabled:opacity-60"
                         >
                           <option value="present">Present</option>
