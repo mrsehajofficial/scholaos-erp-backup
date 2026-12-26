@@ -5186,7 +5186,7 @@ async def send_test_homework_whatsapp(
     msg = (
         payload.message
         or f"✅ *{school.name if school else 'School'}*\n"
-        "ScholaOS ERP Homework & Missing-Homework WhatsApp integration test successful."
+        "School OS ERP Homework & Missing-Homework WhatsApp integration test successful."
     )
     if (cfg.get("provider") or "") in {"alots_io", "meta_cloud"}:
         tpl_name = (payload.template_name or "homework_related").strip()

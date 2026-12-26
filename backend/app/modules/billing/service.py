@@ -146,7 +146,7 @@ async def enforce_subscription(
     if state == "suspended":
         raise _payment_required(
             "Subscription Suspended",
-            "This school's subscription is suspended. Please contact ScholaOS billing to resume.",
+            "This school's subscription is suspended. Please contact School OS billing to resume.",
             "subscription-suspended",
         )
     if state == "read_only" and request.method not in SAFE_METHODS:

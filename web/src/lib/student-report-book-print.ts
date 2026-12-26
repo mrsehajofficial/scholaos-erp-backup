@@ -1237,7 +1237,7 @@ export function printCompleteStudentReportBook(opts: {
       <div class="sig">Principal Signature</div>
     </div>
     <div class="footer">
-      Cosmonaut International School &bull; Complete Student Report Book &bull; Generated from ScholaOS ERP on ${esc(generatedAt)}
+      Cosmonaut International School &bull; Complete Student Report Book &bull; Generated from School OS ERP on ${esc(generatedAt)}
     </div>
   </div>
   <script>setTimeout(function() { window.print(); }, 300);</script>

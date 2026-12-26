@@ -11,12 +11,12 @@ const inter = Inter({
 });
 
 export const metadata: Metadata = {
-  title: "ScholaOS — Next-Generation School ERP",
+  title: "School OS — Next-Generation School ERP",
   description:
     "School enterprise platform for academics, student & staff attendance, examinations, analytics, and finance.",
-  applicationName: "ScholaOS",
+  applicationName: "School OS",
   icons: { icon: "/icons/icon-192.png", apple: "/icons/apple-touch-icon.png" },
-  appleWebApp: { capable: true, title: "ScholaOS", statusBarStyle: "default" },
+  appleWebApp: { capable: true, title: "School OS", statusBarStyle: "default" },
 };
 
 export const viewport: Viewport = {

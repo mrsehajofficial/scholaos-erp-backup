@@ -370,7 +370,7 @@ export function AIAssistantWorkspace({
                 <Sparkles className="h-4 w-4" />
               </div>
               <div>
-                <h1 className="text-xs font-bold text-slate-900">ScholaOS AI Workspace</h1>
+                <h1 className="text-xs font-bold text-slate-900">School OS AI Workspace</h1>
                 <p className="text-[10.5px] text-slate-500">Pure-AI SQL &amp; RAG Intelligence</p>
               </div>
             </div>

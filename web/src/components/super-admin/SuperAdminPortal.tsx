@@ -452,7 +452,7 @@ export function SuperAdminPortal({
       <div className="space-y-5">
         <PageHeader
           title="Super Admin Account"
-          subtitle={`${user?.full_name ?? "Platform Super Admin"} • ScholaOS Platform Console`}
+          subtitle={`${user?.full_name ?? "Platform Super Admin"} • School OS Platform Console`}
         />
         <Card className="space-y-3">
           <div className="flex items-center justify-between">

@@ -18,7 +18,7 @@ class Settings(BaseSettings):
     )
 
     environment: Literal["development", "test", "staging", "production"] = "development"
-    app_name: str = "ScholaOS"
+    app_name: str = "School OS"
     app_version: str = "0.1.0"
     api_v1_prefix: str = "/api/v1"
     log_level: str = "INFO"

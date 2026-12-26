@@ -1,4 +1,4 @@
-"""Pure-AI Agentic Read-Only SQL + Hybrid Semantic RAG engine for ScholaOS ERP."""
+"""Pure-AI Agentic Read-Only SQL + Hybrid Semantic RAG engine for School OS ERP."""
 
 from __future__ import annotations
 
@@ -811,13 +811,13 @@ async def run_erp_ai_agent(
 
     if is_student_or_parent:
         sys_prompt = (
-            f"You are the ScholaOS AI Assistant for {school_name} (Today: {today_iso}).\n"
+            f"You are the School OS AI Assistant for {school_name} (Today: {today_iso}).\n"
             f"Logged-in user: {principal.user.full_name} (Role: {role}).\n\n"
             f"{_STUDENT_TOOL_PROTOCOL}"
         )
     else:
         sys_prompt = (
-            f"You are the ScholaOS Enterprise AI Assistant for {school_name} "
+            f"You are the School OS Enterprise AI Assistant for {school_name} "
             f"(Today: {today_iso}).\n"
             f"Logged-in user: {principal.user.full_name} (Role: {role}).\n"
             f"{teacher_scope_note}\n"

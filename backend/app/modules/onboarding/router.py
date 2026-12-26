@@ -381,7 +381,7 @@ async def export_school_data(
         )
         zf.writestr(
             "README.txt",
-            "School data export from ScholaOS.\n"
+            "School data export from School OS.\n"
             "Open the .csv files in Excel or Google Sheets. This file is yours to keep.\n",
         )
 

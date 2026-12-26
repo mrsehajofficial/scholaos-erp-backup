@@ -521,7 +521,7 @@ export function GlobalAIAssistantDrawer({
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h2 className="text-sm font-bold text-slate-900">ScholaOS AI Assistant</h2>
+                <h2 className="text-sm font-bold text-slate-900">School OS AI Assistant</h2>
                 <span className="rounded border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800">
                   Live ERP Search
                 </span>

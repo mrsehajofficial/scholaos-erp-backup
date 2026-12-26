@@ -22,7 +22,7 @@ export default function HomePage() {
   return (
     <main className="flex min-h-screen items-center justify-center">
       <div className="text-sm font-medium text-slate-500">
-        Loading your ScholaOS workspace...
+        Loading your School OS workspace...
       </div>
     </main>
   );

@@ -347,7 +347,7 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
         >
           <div className={`flex min-w-0 items-center ${isMini ? "justify-center" : "gap-3"}`}>
             <div
-              title={user.school?.name ?? "ScholaOS"}
+              title={user.school?.name ?? "School OS"}
               className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-white shadow-xs"
             >
               <Building2 className="h-4 w-4" />
@@ -355,7 +355,7 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
             {!isMini ? (
               <div className="min-w-0">
                 <p className="truncate text-sm font-bold tracking-tight text-slate-900">
-                  {isSuperAdmin ? "ScholaOS Platform" : (user.school?.name ?? "ScholaOS")}
+                  {isSuperAdmin ? "School OS Platform" : (user.school?.name ?? "School OS")}
                 </p>
                 <p className="truncate text-[11px] font-semibold text-blue-600">
                   {roleConfig.displayName}

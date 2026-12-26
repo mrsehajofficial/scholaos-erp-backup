@@ -89,7 +89,7 @@ export function LoginForm() {
         if (/school code/i.test(err.message)) setShowSchoolCode(true);
         setSubmitError(err.message);
       } else {
-        setSubmitError("Unable to reach the ScholaOS authentication service.");
+        setSubmitError("Unable to reach the School OS authentication service.");
       }
     } finally {
       setSubmitting(false);

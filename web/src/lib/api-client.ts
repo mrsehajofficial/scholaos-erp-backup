@@ -141,7 +141,7 @@ export async function loginRequest(payload: {
       body: JSON.stringify({
         ...payload,
         client_type: "web",
-        device_info: "ScholaOS Web Portal",
+        device_info: "School OS Web Portal",
       }),
     },
     { retryOnUnauthorized: false }

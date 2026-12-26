@@ -247,7 +247,7 @@ export function downloadFormattedReportPdf(opts: FormattedReportOptions): boolea
       <div class="sig">Verified By / Coordinator</div>
       <div class="sig">Principal Signature</div>
     </div>
-    <div class="footer-note">Cosmonaut International School &bull; Computer-generated official report from ScholaOS ERP</div>
+    <div class="footer-note">Cosmonaut International School &bull; Computer-generated official report from School OS ERP</div>
   </div>
   <script>setTimeout(function() { window.print(); }, 250);</script>
 </body>

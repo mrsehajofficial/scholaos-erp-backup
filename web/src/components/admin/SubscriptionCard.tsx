@@ -35,7 +35,7 @@ export function SubscriptionCard() {
         <div>
           <h3 className="text-sm font-extrabold text-slate-900">Subscription &amp; Billing</h3>
           <p className="mt-0.5 text-xs text-slate-500">
-            Your plan, usage and invoices. To change plan or pay, contact ScholaOS billing.
+            Your plan, usage and invoices. To change plan or pay, contact School OS billing.
           </p>
         </div>
         <Badge tone={st.tone}>{st.text}</Badge>

@@ -3,8 +3,8 @@ import type { MetadataRoute } from "next";
 /** Makes the web app installable on phones ("Add to Home screen") for parents and teachers. */
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "ScholaOS — School ERP",
-    short_name: "ScholaOS",
+    name: "School OS — School ERP",
+    short_name: "School OS",
     description: "Attendance, homework, fees, results and notices for your school.",
     start_url: "/login",
     scope: "/",

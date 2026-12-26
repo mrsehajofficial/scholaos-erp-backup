@@ -14,7 +14,7 @@ export default function LoginPage() {
             <GraduationCap className="h-5 w-5 text-white" />
           </div>
           <div>
-            <p className="text-base font-bold tracking-tight text-slate-900">ScholaOS</p>
+            <p className="text-base font-bold tracking-tight text-slate-900">School OS</p>
             <p className="text-xs text-slate-500">Enterprise School ERP Infrastructure</p>
           </div>
         </div>
@@ -45,7 +45,7 @@ export default function LoginPage() {
         </div>
 
         <p className="text-xs text-slate-400">
-          ScholaOS Platform • Argon2id &amp; Rotating Session Security
+          School OS Platform • Argon2id &amp; Rotating Session Security
         </p>
       </section>
 
@@ -53,7 +53,7 @@ export default function LoginPage() {
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2 lg:hidden">
             <GraduationCap className="h-5 w-5 text-blue-600" />
-            <span className="font-bold text-slate-900">ScholaOS</span>
+            <span className="font-bold text-slate-900">School OS</span>
           </div>
         </div>
 

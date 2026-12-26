@@ -123,7 +123,7 @@ def _banner(state: str, sub: Subscription, now: datetime) -> dict[str, str] | No
             "message": "Subscription expired — the school is read-only. Renew to edit again.",
         }
     if state == "suspended":
-        return {"level": "danger", "message": "Subscription suspended. Contact ScholaOS billing."}
+        return {"level": "danger", "message": "Subscription suspended. Contact School OS billing."}
     if state == "active" and sub.period_end is not None:
         left = (sub.period_end - now.date()).days
         if left <= 7:
