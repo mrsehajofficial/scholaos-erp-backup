@@ -137,7 +137,7 @@ def normalize_openai_chat_url(base_url: str) -> str:
 
 
 class OpenAICompatibleProvider(AIProvider):
-    """OpenAI-compatible /v1/chat/completions provider (defaults to morrowtest.wasmer.app)."""
+    """OpenAI-compatible /v1/chat/completions provider."""
 
     def __init__(
         self,
@@ -146,7 +146,7 @@ class OpenAICompatibleProvider(AIProvider):
         model: str = DEFAULT_OPENAI_MODEL,
     ) -> None:
         self.base_url = base_url.strip() or DEFAULT_OPENAI_BASE_URL
-        self.endpoint = normalize_openai_chat_url(self.base_url)
+        self.endpoint = normalize_openai_chat_url(self.base_url) if self.base_url else ""
         self.api_key = api_key.strip() or DEFAULT_OPENAI_API_KEY
         self.model = model.strip() or DEFAULT_OPENAI_MODEL
 
@@ -157,6 +157,15 @@ class OpenAICompatibleProvider(AIProvider):
         temperature: float = 0.1,
         max_tokens: int = 1200,
     ) -> AIResponse:
+        if not self.base_url or not self.endpoint:
+            return AIResponse(
+                text=(
+                    "This feature requires an AI API to be connected. "
+                    "Please configure the AI API Base URL and API Key in AI Settings."
+                ),
+                provider="unconfigured",
+                model="none",
+            )
         headers = {
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json",
