@@ -958,6 +958,101 @@ async def set_my_incharge_section(
     return {"section_id": str(payload.section_id) if payload.section_id else None}
 
 
+@router.post(
+    "/my-timetables",
+    response_model=TimetableSlotItem,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_my_timetable_slot(
+    payload: TimetableSlotCreateRequest,
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> TimetableSlotItem:
+    school_id = _require_school(principal)
+    teacher_id = await _resolve_my_teacher_id(session, school_id, principal.user.id)
+
+    cs = (
+        await session.execute(
+            select(ClassSubject).where(
+                ClassSubject.id == payload.class_subject_id,
+                ClassSubject.school_id == school_id,
+                ClassSubject.teacher_id == teacher_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if cs is None:
+        raise AppError(
+            status_code=403,
+            title="Subject Not Assigned",
+            detail="Add this class & subject under My Subjects & Classes first.",
+        )
+
+    slot = TimetableSlot(
+        school_id=school_id,
+        class_subject_id=cs.id,
+        day_of_week=payload.day_of_week,
+        start_time=payload.start_time,
+        end_time=payload.end_time,
+        room_label=payload.room_label,
+    )
+    session.add(slot)
+    await session.flush()
+
+    info = (
+        await session.execute(
+            select(SchoolClass.name, Section.name, Subject.name, Staff.full_name)
+            .join(ClassSubject, ClassSubject.section_id == Section.id)
+            .join(SchoolClass, SchoolClass.id == Section.class_id)
+            .join(Subject, Subject.id == ClassSubject.subject_id)
+            .join(Teacher, Teacher.id == ClassSubject.teacher_id)
+            .join(Staff, Staff.id == Teacher.staff_id)
+            .where(ClassSubject.id == cs.id)
+        )
+    ).one()
+    return TimetableSlotItem(
+        id=slot.id,
+        class_subject_id=slot.class_subject_id,
+        section_label=f"{info[0]} - {info[1]}",
+        subject_name=info[2],
+        teacher_name=info[3],
+        day_of_week=slot.day_of_week,
+        start_time=slot.start_time,
+        end_time=slot.end_time,
+        room_label=slot.room_label,
+    )
+
+
+@router.delete("/my-timetables/{slot_id}")
+async def delete_my_timetable_slot(
+    slot_id: uuid.UUID,
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    school_id = _require_school(principal)
+    teacher_id = await _resolve_my_teacher_id(session, school_id, principal.user.id)
+
+    row = (
+        await session.execute(
+            select(TimetableSlot)
+            .join(ClassSubject, ClassSubject.id == TimetableSlot.class_subject_id)
+            .where(
+                TimetableSlot.id == slot_id,
+                TimetableSlot.school_id == school_id,
+                ClassSubject.teacher_id == teacher_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if row is None:
+        raise AppError(
+            status_code=404,
+            title="Period Not Found",
+            detail="Timetable period not found or does not belong to you.",
+        )
+    await session.delete(row)
+    await session.flush()
+    return {"deleted": True, "id": str(slot_id)}
+
+
 @router.get("/staff", response_model=list[StaffItem])
 async def list_staff(
     auth: tuple[AuthPrincipal, EffectiveAccess] = Depends(require_permission("staff.view")),
