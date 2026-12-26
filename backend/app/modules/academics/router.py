@@ -767,7 +767,7 @@ async def get_my_allocations(
             select(Section, SchoolClass.name)
             .join(SchoolClass, SchoolClass.id == Section.class_id)
             .where(Section.school_id == school_id)
-            .order_by(SchoolClass.display_order, SchoolClass.name, Section.name)
+            .order_by(SchoolClass.numeric_order, SchoolClass.name, Section.name)
         )
     ).all()
     sections_out = [
@@ -801,7 +801,7 @@ async def get_my_allocations(
                 ClassSubject.school_id == school_id,
                 ClassSubject.teacher_id == teacher_id,
             )
-            .order_by(SchoolClass.display_order, SchoolClass.name, Section.name, Subject.name)
+            .order_by(SchoolClass.numeric_order, SchoolClass.name, Section.name, Subject.name)
         )
     ).all()
     allocs_out = [
