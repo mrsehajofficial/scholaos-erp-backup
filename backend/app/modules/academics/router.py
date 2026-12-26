@@ -2351,6 +2351,35 @@ async def create_timetable_slot(
     )
 
 
+@router.delete("/timetables/{slot_id}")
+async def delete_timetable_slot(
+    slot_id: uuid.UUID,
+    auth: tuple[AuthPrincipal, EffectiveAccess] = Depends(
+        require_permission("academics.timetables.manage")
+    ),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    principal, _ = auth
+    school_id = _require_school(principal)
+    row = (
+        await session.execute(
+            select(TimetableSlot).where(
+                TimetableSlot.id == slot_id,
+                TimetableSlot.school_id == school_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if row is None:
+        raise AppError(
+            status_code=404,
+            title="Timetable Slot Not Found",
+            detail="Timetable period not found.",
+        )
+    await session.delete(row)
+    await session.flush()
+    return {"deleted": True, "id": str(slot_id)}
+
+
 def _derive_syllabus_milestones(
     *,
     reading_completed: bool,

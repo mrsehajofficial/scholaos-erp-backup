@@ -34,6 +34,7 @@ import { TeacherPerformanceBoard } from "@/components/performance/TeacherPerform
 import { GeneralMeetingsSection } from "@/components/meetings/GeneralMeetingsSection";
 import { SchoolCalendarSection } from "@/components/calendar/SchoolCalendarSection";
 import { TeacherAdjustmentSection } from "@/components/academics/TeacherAdjustmentSection";
+import { TimetableManagerSection } from "@/components/academics/TimetableManagerSection";
 import { AppointmentLettersSection } from "@/components/register/AppointmentLettersSection";
 import { MarksEntryPanel } from "@/components/examinations/marks-entry-panel";
 import { NotificationsView } from "@/components/shared/NotificationsView";
@@ -169,6 +170,8 @@ export function AdminPortal({
         return <AdminStaffSection initialSubPage="attendance" attendanceOnly={true} />;
       case "teacher_adjustments":
         return <TeacherAdjustmentSection />;
+      case "timetable":
+        return <TimetableManagerSection />;
       case "teacher_performance":
         return <TeacherPerformanceBoard roleMode="admin" />;
       case "meetings":
