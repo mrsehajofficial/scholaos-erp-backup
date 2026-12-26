@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import uuid
 from decimal import Decimal
 from typing import Any
@@ -414,24 +415,40 @@ async def ask_assistant(
     ]
 
     ai_cfg = await _load_school_ai_cfg(session, school_id)
-    provider = get_ai_provider(ai_cfg)
+    effective_base_url = str(ai_cfg.get("base_url") or "").strip() or os.environ.get(
+        "AI_BASE_URL", ""
+    ).strip()
+    if not effective_base_url:
+        from app.modules.ai.provider import AIResponse
 
-    try:
-        ai_res, agent_sources, follow_ups = await run_erp_ai_agent(
-            session,
-            principal=principal,
-            school_id=school_id,
-            user_prompt=payload.prompt,
-            history=history,
-            provider=provider,
-            legacy_context=legacy_context if legacy_context else None,
+        ai_res = AIResponse(
+            text=(
+                "This feature requires an AI API to be connected. "
+                "Please configure the AI API Base URL and API Key in Model Settings."
+            ),
+            provider="unconfigured",
+            model="none",
         )
-    except httpx.HTTPError as exc:
-        raise AppError(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            title="AI Provider Unavailable",
-            detail=f"Failed to reach AI chat completion endpoint: {exc}",
-        ) from exc
+        agent_sources: list[str] = []
+        follow_ups: list[str] = []
+    else:
+        provider = get_ai_provider(ai_cfg)
+        try:
+            ai_res, agent_sources, follow_ups = await run_erp_ai_agent(
+                session,
+                principal=principal,
+                school_id=school_id,
+                user_prompt=payload.prompt,
+                history=history,
+                provider=provider,
+                legacy_context=legacy_context if legacy_context else None,
+            )
+        except httpx.HTTPError as exc:
+            raise AppError(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                title="AI Provider Unavailable",
+                detail=f"Failed to reach AI chat completion endpoint: {exc}",
+            ) from exc
 
     all_sources = sources + agent_sources
     if conv.title == "School Assistant Thread":

@@ -300,7 +300,9 @@ export function AIAssistantWorkspace({
         {
           id: `ans-${Date.now()}`,
           sender: "assistant",
-          content: res.answer,
+          content:
+            res.answer ||
+            "This feature requires an AI API to be connected. Please configure the AI API Base URL and API Key in Model Settings.",
           provider: res.provider,
           model: res.model,
           verified_sources: res.verified_sources,
