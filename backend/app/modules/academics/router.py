@@ -707,6 +707,257 @@ async def delete_allocation(
     return {"deleted": True, "id": str(allocation_id)}
 
 
+class MyAllocationCreateRequest(BaseModel):
+    section_id: uuid.UUID
+    subject_id: uuid.UUID
+    weekly_periods: int = Field(default=5, ge=1, le=60)
+
+
+class MyInchargeSectionRequest(BaseModel):
+    section_id: uuid.UUID | None = None
+
+
+async def _resolve_my_teacher_id(
+    session: AsyncSession, school_id: uuid.UUID, user_id: uuid.UUID
+) -> uuid.UUID:
+    t_id = (
+        await session.execute(
+            select(Teacher.id).where(
+                Teacher.school_id == school_id,
+                Teacher.user_id == user_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if t_id is None:
+        raise AppError(
+            status_code=404,
+            title="Teacher Profile Not Found",
+            detail="No teacher profile is linked to your login account.",
+        )
+    return t_id
+
+
+@router.get("/my-allocations")
+async def get_my_allocations(
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    school_id = _require_school(principal)
+    teacher_id = await _resolve_my_teacher_id(session, school_id, principal.user.id)
+
+    sess = (
+        await session.execute(
+            select(AcademicSession)
+            .where(AcademicSession.school_id == school_id, AcademicSession.is_current.is_(True))
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    if sess is None:
+        sess = (
+            await session.execute(
+                select(AcademicSession)
+                .where(AcademicSession.school_id == school_id)
+                .order_by(AcademicSession.start_date.desc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+
+    sec_rows = (
+        await session.execute(
+            select(Section, SchoolClass.name)
+            .join(SchoolClass, SchoolClass.id == Section.class_id)
+            .where(Section.school_id == school_id)
+            .order_by(SchoolClass.display_order, SchoolClass.name, Section.name)
+        )
+    ).all()
+    sections_out = [
+        {
+            "id": str(sec.id),
+            "label": f"{cls_name} - {sec.name}",
+            "class_name": cls_name,
+            "name": sec.name,
+            "is_my_incharge": sec.class_teacher_id == teacher_id,
+        }
+        for sec, cls_name in sec_rows
+    ]
+    incharge_ids = [str(sec.id) for sec, _ in sec_rows if sec.class_teacher_id == teacher_id]
+
+    subj_rows = (
+        await session.execute(
+            select(Subject)
+            .where(Subject.school_id == school_id)
+            .order_by(Subject.name)
+        )
+    ).scalars().all()
+    subjects_out = [{"id": str(s.id), "name": s.name, "code": s.code} for s in subj_rows]
+
+    alloc_rows = (
+        await session.execute(
+            select(ClassSubject, SchoolClass.name, Section.name, Subject.name)
+            .join(Section, Section.id == ClassSubject.section_id)
+            .join(SchoolClass, SchoolClass.id == Section.class_id)
+            .join(Subject, Subject.id == ClassSubject.subject_id)
+            .where(
+                ClassSubject.school_id == school_id,
+                ClassSubject.teacher_id == teacher_id,
+            )
+            .order_by(SchoolClass.display_order, SchoolClass.name, Section.name, Subject.name)
+        )
+    ).all()
+    allocs_out = [
+        {
+            "id": str(cs.id),
+            "section_id": str(cs.section_id),
+            "section_label": f"{cls_name} - {sec_name}",
+            "subject_id": str(cs.subject_id),
+            "subject_name": subj_name,
+            "weekly_periods": cs.weekly_periods,
+        }
+        for cs, cls_name, sec_name, subj_name in alloc_rows
+    ]
+
+    return {
+        "teacher_id": str(teacher_id),
+        "current_session_id": str(sess.id) if sess else None,
+        "current_session_name": sess.name if sess else "",
+        "incharge_section_ids": incharge_ids,
+        "sections": sections_out,
+        "subjects": subjects_out,
+        "allocations": allocs_out,
+    }
+
+
+@router.post("/my-allocations", status_code=status.HTTP_201_CREATED)
+async def add_my_allocation(
+    payload: MyAllocationCreateRequest,
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    school_id = _require_school(principal)
+    teacher_id = await _resolve_my_teacher_id(session, school_id, principal.user.id)
+
+    sess = (
+        await session.execute(
+            select(AcademicSession)
+            .where(AcademicSession.school_id == school_id, AcademicSession.is_current.is_(True))
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    if sess is None:
+        raise AppError(
+            status_code=400,
+            title="No Active Session",
+            detail="No active academic session is configured yet.",
+        )
+
+    existing = (
+        await session.execute(
+            select(ClassSubject).where(
+                ClassSubject.school_id == school_id,
+                ClassSubject.academic_session_id == sess.id,
+                ClassSubject.section_id == payload.section_id,
+                ClassSubject.subject_id == payload.subject_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if existing is not None:
+        if existing.teacher_id == teacher_id:
+            return {"id": str(existing.id), "already_assigned": True}
+        other_name = (
+            await session.execute(
+                select(Staff.full_name)
+                .join(Teacher, Teacher.staff_id == Staff.id)
+                .where(Teacher.id == existing.teacher_id)
+            )
+        ).scalar_one_or_none()
+        raise AppError(
+            status_code=409,
+            title="Already Assigned",
+            detail=(
+                f"This class-subject is already assigned to {other_name or 'another teacher'}. "
+                "Ask Admin to reassign if needed."
+            ),
+        )
+
+    row = ClassSubject(
+        school_id=school_id,
+        academic_session_id=sess.id,
+        section_id=payload.section_id,
+        subject_id=payload.subject_id,
+        teacher_id=teacher_id,
+        weekly_periods=payload.weekly_periods,
+    )
+    session.add(row)
+    await session.flush()
+    return {"id": str(row.id), "created": True}
+
+
+@router.delete("/my-allocations/{allocation_id}")
+async def delete_my_allocation(
+    allocation_id: uuid.UUID,
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    school_id = _require_school(principal)
+    teacher_id = await _resolve_my_teacher_id(session, school_id, principal.user.id)
+    row = (
+        await session.execute(
+            select(ClassSubject).where(
+                ClassSubject.id == allocation_id,
+                ClassSubject.school_id == school_id,
+                ClassSubject.teacher_id == teacher_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if row is None:
+        raise AppError(
+            status_code=404,
+            title="Allocation Not Found",
+            detail="Allocation not found or does not belong to you.",
+        )
+    await session.delete(row)
+    await session.flush()
+    return {"deleted": True, "id": str(allocation_id)}
+
+
+@router.put("/my-incharge-section")
+async def set_my_incharge_section(
+    payload: MyInchargeSectionRequest,
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    school_id = _require_school(principal)
+    teacher_id = await _resolve_my_teacher_id(session, school_id, principal.user.id)
+
+    # Clear previous incharge section(s) owned by this teacher
+    prev_secs = (
+        await session.execute(
+            select(Section).where(
+                Section.school_id == school_id,
+                Section.class_teacher_id == teacher_id,
+            )
+        )
+    ).scalars().all()
+    for s in prev_secs:
+        s.class_teacher_id = None
+
+    if payload.section_id is not None:
+        sec = (
+            await session.execute(
+                select(Section).where(
+                    Section.school_id == school_id,
+                    Section.id == payload.section_id,
+                )
+            )
+        ).scalar_one_or_none()
+        if sec is None:
+            raise AppError(status_code=404, title="Not Found", detail="Section not found.")
+        sec.class_teacher_id = teacher_id
+
+    await session.flush()
+    return {"section_id": str(payload.section_id) if payload.section_id else None}
+
+
 @router.get("/staff", response_model=list[StaffItem])
 async def list_staff(
     auth: tuple[AuthPrincipal, EffectiveAccess] = Depends(require_permission("staff.view")),

@@ -55,6 +55,7 @@ const TEACHER_NAV: RoleNavItem[] = [
   { id: "behaviour", label: "Behaviour", section: "Classroom" },
   { id: "my_attendance", label: "My Attendance", section: "Classroom" },
   { id: "my_schedule", label: "My Schedule", section: "Classroom" },
+  { id: "my_subjects", label: "My Subjects & Classes", section: "Classroom" },
   { id: "registers", label: "Registers", section: "Registers" },
   { id: "academics", label: "Academics", section: "Teaching" },
   { id: "homework", label: "Homework", section: "Teaching" },

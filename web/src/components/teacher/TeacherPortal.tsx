@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import React, { useEffect, useState } from "react";
 import { DailyHomeworkSection } from "@/components/academics/DailyHomeworkSection";
+import { MySubjectsSetupSection } from "@/components/academics/MySubjectsSetupSection";
 import { StudentBehaviourSection } from "@/components/academics/StudentBehaviourSection";
 import { SyllabusTrackingSection } from "@/components/academics/SyllabusTrackingSection";
 import { AIAssistantWorkspace } from "@/components/ai/AIAssistantWorkspace";
@@ -291,6 +292,10 @@ export function TeacherPortal({
 
   if (tab === "my_schedule") {
     return <WeeklyScheduleView mode="teacher" ownerName={user?.full_name ?? "Teacher"} />;
+  }
+
+  if (tab === "my_subjects") {
+    return <MySubjectsSetupSection />;
   }
 
   if (tab === "homework") {
