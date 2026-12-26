@@ -8,8 +8,8 @@ from typing import Any
 
 import httpx
 
-DEFAULT_OPENAI_BASE_URL = "https://morrowtest.wasmer.app/v1"
-DEFAULT_OPENAI_API_KEY = "none"
+DEFAULT_OPENAI_BASE_URL = ""
+DEFAULT_OPENAI_API_KEY = ""
 DEFAULT_OPENAI_MODEL = "gemini-flash-lite"
 
 _TRANSIENT_UPSTREAM_ERROR_PREFIXES = (

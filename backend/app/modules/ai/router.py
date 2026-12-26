@@ -94,7 +94,7 @@ async def get_ai_config(
         "gemini-3.5-flash-thinking",
         "gemini-3.1-pro",
     ]
-    if is_admin:
+    if is_admin and base_url.strip():
         models_url = (
             f"{base_url.rstrip('/')}/models"
             if base_url.rstrip("/").endswith("/v1")
