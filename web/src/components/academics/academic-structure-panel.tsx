@@ -13,11 +13,13 @@ import {
   createSection,
   createStaff,
   createSubject,
+  deleteAllocation,
   deleteSubject,
   listAllocations,
   listClasses,
   listStaff,
   listSubjects,
+  updateAllocation,
 } from "@/lib/erp-api";
 import {
   type AcademicSessionItem,
@@ -399,16 +401,76 @@ export function AcademicStructurePanel() {
                   <th className="py-2 pr-3">Section</th>
                   <th className="py-2 pr-3">Subject</th>
                   <th className="py-2 pr-3">Assigned Teacher</th>
-                  <th className="py-2">Weekly Periods</th>
+                  <th className="py-2 pr-3">Weekly Periods</th>
+                  <th className="py-2 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {allocations.map((a) => (
                   <tr key={a.id}>
                     <td className="py-2 pr-3 font-semibold">{a.section_label}</td>
-                    <td className="py-2 pr-3">{a.subject_name}</td>
-                    <td className="py-2 pr-3">{a.teacher_name}</td>
-                    <td className="py-2 tabular-nums">{a.weekly_periods}</td>
+                    <td className="py-2 pr-3">
+                      <select
+                        value={a.subject_id}
+                        onChange={(e) => {
+                          const nextSubjId = e.target.value;
+                          if (nextSubjId === a.subject_id) return;
+                          void runAction(
+                            () => updateAllocation(a.id, { subject_id: nextSubjId }),
+                            `Updated subject for ${a.section_label}.`,
+                          );
+                        }}
+                        className="rounded border border-slate-300 bg-white px-2 py-1 text-xs"
+                      >
+                        {subjects.map((sub) => (
+                          <option key={sub.id} value={sub.id}>
+                            {sub.name} ({sub.code})
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+                    <td className="py-2 pr-3">
+                      <select
+                        value={a.teacher_id}
+                        onChange={(e) => {
+                          const nextTeacherId = e.target.value;
+                          if (nextTeacherId === a.teacher_id) return;
+                          void runAction(
+                            () => updateAllocation(a.id, { teacher_id: nextTeacherId }),
+                            `Reassigned teacher for ${a.section_label} — ${a.subject_name}.`,
+                          );
+                        }}
+                        className="rounded border border-slate-300 bg-white px-2 py-1 text-xs"
+                      >
+                        {teachers.map((t) => (
+                          <option key={t.teacher_id!} value={t.teacher_id!}>
+                            {t.full_name}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+                    <td className="py-2 pr-3 tabular-nums">{a.weekly_periods}</td>
+                    <td className="py-2 text-right">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (
+                            !window.confirm(
+                              `Delete allocation "${a.section_label} — ${a.subject_name}" (${a.teacher_name})?`,
+                            )
+                          ) {
+                            return;
+                          }
+                          void runAction(
+                            () => deleteAllocation(a.id),
+                            `Deleted allocation for ${a.section_label} — ${a.subject_name}.`,
+                          );
+                        }}
+                        className="rounded px-2 py-1 text-xs font-semibold text-rose-600 hover:bg-rose-50"
+                      >
+                        Delete
+                      </button>
+                    </td>
                   </tr>
                 ))}
               </tbody>

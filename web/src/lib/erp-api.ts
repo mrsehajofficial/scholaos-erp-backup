@@ -266,8 +266,11 @@ export interface StaffItem {
 
 export interface AllocationItem {
   id: string;
+  section_id?: string;
   section_label: string;
+  subject_id: string;
   subject_name: string;
+  teacher_id: string;
   teacher_name: string;
   weekly_periods: number;
 }
@@ -524,4 +527,20 @@ export async function createAllocation(payload: {
   weekly_periods: number;
 }) {
   return apiRequest("/academics/allocations", { method: "POST", body: JSON.stringify(payload) });
+}
+
+export async function updateAllocation(
+  allocationId: string,
+  payload: { subject_id?: string; teacher_id?: string; weekly_periods?: number },
+): Promise<AllocationItem> {
+  return apiRequest<AllocationItem>(`/academics/allocations/${allocationId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function deleteAllocation(allocationId: string): Promise<{ deleted: boolean }> {
+  return apiRequest<{ deleted: boolean }>(`/academics/allocations/${allocationId}`, {
+    method: "DELETE",
+  });
 }

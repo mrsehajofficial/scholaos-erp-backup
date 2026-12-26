@@ -589,6 +589,124 @@ async def create_allocation(
     )
 
 
+class AllocationUpdateRequest(BaseModel):
+    subject_id: uuid.UUID | None = None
+    teacher_id: uuid.UUID | None = None
+    weekly_periods: int | None = Field(default=None, ge=1, le=60)
+
+
+@router.patch("/allocations/{allocation_id}", response_model=AllocationItem)
+async def update_allocation(
+    allocation_id: uuid.UUID,
+    payload: AllocationUpdateRequest,
+    auth: tuple[AuthPrincipal, EffectiveAccess] = Depends(
+        require_permission("academics.subjects.manage")
+    ),
+    session: AsyncSession = Depends(get_db),
+) -> AllocationItem:
+    principal, _ = auth
+    school_id = _require_school(principal)
+    row = (
+        await session.execute(
+            select(ClassSubject).where(
+                ClassSubject.id == allocation_id,
+                ClassSubject.school_id == school_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if row is None:
+        raise AppError(
+            status_code=404,
+            title="Allocation Not Found",
+            detail="Allocation not found.",
+        )
+
+    if payload.subject_id is not None and payload.subject_id != row.subject_id:
+        conflict = (
+            await session.execute(
+                select(ClassSubject.id).where(
+                    ClassSubject.school_id == school_id,
+                    ClassSubject.academic_session_id == row.academic_session_id,
+                    ClassSubject.section_id == row.section_id,
+                    ClassSubject.subject_id == payload.subject_id,
+                    ClassSubject.id != row.id,
+                )
+            )
+        ).scalar_one_or_none()
+        if conflict is not None:
+            raise AppError(
+                status_code=409,
+                title="Duplicate Subject Allocation",
+                detail="This section already has an allocation for that subject.",
+            )
+        row.subject_id = payload.subject_id
+
+    if payload.teacher_id is not None:
+        row.teacher_id = payload.teacher_id
+    if payload.weekly_periods is not None:
+        row.weekly_periods = payload.weekly_periods
+
+    await session.flush()
+
+    sec_row = (
+        await session.execute(
+            select(SchoolClass.name, Section.name)
+            .join(SchoolClass, SchoolClass.id == Section.class_id)
+            .where(Section.id == row.section_id)
+        )
+    ).one()
+    subj_name = (
+        await session.execute(select(Subject.name).where(Subject.id == row.subject_id))
+    ).scalar_one()
+    t_name = (
+        await session.execute(
+            select(Staff.full_name)
+            .join(Teacher, Teacher.staff_id == Staff.id)
+            .where(Teacher.id == row.teacher_id)
+        )
+    ).scalar_one()
+    return AllocationItem(
+        id=row.id,
+        academic_session_id=row.academic_session_id,
+        section_id=row.section_id,
+        section_label=f"{sec_row[0]} - {sec_row[1]}",
+        subject_id=row.subject_id,
+        subject_name=subj_name,
+        teacher_id=row.teacher_id,
+        teacher_name=t_name,
+        weekly_periods=row.weekly_periods,
+    )
+
+
+@router.delete("/allocations/{allocation_id}")
+async def delete_allocation(
+    allocation_id: uuid.UUID,
+    auth: tuple[AuthPrincipal, EffectiveAccess] = Depends(
+        require_permission("academics.subjects.manage")
+    ),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    principal, _ = auth
+    school_id = _require_school(principal)
+    row = (
+        await session.execute(
+            select(ClassSubject).where(
+                ClassSubject.id == allocation_id,
+                ClassSubject.school_id == school_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if row is None:
+        raise AppError(
+            status_code=404,
+            title="Allocation Not Found",
+            detail="Allocation not found.",
+        )
+    await session.delete(row)
+    await session.flush()
+    return {"deleted": True, "id": str(allocation_id)}
+
+
 @router.get("/staff", response_model=list[StaffItem])
 async def list_staff(
     auth: tuple[AuthPrincipal, EffectiveAccess] = Depends(require_permission("staff.view")),
