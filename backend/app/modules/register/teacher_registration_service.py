@@ -441,6 +441,7 @@ async def approve_teacher_registration(
                     template_name=str(
                         cfg.get("tpl_teacher_credentials") or "erp_teacher_onboarding_v1"
                     ),
+                    language_code="en",
                     body_params=[
                         str(target["full_name"]).strip(),
                         emp_code,
