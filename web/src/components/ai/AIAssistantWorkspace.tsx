@@ -534,27 +534,32 @@ export function AIAssistantWorkspace({
                 />
               </div>
               <div>
-                <label className="mb-1 block text-[11px] font-medium text-slate-600">Model</label>
-                <select
+                <label className="mb-1 block text-[11px] font-medium text-slate-600">
+                  Model (pick or type custom)
+                </label>
+                <input
+                  type="text"
+                  list="ai-workspace-model-options"
                   value={cfgModel}
                   onChange={(e) => setCfgModel(e.target.value)}
                   className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
-                >
-                  {(aiCfg.available_models && aiCfg.available_models.length > 0
-                    ? aiCfg.available_models
-                    : [
-                        "gemini-flash-lite",
-                        "gemini-3.5-flash",
-                        "gemini-3.7-flash",
-                        "gemini-3.8-flash",
-                        "gemini-3.1-pro",
-                      ]
+                  placeholder="e.g. gemini-2.5-flash, gpt-4o-mini"
+                />
+                <datalist id="ai-workspace-model-options">
+                  {Array.from(
+                    new Set([
+                      ...(aiCfg.available_models ?? []),
+                      "gemini-2.5-flash",
+                      "gemini-2.0-flash-lite",
+                      "gemini-flash-lite",
+                      "gpt-4o-mini",
+                      "gpt-4.1-mini",
+                      "llama-3.3-70b-versatile",
+                    ]),
                   ).map((m) => (
-                    <option key={m} value={m}>
-                      {m}
-                    </option>
+                    <option key={m} value={m} />
                   ))}
-                </select>
+                </datalist>
               </div>
               <div>
                 <label className="mb-1 block text-[11px] font-medium text-slate-600">API Key</label>
@@ -563,7 +568,7 @@ export function AIAssistantWorkspace({
                   value={cfgKey}
                   onChange={(e) => setCfgKey(e.target.value)}
                   className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
-                  placeholder="none"
+                  placeholder="Enter your API key"
                 />
               </div>
             </div>
