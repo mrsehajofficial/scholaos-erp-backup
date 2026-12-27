@@ -2519,9 +2519,6 @@ async def dispatch_student_daily_attendance_whatsapp(
         if not issues:
             continue
 
-        if extra_rem:
-            issues.append(f"Remark: {extra_rem}")
-
         if is_absent:
             hw_label = "N/A"
             bk_label = "N/A"
@@ -2556,11 +2553,29 @@ async def dispatch_student_daily_attendance_whatsapp(
             + "\n".join(f"• {line}" for line in issues)
             + "\n\nPlease check with your ward."
         )
-        body_params = (
-            [dt_str, st.full_name, sec_label, att_label, hw_label, bk_label, uni_label, rem_label]
-            if tpl_name.endswith("_v2")
-            else [dt_str, st.full_name, sec_label, " | ".join(issues)]
-        )
+        if tpl_name.endswith("_v3"):
+            body_params = [
+                dt_str,
+                st.full_name,
+                sec_label,
+                att_label,
+                hw_label,
+                bk_label,
+                uni_label,
+            ]
+        elif tpl_name.endswith("_v2"):
+            body_params = [
+                dt_str,
+                st.full_name,
+                sec_label,
+                att_label,
+                hw_label,
+                bk_label,
+                uni_label,
+                rem_label,
+            ]
+        else:
+            body_params = [dt_str, st.full_name, sec_label, " | ".join(issues)]
         batch_res = await send_whatsapp_template_batch(
             cfg,
             phones,
