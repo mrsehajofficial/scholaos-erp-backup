@@ -477,8 +477,14 @@ export function TeacherWorkspace() {
                       <td className="py-2 pr-3">
                         <select
                           aria-label={`Homework status for ${st.full_name}`}
-                          disabled={isSubmitted}
-                          value={chk.homework_completed ? "yes" : "no"}
+                          disabled={isSubmitted || (statuses[st.student_id] ?? "present") === "absent"}
+                          value={
+                            (statuses[st.student_id] ?? "present") === "absent"
+                              ? "no"
+                              : chk.homework_completed
+                                ? "yes"
+                                : "no"
+                          }
                           onChange={(e) =>
                             setChecks((prev) => ({
                               ...prev,
@@ -497,8 +503,14 @@ export function TeacherWorkspace() {
                       <td className="py-2 pr-3">
                         <select
                           aria-label={`Book status for ${st.full_name}`}
-                          disabled={isSubmitted}
-                          value={chk.book_completed ? "yes" : "no"}
+                          disabled={isSubmitted || (statuses[st.student_id] ?? "present") === "absent"}
+                          value={
+                            (statuses[st.student_id] ?? "present") === "absent"
+                              ? "no"
+                              : chk.book_completed
+                                ? "yes"
+                                : "no"
+                          }
                           onChange={(e) =>
                             setChecks((prev) => ({
                               ...prev,
@@ -517,8 +529,14 @@ export function TeacherWorkspace() {
                       <td className="py-2 pr-3">
                         <select
                           aria-label={`Uniform status for ${st.full_name}`}
-                          disabled={isSubmitted}
-                          value={chk.uniform_proper ? "yes" : "no"}
+                          disabled={isSubmitted || (statuses[st.student_id] ?? "present") === "absent"}
+                          value={
+                            (statuses[st.student_id] ?? "present") === "absent"
+                              ? "no"
+                              : chk.uniform_proper
+                                ? "yes"
+                                : "no"
+                          }
                           onChange={(e) =>
                             setChecks((prev) => ({
                               ...prev,
@@ -540,7 +558,11 @@ export function TeacherWorkspace() {
                         <input
                           type="text"
                           aria-label={`Uniform remark for ${st.full_name}`}
-                          disabled={isSubmitted || chk.uniform_proper}
+                          disabled={
+                            isSubmitted ||
+                            (statuses[st.student_id] ?? "present") === "absent" ||
+                            chk.uniform_proper
+                          }
                           placeholder={
                             chk.uniform_proper ? "Proper uniform" : "What is wrong with uniform?"
                           }
