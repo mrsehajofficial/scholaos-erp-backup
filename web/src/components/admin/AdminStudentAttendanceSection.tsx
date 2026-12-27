@@ -548,7 +548,7 @@ export function AdminStudentAttendanceSection() {
                         <select
                           aria-label={`Homework status for ${st.full_name}`}
                           disabled={isSubmitted || isAbsent}
-                          value={isAbsent ? "no" : chk.homework_completed ? "yes" : "no"}
+                          value={isAbsent ? "na" : chk.homework_completed ? "yes" : "no"}
                           onChange={(e) =>
                             setChecks((prev) => ({
                               ...prev,
@@ -560,6 +560,7 @@ export function AdminStudentAttendanceSection() {
                           }
                           className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs disabled:opacity-60"
                         >
+                          {isAbsent ? <option value="na">N/A</option> : null}
                           <option value="yes">Complete</option>
                           <option value="no">Incomplete</option>
                         </select>
@@ -568,7 +569,7 @@ export function AdminStudentAttendanceSection() {
                         <select
                           aria-label={`Book status for ${st.full_name}`}
                           disabled={isSubmitted || isAbsent}
-                          value={isAbsent ? "no" : chk.book_completed ? "yes" : "no"}
+                          value={isAbsent ? "na" : chk.book_completed ? "yes" : "no"}
                           onChange={(e) =>
                             setChecks((prev) => ({
                               ...prev,
@@ -580,6 +581,7 @@ export function AdminStudentAttendanceSection() {
                           }
                           className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs disabled:opacity-60"
                         >
+                          {isAbsent ? <option value="na">N/A</option> : null}
                           <option value="yes">Complete</option>
                           <option value="no">Incomplete</option>
                         </select>
@@ -588,7 +590,7 @@ export function AdminStudentAttendanceSection() {
                         <select
                           aria-label={`Uniform and hygiene status for ${st.full_name}`}
                           disabled={isSubmitted || isAbsent}
-                          value={isAbsent ? "no" : chk.uniform_proper ? "yes" : "no"}
+                          value={isAbsent ? "na" : chk.uniform_proper ? "yes" : "no"}
                           onChange={(e) =>
                             setChecks((prev) => ({
                               ...prev,
@@ -602,6 +604,7 @@ export function AdminStudentAttendanceSection() {
                           }
                           className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs disabled:opacity-60"
                         >
+                          {isAbsent ? <option value="na">N/A</option> : null}
                           <option value="yes">Proper</option>
                           <option value="no">Improper</option>
                         </select>
@@ -613,12 +616,12 @@ export function AdminStudentAttendanceSection() {
                           disabled={isSubmitted || isAbsent || chk.uniform_proper}
                           placeholder={
                             isAbsent
-                              ? "Absent"
+                              ? "N/A"
                               : chk.uniform_proper
                                 ? "Proper uniform & hygiene"
                                 : "Note uniform / hygiene issue..."
                           }
-                          value={isAbsent ? chk.uniform_remark || "Absent" : chk.uniform_remark}
+                          value={isAbsent ? "N/A" : chk.uniform_remark}
                           onChange={(e) =>
                             setChecks((prev) => ({
                               ...prev,

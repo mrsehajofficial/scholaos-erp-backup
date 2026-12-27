@@ -480,7 +480,7 @@ export function TeacherWorkspace() {
                           disabled={isSubmitted || (statuses[st.student_id] ?? "present") === "absent"}
                           value={
                             (statuses[st.student_id] ?? "present") === "absent"
-                              ? "no"
+                              ? "na"
                               : chk.homework_completed
                                 ? "yes"
                                 : "no"
@@ -496,6 +496,9 @@ export function TeacherWorkspace() {
                           }
                           className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs disabled:opacity-60"
                         >
+                          {(statuses[st.student_id] ?? "present") === "absent" ? (
+                            <option value="na">N/A</option>
+                          ) : null}
                           <option value="yes">Complete</option>
                           <option value="no">Incomplete</option>
                         </select>
@@ -506,7 +509,7 @@ export function TeacherWorkspace() {
                           disabled={isSubmitted || (statuses[st.student_id] ?? "present") === "absent"}
                           value={
                             (statuses[st.student_id] ?? "present") === "absent"
-                              ? "no"
+                              ? "na"
                               : chk.book_completed
                                 ? "yes"
                                 : "no"
@@ -522,6 +525,9 @@ export function TeacherWorkspace() {
                           }
                           className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs disabled:opacity-60"
                         >
+                          {(statuses[st.student_id] ?? "present") === "absent" ? (
+                            <option value="na">N/A</option>
+                          ) : null}
                           <option value="yes">Complete</option>
                           <option value="no">Incomplete</option>
                         </select>
@@ -532,7 +538,7 @@ export function TeacherWorkspace() {
                           disabled={isSubmitted || (statuses[st.student_id] ?? "present") === "absent"}
                           value={
                             (statuses[st.student_id] ?? "present") === "absent"
-                              ? "no"
+                              ? "na"
                               : chk.uniform_proper
                                 ? "yes"
                                 : "no"
@@ -550,6 +556,9 @@ export function TeacherWorkspace() {
                           }
                           className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs disabled:opacity-60"
                         >
+                          {(statuses[st.student_id] ?? "present") === "absent" ? (
+                            <option value="na">N/A</option>
+                          ) : null}
                           <option value="yes">Proper</option>
                           <option value="no">Improper</option>
                         </select>
@@ -564,9 +573,17 @@ export function TeacherWorkspace() {
                             chk.uniform_proper
                           }
                           placeholder={
-                            chk.uniform_proper ? "Proper uniform" : "What is wrong with uniform?"
+                            (statuses[st.student_id] ?? "present") === "absent"
+                              ? "N/A"
+                              : chk.uniform_proper
+                                ? "Proper uniform"
+                                : "What is wrong with uniform?"
                           }
-                          value={chk.uniform_remark}
+                          value={
+                            (statuses[st.student_id] ?? "present") === "absent"
+                              ? "N/A"
+                              : chk.uniform_remark
+                          }
                           onChange={(e) =>
                             setChecks((prev) => ({
                               ...prev,
