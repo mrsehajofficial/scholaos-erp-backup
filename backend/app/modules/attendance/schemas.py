@@ -35,6 +35,14 @@ class MarkStudentAttendanceRequest(BaseModel):
     entries: list[StudentAttendanceEntry] = Field(min_length=1)
 
 
+class AttendanceDraftResponse(BaseModel):
+    section_id: uuid.UUID
+    attendance_date: date
+    saved_at: str | None = None
+    saved_by_name: str | None = None
+    entries: list[StudentAttendanceEntry] = Field(default_factory=list)
+
+
 class OfflineAttendanceSyncItem(BaseModel):
     model_config = ConfigDict(extra="forbid")
     academic_session_id: uuid.UUID

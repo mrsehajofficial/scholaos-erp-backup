@@ -13,12 +13,14 @@ import {
   getAttendanceToday,
   getClassAttendance,
   getSectionRoster,
+  getStudentAttendanceDraft,
   listAcademicSessions,
   listAllocations,
   listHomework,
   listMyOrSchoolStaffAttendance,
   listSections,
   markStudentAttendance,
+  saveStudentAttendanceDraft,
 } from "@/lib/phase3-api";
 
 function getLocalKolkataDateIso(): string {
@@ -96,6 +98,8 @@ export function TeacherWorkspace() {
   const [hwSectionFilter, setHwSectionFilter] = useState("all");
 
   const [saving, setSaving] = useState(false);
+  const [savingDraft, setSavingDraft] = useState(false);
+  const [draftMeta, setDraftMeta] = useState<{ savedAt: string; savedBy: string } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -151,30 +155,55 @@ export function TeacherWorkspace() {
 
   useEffect(() => {
     if (!selectedSectionId) return;
+    setDraftMeta(null);
     Promise.all([
       getSectionRoster(selectedSectionId),
       getClassAttendance(selectedSectionId, todayDate),
+      getStudentAttendanceDraft(selectedSectionId).catch(() => null),
     ])
-      .then(([rosterList, existing]) => {
+      .then(([rosterList, existing, draft]) => {
+        const done = existing.length > 0;
         setRoster(rosterList);
-        setIsSubmitted(existing.length > 0);
+        setIsSubmitted(done);
         const map: Record<string, string> = {};
         const checkMap: Record<string, AttendanceCheckState> = {};
         for (const r of rosterList) {
           map[r.student_id] = "present";
           checkMap[r.student_id] = { ...DEFAULT_CHECK_STATE };
         }
-        for (const rec of existing) {
-          const parsed = parseAttendanceRemarks(rec.remarks);
-          map[rec.student_id] = rec.status;
-          checkMap[rec.student_id] = {
-            homework_completed: rec.homework_completed ?? true,
-            homework_remark: parsed.homework_remark,
-            book_completed: rec.book_completed ?? true,
-            book_remark: parsed.book_remark,
-            uniform_proper: rec.uniform_proper ?? true,
-            uniform_remark: rec.uniform_remark ?? "",
-          };
+        if (done) {
+          for (const rec of existing) {
+            const parsed = parseAttendanceRemarks(rec.remarks);
+            map[rec.student_id] = rec.status;
+            checkMap[rec.student_id] = {
+              homework_completed: rec.homework_completed ?? true,
+              homework_remark: parsed.homework_remark,
+              book_completed: rec.book_completed ?? true,
+              book_remark: parsed.book_remark,
+              uniform_proper: rec.uniform_proper ?? true,
+              uniform_remark: rec.uniform_remark ?? "",
+            };
+          }
+          setDraftMeta(null);
+        } else if (draft && draft.entries.length > 0) {
+          for (const rec of draft.entries) {
+            const parsed = parseAttendanceRemarks(rec.remarks);
+            map[rec.student_id] = rec.status;
+            checkMap[rec.student_id] = {
+              homework_completed: rec.homework_completed ?? true,
+              homework_remark: parsed.homework_remark,
+              book_completed: rec.book_completed ?? true,
+              book_remark: parsed.book_remark,
+              uniform_proper: rec.uniform_proper ?? true,
+              uniform_remark: rec.uniform_remark ?? "",
+            };
+          }
+          if (draft.saved_at) {
+            setDraftMeta({
+              savedAt: draft.saved_at,
+              savedBy: draft.saved_by_name || "",
+            });
+          }
         }
         setStatuses(map);
         setChecks(checkMap);
@@ -239,6 +268,63 @@ export function TeacherWorkspace() {
     [homework],
   );
 
+  const buildAttendanceEntries = () =>
+    roster.map((r) => {
+      const st = statuses[r.student_id] ?? "present";
+      const isAbsent = st === "absent";
+      const c = checks[r.student_id];
+      const hwOk = isAbsent ? false : (c?.homework_completed ?? true);
+      const bookOk = isAbsent ? false : (c?.book_completed ?? true);
+      const uniformOk = isAbsent ? false : (c?.uniform_proper ?? true);
+      const remarkParts: string[] = [];
+      if (!isAbsent && !hwOk && c?.homework_remark.trim()) {
+        remarkParts.push(`HW: ${c.homework_remark.trim()}`);
+      }
+      if (!isAbsent && !bookOk && c?.book_remark.trim()) {
+        remarkParts.push(`Book: ${c.book_remark.trim()}`);
+      }
+      return {
+        student_id: r.student_id,
+        status: st,
+        homework_completed: hwOk,
+        book_completed: bookOk,
+        uniform_proper: uniformOk,
+        uniform_remark: isAbsent
+          ? c?.uniform_remark.trim() || "Absent"
+          : !uniformOk && c?.uniform_remark.trim()
+            ? c.uniform_remark.trim()
+            : null,
+        remarks: remarkParts.length > 0 ? remarkParts.join(" | ") : null,
+      };
+    });
+
+  const handleSaveDraft = async () => {
+    const activeSession = sessions.find((s) => s.is_active) ?? sessions[0];
+    if (!activeSession || !selectedSectionId || roster.length === 0 || isSubmitted) return;
+
+    setSavingDraft(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await saveStudentAttendanceDraft({
+        academic_session_id: activeSession.id,
+        section_id: selectedSectionId,
+        attendance_date: todayDate,
+        entries: buildAttendanceEntries(),
+      });
+      if (res.saved_at) {
+        setDraftMeta({ savedAt: res.saved_at, savedBy: res.saved_by_name || "" });
+      }
+      setNotice(
+        `Draft saved for ${roster.length} students. You can keep editing or close the app — WhatsApp alerts are NOT sent until Final Submit & Lock.`,
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to save draft.");
+    } finally {
+      setSavingDraft(false);
+    }
+  };
+
   const handleSaveAttendance = async () => {
     const activeSession = sessions.find((s) => s.is_active) ?? sessions[0];
     if (!activeSession || !selectedSectionId || roster.length === 0 || isSubmitted) return;
@@ -262,10 +348,15 @@ export function TeacherWorkspace() {
     if (missingDetails.length > 0) {
       setNotice(null);
       setError(
-        `Please enter the mandatory reason for incomplete/improper items before saving: ${missingDetails.join(", ")}.`,
+        `Please enter the mandatory reason for incomplete/improper items before Final Submit: ${missingDetails.join(", ")}.`,
       );
       return;
     }
+
+    const ok = window.confirm(
+      "Final Submit will permanently LOCK today's attendance and send WhatsApp alerts to parents. Continue?",
+    );
+    if (!ok) return;
 
     setSaving(true);
     setError(null);
@@ -275,35 +366,9 @@ export function TeacherWorkspace() {
         academic_session_id: activeSession.id,
         section_id: selectedSectionId,
         attendance_date: todayDate,
-        entries: roster.map((r) => {
-          const st = statuses[r.student_id] ?? "present";
-          const isAbsent = st === "absent";
-          const c = checks[r.student_id];
-          const hwOk = isAbsent ? false : (c?.homework_completed ?? true);
-          const bookOk = isAbsent ? false : (c?.book_completed ?? true);
-          const uniformOk = isAbsent ? false : (c?.uniform_proper ?? true);
-          const remarkParts: string[] = [];
-          if (!isAbsent && !hwOk && c?.homework_remark.trim()) {
-            remarkParts.push(`HW: ${c.homework_remark.trim()}`);
-          }
-          if (!isAbsent && !bookOk && c?.book_remark.trim()) {
-            remarkParts.push(`Book: ${c.book_remark.trim()}`);
-          }
-          return {
-            student_id: r.student_id,
-            status: st,
-            homework_completed: hwOk,
-            book_completed: bookOk,
-            uniform_proper: uniformOk,
-            uniform_remark: isAbsent
-              ? c?.uniform_remark.trim() || "Absent"
-              : !uniformOk && c?.uniform_remark.trim()
-                ? c.uniform_remark.trim()
-                : null,
-            remarks: remarkParts.length > 0 ? remarkParts.join(" | ") : null,
-          };
-        }),
+        entries: buildAttendanceEntries(),
       });
+      setDraftMeta(null);
       setIsSubmitted(true);
       setNotice(
         `Submitted and locked attendance for ${roster.length} students on ${todayDate}.`,
@@ -388,18 +453,36 @@ export function TeacherWorkspace() {
             >
               Today: {todayDate} (Locked)
             </span>
+            {!isSubmitted ? (
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={handleSaveDraft}
+                disabled={savingDraft || saving || roster.length === 0}
+              >
+                {savingDraft ? "Saving Draft..." : "Save Draft"}
+              </Button>
+            ) : null}
             <Button
               onClick={handleSaveAttendance}
-              disabled={saving || isSubmitted || roster.length === 0}
+              disabled={saving || savingDraft || isSubmitted || roster.length === 0}
             >
               {isSubmitted
                 ? "Submitted & Locked"
                 : saving
                   ? "Submitting..."
-                  : "Save Attendance"}
+                  : "Final Submit & Lock"}
             </Button>
           </div>
         </div>
+
+        {!isSubmitted && draftMeta ? (
+          <Alert title="Editable Draft Loaded" tone="info">
+            Saved progress restored
+            {draftMeta.savedBy ? ` (last saved by ${draftMeta.savedBy})` : ""}. Keep updating as
+            students arrive, then tap <strong>Final Submit &amp; Lock</strong> when complete.
+          </Alert>
+        ) : null}
 
         {isSubmitted ? (
           <Alert title={`Attendance Submitted & Locked (${todayDate})`} tone="success">

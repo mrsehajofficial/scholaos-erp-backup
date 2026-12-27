@@ -20,6 +20,7 @@ from app.modules.academics.scopes import (
 from app.modules.attendance.models import StaffAttendanceRecord, StudentAttendanceRecord
 from app.modules.attendance.schemas import (
     AttendanceConflictItem,
+    AttendanceDraftResponse,
     AttendanceRecordItem,
     AttendanceTodayResponse,
     MarkStaffAttendanceRequest,
@@ -225,6 +226,27 @@ async def mark_student_attendance(
         request=request,
     )
 
+    # Clear any saved draft for this section/date once final attendance is locked
+    try:
+        from sqlalchemy.orm.attributes import flag_modified
+
+        from app.modules.schools.models import SchoolSettings
+
+        settings_obj = (
+            await session.execute(
+                select(SchoolSettings).where(SchoolSettings.school_id == school_id)
+            )
+        ).scalar_one_or_none()
+        if settings_obj and isinstance(settings_obj.notification_defaults, dict):
+            drafts = settings_obj.notification_defaults.get("attendance_drafts")
+            draft_key = f"{payload.section_id}:{today_date.isoformat()}"
+            if isinstance(drafts, dict) and draft_key in drafts:
+                drafts.pop(draft_key, None)
+                flag_modified(settings_obj, "notification_defaults")
+                await session.flush()
+    except Exception:
+        pass
+
     # Dispatch WhatsApp alerts for Absent, Half Day, Incomplete HW/Book, or Improper Uniform/Hygiene
     try:
         from app.modules.academics.homework_whatsapp import (
@@ -242,6 +264,143 @@ async def mark_student_attendance(
         pass
 
     return results
+
+
+@router.get("/students/draft", response_model=AttendanceDraftResponse)
+async def get_student_attendance_draft(
+    section_id: uuid.UUID,
+    auth: tuple[AuthPrincipal, EffectiveAccess] = Depends(
+        require_permission("attendance.student.mark")
+    ),
+    session: AsyncSession = Depends(get_db),
+) -> AttendanceDraftResponse:
+    """Fetch the editable morning attendance draft for today (before Final Submit & Lock)."""
+    from app.modules.schools.models import SchoolSettings
+
+    principal, access = auth
+    school_id = _require_school(principal)
+    await assert_can_access_section(session, principal, access, section_id)
+    today_date, _ = await _get_school_today(session, school_id)
+
+    settings_obj = (
+        await session.execute(
+            select(SchoolSettings).where(SchoolSettings.school_id == school_id)
+        )
+    ).scalar_one_or_none()
+    notif = settings_obj.notification_defaults if settings_obj else None
+    drafts = notif.get("attendance_drafts") if isinstance(notif, dict) else None
+    draft_key = f"{section_id}:{today_date.isoformat()}"
+    saved = drafts.get(draft_key) if isinstance(drafts, dict) else None
+    if not isinstance(saved, dict):
+        return AttendanceDraftResponse(
+            section_id=section_id,
+            attendance_date=today_date,
+            entries=[],
+        )
+    return AttendanceDraftResponse(
+        section_id=section_id,
+        attendance_date=today_date,
+        saved_at=saved.get("saved_at"),
+        saved_by_name=saved.get("saved_by_name"),
+        entries=saved.get("entries") or [],
+    )
+
+
+@router.post("/students/draft", response_model=AttendanceDraftResponse)
+async def save_student_attendance_draft(
+    payload: MarkStudentAttendanceRequest,
+    auth: tuple[AuthPrincipal, EffectiveAccess] = Depends(
+        require_permission("attendance.student.mark")
+    ),
+    session: AsyncSession = Depends(get_db),
+) -> AttendanceDraftResponse:
+    """Save or update today's editable attendance draft without locking or sending WhatsApp."""
+    from datetime import UTC, datetime
+
+    from sqlalchemy.orm.attributes import flag_modified
+
+    from app.modules.schools.models import SchoolSettings
+
+    principal, access = auth
+    school_id = _require_school(principal)
+    await assert_can_access_section(session, principal, access, payload.section_id)
+    today_date, tz_name = await _get_school_today(session, school_id)
+
+    target_date = payload.attendance_date or today_date
+    if target_date != today_date:
+        raise AppError(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            title="Attendance Date Locked",
+            detail=(
+                f"Draft attendance can only be saved for today "
+                f"({today_date.isoformat()}, {tz_name})."
+            ),
+        )
+
+    # Disallow editing draft if final attendance is already locked
+    already_submitted = (
+        await session.execute(
+            select(StudentAttendanceRecord.id)
+            .where(
+                StudentAttendanceRecord.school_id == school_id,
+                StudentAttendanceRecord.section_id == payload.section_id,
+                StudentAttendanceRecord.attendance_date == today_date,
+                StudentAttendanceRecord.class_subject_id.is_(None),
+            )
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    if already_submitted is not None:
+        raise AppError(
+            status_code=status.HTTP_409_CONFLICT,
+            title="Attendance Already Submitted",
+            detail=(
+                f"Final attendance for {today_date.isoformat()} "
+                "is already submitted and locked."
+            ),
+        )
+
+    settings_obj = (
+        await session.execute(
+            select(SchoolSettings).where(SchoolSettings.school_id == school_id)
+        )
+    ).scalar_one_or_none()
+    if settings_obj is None:
+        settings_obj = SchoolSettings(school_id=school_id, notification_defaults={})
+        session.add(settings_obj)
+        await session.flush()
+
+    notif = dict(settings_obj.notification_defaults or {})
+    drafts = dict(notif.get("attendance_drafts") or {})
+    # Prune stale drafts older than 2 days so settings JSON stays compact
+    today_iso = today_date.isoformat()
+    drafts = {
+        k: v
+        for k, v in drafts.items()
+        if isinstance(k, str) and ":" in k and k.rsplit(":", 1)[1] >= today_iso
+    }
+
+    now_iso = datetime.now(UTC).isoformat()
+    saved_by = getattr(principal.user, "full_name", None) or getattr(principal.user, "email", "")
+    serialized_entries = [e.model_dump(mode="json") for e in payload.entries]
+    draft_key = f"{payload.section_id}:{today_iso}"
+    drafts[draft_key] = {
+        "saved_at": now_iso,
+        "saved_by_name": saved_by,
+        "entries": serialized_entries,
+    }
+    notif["attendance_drafts"] = drafts
+    settings_obj.notification_defaults = notif
+    flag_modified(settings_obj, "notification_defaults")
+    await session.flush()
+
+    return AttendanceDraftResponse(
+        section_id=payload.section_id,
+        attendance_date=today_date,
+        saved_at=now_iso,
+        saved_by_name=saved_by,
+        entries=payload.entries,
+    )
 
 
 class AttendanceCorrectionRequest(BaseModel):

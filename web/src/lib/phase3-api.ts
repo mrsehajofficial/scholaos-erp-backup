@@ -152,6 +152,42 @@ export function getClassAttendance(sectionId: string, attendanceDate?: string) {
   return apiRequest<AttendanceRecordItem[]>(`/attendance/students/class/${sectionId}${qs}`);
 }
 
+export interface AttendanceDraftEntry {
+  student_id: string;
+  status: string;
+  remarks?: string | null;
+  homework_completed?: boolean | null;
+  book_completed?: boolean | null;
+  uniform_proper?: boolean | null;
+  uniform_remark?: string | null;
+}
+
+export interface AttendanceDraftResponse {
+  section_id: string;
+  attendance_date: string;
+  saved_at?: string | null;
+  saved_by_name?: string | null;
+  entries: AttendanceDraftEntry[];
+}
+
+export function getStudentAttendanceDraft(sectionId: string) {
+  return apiRequest<AttendanceDraftResponse>(
+    `/attendance/students/draft?section_id=${encodeURIComponent(sectionId)}`,
+  );
+}
+
+export function saveStudentAttendanceDraft(payload: {
+  academic_session_id: string;
+  section_id: string;
+  attendance_date?: string;
+  entries: AttendanceDraftEntry[];
+}) {
+  return apiRequest<AttendanceDraftResponse>("/attendance/students/draft", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
 export function markStudentAttendance(payload: {
   academic_session_id: string;
   section_id: string;
