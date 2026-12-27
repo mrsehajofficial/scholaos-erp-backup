@@ -2726,6 +2726,88 @@ async def delete_timetable_slot(
     return {"deleted": True, "id": str(slot_id)}
 
 
+DEFAULT_BELL_SCHEDULE: list[dict[str, Any]] = [
+    {"label": "PDP", "start_time": "09:00", "end_time": "09:40", "is_break": False},
+    {"label": "I", "start_time": "09:40", "end_time": "10:15", "is_break": False},
+    {"label": "II", "start_time": "10:15", "end_time": "10:50", "is_break": False},
+    {"label": "III", "start_time": "10:50", "end_time": "11:25", "is_break": False},
+    {"label": "IV", "start_time": "11:25", "end_time": "12:00", "is_break": False},
+    {"label": "Recess", "start_time": "12:00", "end_time": "12:20", "is_break": True},
+    {"label": "V", "start_time": "12:20", "end_time": "12:55", "is_break": False},
+    {"label": "VI", "start_time": "12:55", "end_time": "13:30", "is_break": False},
+    {"label": "VII", "start_time": "13:30", "end_time": "14:05", "is_break": False},
+    {"label": "Diary", "start_time": "14:05", "end_time": "14:15", "is_break": False},
+    {"label": "Departure", "start_time": "14:15", "end_time": "14:15", "is_break": True},
+]
+
+
+class BellPeriodItem(BaseModel):
+    label: str = Field(min_length=1, max_length=40)
+    start_time: str = Field(min_length=4, max_length=8)
+    end_time: str = Field(min_length=4, max_length=8)
+    is_break: bool = False
+
+
+class BellScheduleUpdateRequest(BaseModel):
+    periods: list[BellPeriodItem] = Field(min_length=1, max_length=25)
+
+
+@router.get("/bell-schedule")
+async def get_bell_schedule(
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    from app.modules.schools.models import SchoolSettings
+
+    school_id = _require_school(principal)
+    s_row = (
+        await session.execute(select(SchoolSettings).where(SchoolSettings.school_id == school_id))
+    ).scalar_one_or_none()
+    nd = dict((s_row.notification_defaults if s_row else None) or {})
+    saved = nd.get("bell_schedule")
+    periods = saved if isinstance(saved, list) and len(saved) > 0 else DEFAULT_BELL_SCHEDULE
+    return {"periods": periods, "is_default": not (isinstance(saved, list) and len(saved) > 0)}
+
+
+@router.put("/bell-schedule")
+async def update_bell_schedule(
+    payload: BellScheduleUpdateRequest,
+    auth: tuple[AuthPrincipal, EffectiveAccess] = Depends(
+        require_permission("academics.timetables.manage")
+    ),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    from sqlalchemy.orm.attributes import flag_modified
+
+    from app.modules.schools.models import SchoolSettings
+
+    principal, _ = auth
+    school_id = _require_school(principal)
+    s_row = (
+        await session.execute(select(SchoolSettings).where(SchoolSettings.school_id == school_id))
+    ).scalar_one_or_none()
+    if s_row is None:
+        s_row = SchoolSettings(school_id=school_id, notification_defaults={})
+        session.add(s_row)
+        await session.flush()
+
+    cleaned = [
+        {
+            "label": p.label.strip(),
+            "start_time": p.start_time.strip()[:5],
+            "end_time": p.end_time.strip()[:5],
+            "is_break": bool(p.is_break),
+        }
+        for p in payload.periods
+    ]
+    nd = dict(s_row.notification_defaults or {})
+    nd["bell_schedule"] = cleaned
+    s_row.notification_defaults = nd
+    flag_modified(s_row, "notification_defaults")
+    await session.flush()
+    return {"periods": cleaned, "is_default": False}
+
+
 def _derive_syllabus_milestones(
     *,
     reading_completed: bool,

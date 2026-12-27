@@ -23,6 +23,27 @@ interface MyAllocOpt {
   subject_name: string;
 }
 
+interface BellPeriod {
+  label: string;
+  start_time: string;
+  end_time: string;
+  is_break: boolean;
+}
+
+const DEFAULT_BELL_PERIODS: BellPeriod[] = [
+  { label: "PDP", start_time: "09:00", end_time: "09:40", is_break: false },
+  { label: "I", start_time: "09:40", end_time: "10:15", is_break: false },
+  { label: "II", start_time: "10:15", end_time: "10:50", is_break: false },
+  { label: "III", start_time: "10:50", end_time: "11:25", is_break: false },
+  { label: "IV", start_time: "11:25", end_time: "12:00", is_break: false },
+  { label: "Recess", start_time: "12:00", end_time: "12:20", is_break: true },
+  { label: "V", start_time: "12:20", end_time: "12:55", is_break: false },
+  { label: "VI", start_time: "12:55", end_time: "13:30", is_break: false },
+  { label: "VII", start_time: "13:30", end_time: "14:05", is_break: false },
+  { label: "Diary", start_time: "14:05", end_time: "14:15", is_break: false },
+  { label: "Departure", start_time: "14:15", end_time: "14:15", is_break: true },
+];
+
 const DAYS = [
   { num: 1, name: "Monday" },
   { num: 2, name: "Tuesday" },
@@ -41,30 +62,47 @@ export function WeeklyScheduleView({
 }) {
   const [slots, setSlots] = useState<TimetableSlot[]>([]);
   const [myAllocs, setMyAllocs] = useState<MyAllocOpt[]>([]);
+  const [bellPeriods, setBellPeriods] = useState<BellPeriod[]>(DEFAULT_BELL_PERIODS);
   const [loading, setLoading] = useState(true);
   const [weekOffset, setWeekOffset] = useState(0);
   const [viewMode, setViewMode] = useState<"weekly" | "today">("weekly");
 
   const [formAllocId, setFormAllocId] = useState("");
-  const [formDay, setFormDay] = useState(1);
-  const [formStart, setFormStart] = useState("08:30");
-  const [formEnd, setFormEnd] = useState("09:10");
+  const [formDay, setFormDay] = useState<string>("all");
+  const [formPeriodIdx, setFormPeriodIdx] = useState<number>(0);
   const [formRoom, setFormRoom] = useState("");
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const teachablePeriods = useMemo(
+    () => bellPeriods.filter((p) => !p.is_break && p.end_time > p.start_time),
+    [bellPeriods],
+  );
+
+  const periodLabelByTime = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const p of bellPeriods) {
+      map.set(`${p.start_time.slice(0, 5)}–${p.end_time.slice(0, 5)}`, p.label);
+    }
+    return map;
+  }, [bellPeriods]);
+
   const loadSchedule = useCallback(async () => {
     setLoading(true);
     try {
-      const [tts, mine] = await Promise.all([
+      const [tts, mine, bell] = await Promise.all([
         apiRequest<TimetableSlot[]>("/academics/timetables"),
         mode === "teacher"
           ? apiRequest<{ allocations: MyAllocOpt[] }>("/academics/my-allocations").catch(() => ({
               allocations: [],
             }))
           : Promise.resolve(null),
+        apiRequest<{ periods: BellPeriod[] }>("/academics/bell-schedule").catch(() => ({
+          periods: DEFAULT_BELL_PERIODS,
+        })),
       ]);
+      if (bell.periods && bell.periods.length > 0) setBellPeriods(bell.periods);
       if (mode === "teacher" && mine) {
         const allocs = mine.allocations ?? [];
         setMyAllocs(allocs);
@@ -89,33 +127,53 @@ export function WeeklyScheduleView({
 
   async function handleAddPeriod(e: React.FormEvent) {
     e.preventDefault();
+    const chosenPeriod = teachablePeriods[formPeriodIdx];
     if (!formAllocId) {
       setError("Add your classes & subjects under My Subjects & Classes first.");
       return;
     }
-    if (formEnd <= formStart) {
-      setError("End time must be after start time.");
+    if (!chosenPeriod) {
+      setError("No lecture periods configured by Admin yet.");
       return;
     }
+    const targetDays = formDay === "all" ? [1, 2, 3, 4, 5, 6] : [Number(formDay)];
+    const startSec = `${chosenPeriod.start_time.slice(0, 5)}:00`;
+    const endSec = `${chosenPeriod.end_time.slice(0, 5)}:00`;
+
     setSaving(true);
     setError(null);
     setNotice(null);
     try {
-      await apiRequest<TimetableSlot>("/academics/my-timetables", {
-        method: "POST",
-        body: JSON.stringify({
-          class_subject_id: formAllocId,
-          day_of_week: formDay,
-          start_time: formStart.length === 5 ? `${formStart}:00` : formStart,
-          end_time: formEnd.length === 5 ? `${formEnd}:00` : formEnd,
-          room_label: formRoom.trim(),
-        }),
-      });
-      setNotice("Period added! Synced to Admin Timetable & Teacher Adjustments.");
+      let added = 0;
+      for (const dayNum of targetDays) {
+        const exists = slots.some(
+          (sl) =>
+            sl.class_subject_id === formAllocId &&
+            sl.day_of_week === dayNum &&
+            sl.start_time.slice(0, 5) === chosenPeriod.start_time.slice(0, 5),
+        );
+        if (exists) continue;
+        await apiRequest<TimetableSlot>("/academics/my-timetables", {
+          method: "POST",
+          body: JSON.stringify({
+            class_subject_id: formAllocId,
+            day_of_week: dayNum,
+            start_time: startSec,
+            end_time: endSec,
+            room_label: formRoom.trim(),
+          }),
+        });
+        added += 1;
+      }
+      setNotice(
+        added > 0
+          ? `Added Lecture "${chosenPeriod.label}" (${chosenPeriod.start_time}–${chosenPeriod.end_time}) for ${formDay === "all" ? "All Days (Mon–Sat)" : DAYS.find((d) => d.num === Number(formDay))?.name}!`
+          : "That lecture is already added for the selected day(s).",
+      );
       setFormRoom("");
       await loadSchedule();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to add period.");
+      setError(err instanceof Error ? err.message : "Failed to add lecture.");
     } finally {
       setSaving(false);
     }
@@ -133,10 +191,10 @@ export function WeeklyScheduleView({
     setNotice(null);
     try {
       await apiRequest(`/academics/my-timetables/${slot.id}`, { method: "DELETE" });
-      setNotice("Period removed from your schedule.");
+      setNotice("Lecture removed from your schedule.");
       await loadSchedule();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to remove period.");
+      setError(err instanceof Error ? err.message : "Failed to remove lecture.");
     }
   }
 
@@ -157,7 +215,12 @@ export function WeeklyScheduleView({
 
   const timeRows = useMemo(() => {
     const keys = Array.from(
-      new Set(slots.map((s) => `${s.start_time.slice(0, 5)}–${s.end_time.slice(0, 5)}`)),
+      new Set([
+        ...bellPeriods
+          .filter((p) => p.end_time > p.start_time)
+          .map((p) => `${p.start_time.slice(0, 5)}–${p.end_time.slice(0, 5)}`),
+        ...slots.map((s) => `${s.start_time.slice(0, 5)}–${s.end_time.slice(0, 5)}`),
+      ]),
     ).sort();
     return keys.map((timing, idx) => {
       const byDay: Record<number, TimetableSlot[]> = {};
@@ -167,9 +230,13 @@ export function WeeklyScheduleView({
           byDay[s.day_of_week] = [...(byDay[s.day_of_week] ?? []), s];
         }
       }
-      return { srNo: idx + 1, timing, byDay };
+      const label = periodLabelByTime.get(timing) ?? "";
+      const isBreak =
+        bellPeriods.find((p) => `${p.start_time.slice(0, 5)}–${p.end_time.slice(0, 5)}` === timing)
+          ?.is_break ?? false;
+      return { srNo: idx + 1, timing, label, isBreak, byDay };
     });
-  }, [slots]);
+  }, [slots, bellPeriods, periodLabelByTime]);
 
   const title =
     mode === "teacher" ? `Teacher Schedule — ${ownerName}` : `Class Schedule — ${ownerName}`;
@@ -224,14 +291,14 @@ export function WeeklyScheduleView({
       {mode === "teacher" ? (
         <Card className="space-y-3">
           <div className="flex items-center justify-between">
-            <h3 className="text-sm font-bold text-slate-900">Add Period to My Schedule</h3>
+            <h3 className="text-sm font-bold text-slate-900">Add Lecture to My Schedule</h3>
             <Badge>{myAllocs.length} Subject(s) Configured</Badge>
           </div>
           {myAllocs.length === 0 ? (
             <p className="text-xs text-slate-600">
               First add your classes &amp; subjects under{" "}
-              <strong>My Subjects &amp; Classes</strong> in the sidebar, then come back here to add
-              your daily period timings.
+              <strong>My Subjects &amp; Classes</strong> in the sidebar, then come back here to pick
+              your lectures (PDP, I, II, III, IV, V, VI, VII, Diary).
             </p>
           ) : (
             <form onSubmit={(e) => void handleAddPeriod(e)} className="grid gap-3 md:grid-cols-6">
@@ -256,31 +323,35 @@ export function WeeklyScheduleView({
                 <label className="mb-1 block text-xs font-semibold text-slate-600">Day *</label>
                 <select
                   value={formDay}
-                  onChange={(e) => setFormDay(Number(e.target.value))}
+                  onChange={(e) => setFormDay(e.target.value)}
                   className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
                 >
+                  <option value="all">All Days (Mon–Sat)</option>
                   {DAYS.map((d) => (
-                    <option key={d.num} value={d.num}>
+                    <option key={d.num} value={String(d.num)}>
                       {d.name}
                     </option>
                   ))}
                 </select>
               </div>
-              <Input
-                label="Start Time *"
-                type="time"
-                value={formStart}
-                onChange={(e) => setFormStart(e.target.value)}
-                required
-              />
-              <Input
-                label="End Time *"
-                type="time"
-                value={formEnd}
-                onChange={(e) => setFormEnd(e.target.value)}
-                required
-              />
-              <div className="flex items-end gap-2">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-600">
+                  Lecture / Period *
+                </label>
+                <select
+                  value={formPeriodIdx}
+                  onChange={(e) => setFormPeriodIdx(Number(e.target.value))}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold"
+                  required
+                >
+                  {teachablePeriods.map((p, idx) => (
+                    <option key={`${p.label}-${idx}`} value={idx}>
+                      {p.label} ({p.start_time}–{p.end_time})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="md:col-span-2 flex items-end gap-2">
                 <div className="flex-1">
                   <Input
                     label="Room"
@@ -290,7 +361,7 @@ export function WeeklyScheduleView({
                   />
                 </div>
                 <Button type="submit" disabled={saving}>
-                  {saving ? "Adding..." : "Add"}
+                  {saving ? "Adding..." : "Add Lecture"}
                 </Button>
               </div>
             </form>
@@ -300,24 +371,17 @@ export function WeeklyScheduleView({
 
       <Card className="overflow-x-auto p-0">
         {loading ? (
-          <div className="p-6 text-xs text-slate-500">Loading timetable slots...</div>
+          <div className="p-6 text-xs text-slate-500">Loading timetable...</div>
         ) : timeRows.length === 0 ? (
           <div className="flex flex-col items-center justify-center gap-2 p-10 text-center">
             <CalendarIcon className="h-6 w-6 text-slate-400" />
-            <p className="text-sm font-medium text-slate-700">
-              No timetable periods configured yet
-            </p>
-            <p className="text-xs text-slate-500">
-              {mode === "teacher"
-                ? "Use the form above to add your daily period timings."
-                : "Once administrators or teachers add timetable slots, your weekly schedule will appear here."}
-            </p>
+            <p className="text-sm font-medium text-slate-700">No lectures configured yet</p>
           </div>
         ) : (
           <table className="w-full min-w-[720px] border-collapse text-left text-xs">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50 text-slate-600">
-                <th className="px-3 py-2.5 font-semibold">Sr. No.</th>
+                <th className="px-3 py-2.5 font-semibold">Period</th>
                 <th className="px-3 py-2.5 font-semibold">Timing</th>
                 {visibleDays.map((d) => (
                   <th key={d.num} className="px-3 py-2.5 font-semibold">
@@ -333,53 +397,67 @@ export function WeeklyScheduleView({
             </thead>
             <tbody className="divide-y divide-slate-200">
               {timeRows.map((row) => (
-                <tr key={row.timing} className="hover:bg-slate-50/70">
-                  <td className="px-3 py-3 font-medium tabular-nums text-slate-500">{row.srNo}</td>
-                  <td className="px-3 py-3 font-medium tabular-nums text-slate-800">
+                <tr
+                  key={row.timing}
+                  className={row.isBreak ? "bg-amber-50/70" : "hover:bg-slate-50/70"}
+                >
+                  <td className="px-3 py-3 font-bold text-slate-800">
+                    {row.label || `#${row.srNo}`}
+                  </td>
+                  <td className="px-3 py-3 font-medium tabular-nums text-slate-600">
                     {row.timing}
                   </td>
-                  {visibleDays.map((d) => {
-                    const cellSlots = row.byDay[d.num] ?? [];
-                    return (
-                      <td key={d.num} className="px-3 py-2.5 align-top">
-                        {cellSlots.length === 0 ? (
-                          <span className="text-slate-300">—</span>
-                        ) : (
-                          <div className="space-y-1.5">
-                            {cellSlots.map((slot) => (
-                              <div
-                                key={slot.id}
-                                className="rounded border border-slate-200 bg-slate-50 px-2 py-1.5"
-                              >
-                                <div className="flex items-start justify-between gap-1">
-                                  <p className="font-semibold text-slate-900">
-                                    {slot.subject_name}
-                                  </p>
+                  {row.isBreak ? (
+                    <td
+                      colSpan={visibleDays.length}
+                      className="px-3 py-2.5 text-center text-xs font-bold uppercase tracking-wider text-amber-800"
+                    >
+                      {row.label || "Break"}
+                    </td>
+                  ) : (
+                    visibleDays.map((d) => {
+                      const cellSlots = row.byDay[d.num] ?? [];
+                      return (
+                        <td key={d.num} className="px-3 py-2.5 align-top">
+                          {cellSlots.length === 0 ? (
+                            <span className="text-[11px] font-medium text-emerald-600">Free</span>
+                          ) : (
+                            <div className="space-y-1.5">
+                              {cellSlots.map((slot) => (
+                                <div
+                                  key={slot.id}
+                                  className="rounded border border-slate-200 bg-slate-50 px-2 py-1.5"
+                                >
+                                  <div className="flex items-start justify-between gap-1">
+                                    <p className="font-semibold text-slate-900">
+                                      {slot.subject_name}
+                                    </p>
+                                    {mode === "teacher" ? (
+                                      <button
+                                        type="button"
+                                        onClick={() => void handleDeletePeriod(slot)}
+                                        className="cursor-pointer rounded px-1 text-[10px] font-bold text-rose-600 hover:bg-rose-100"
+                                      >
+                                        Delete
+                                      </button>
+                                    ) : null}
+                                  </div>
                                   {mode === "teacher" ? (
-                                    <button
-                                      type="button"
-                                      onClick={() => void handleDeletePeriod(slot)}
-                                      className="cursor-pointer rounded px-1 text-[10px] font-bold text-rose-600 hover:bg-rose-100"
-                                    >
-                                      Delete
-                                    </button>
+                                    <p className="text-[11px] text-blue-700">
+                                      {slot.section_label}
+                                    </p>
+                                  ) : null}
+                                  {slot.room_label ? (
+                                    <p className="text-[11px] text-slate-500">{slot.room_label}</p>
                                   ) : null}
                                 </div>
-                                {mode === "teacher" ? (
-                                  <p className="text-[11px] text-blue-700">
-                                    {slot.section_label}
-                                  </p>
-                                ) : null}
-                                {slot.room_label ? (
-                                  <p className="text-[11px] text-slate-500">{slot.room_label}</p>
-                                ) : null}
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </td>
-                    );
-                  })}
+                              ))}
+                            </div>
+                          )}
+                        </td>
+                      );
+                    })
+                  )}
                 </tr>
               ))}
             </tbody>
