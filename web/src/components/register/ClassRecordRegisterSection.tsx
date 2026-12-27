@@ -1077,6 +1077,8 @@ export function ClassRecordRegisterSection({
                     activePageMeta.id === "foundation_assessment") ? (
                     <MarksAssessmentSheetEditor
                       showDatePerColumn={activePageMeta.id === "lesson_summary"}
+                      lockMaxMarks={activePageMeta.id === "reading_assessment"}
+                      fixedMaxMarks={activePageMeta.id === "reading_assessment" ? 100 : undefined}
                       roster={filteredRoster}
                       columns={draftSheet.columns_json as MarksColumnDef[]}
                       entries={

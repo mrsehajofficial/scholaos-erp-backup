@@ -1369,6 +1369,8 @@ export interface MarksColumnDef {
 
 export function MarksAssessmentSheetEditor({
   showDatePerColumn,
+  lockMaxMarks,
+  fixedMaxMarks,
   roster,
   columns,
   entries,
@@ -1377,6 +1379,8 @@ export function MarksAssessmentSheetEditor({
   onChangeEntries,
 }: {
   showDatePerColumn?: boolean;
+  lockMaxMarks?: boolean;
+  fixedMaxMarks?: number;
   roster: RegisterRosterStudent[];
   columns: MarksColumnDef[];
   entries: Record<string, { marks?: Record<string, string> }>;
@@ -1386,7 +1390,7 @@ export function MarksAssessmentSheetEditor({
 }) {
   const [newLabel, setNewLabel] = useState("");
   const [newDate, setNewDate] = useState("");
-  const [newMax, setNewMax] = useState("20");
+  const [newMax, setNewMax] = useState(String(fixedMaxMarks ?? 20));
   const [mobileColId, setMobileColId] = useState<string>(() => columns[0]?.id ?? "all");
   const [markWarning, setMarkWarning] = useState<string | null>(null);
 
@@ -1398,7 +1402,7 @@ export function MarksAssessmentSheetEditor({
   const setMark = (studentId: string, colId: string, val: string) => {
     if (!canEdit) return;
     const col = columns.find((c) => c.id === colId);
-    const maxAllowed = Number(col?.max_marks) || 0;
+    const maxAllowed = lockMaxMarks && fixedMaxMarks ? fixedMaxMarks : Number(col?.max_marks) || 0;
     const trimmed = val.trim();
     if (trimmed && trimmed.toUpperCase() !== "AB") {
       const isPartialAb = "AB".startsWith(trimmed.toUpperCase());
@@ -1433,7 +1437,11 @@ export function MarksAssessmentSheetEditor({
 
   const addColumn = () => {
     if (!canEdit || !newLabel.trim()) return;
-    const parsedMax = Number(newMax) > 0 ? Number(newMax) : 20;
+    const parsedMax = lockMaxMarks && fixedMaxMarks
+      ? fixedMaxMarks
+      : Number(newMax) > 0
+        ? Number(newMax)
+        : 20;
     const id = `col_${Date.now()}`;
     onChangeColumns([
       ...columns,
@@ -1486,10 +1494,11 @@ export function MarksAssessmentSheetEditor({
             <input
               type="number"
               inputMode="numeric"
-              value={newMax}
+              disabled={lockMaxMarks}
+              value={lockMaxMarks && fixedMaxMarks ? fixedMaxMarks : newMax}
               onChange={(e) => setNewMax(e.target.value)}
               placeholder="Max"
-              className="h-10 sm:h-8 w-20 rounded-lg border border-slate-200 bg-white px-2 text-base sm:text-xs"
+              className="h-10 sm:h-8 w-20 rounded-lg border border-slate-200 bg-white px-2 text-base sm:text-xs disabled:bg-slate-100 disabled:text-slate-600"
             />
             <Button
               type="button"
@@ -1533,11 +1542,12 @@ export function MarksAssessmentSheetEditor({
               <input
                 type="number"
                 inputMode="numeric"
-                value={activeMobileCol.max_marks}
+                disabled={lockMaxMarks}
+                value={lockMaxMarks && fixedMaxMarks ? fixedMaxMarks : activeMobileCol.max_marks}
                 onChange={(e) =>
                   updateColMeta(activeMobileCol.id, { max_marks: Number(e.target.value) || 0 })
                 }
-                className="h-9 w-20 rounded-lg border border-slate-200 px-2 text-center text-base font-bold"
+                className="h-9 w-20 rounded-lg border border-slate-200 px-2 text-center text-base font-bold disabled:bg-slate-100 disabled:text-slate-600"
               />
               {showDatePerColumn ? (
                 <input
@@ -1703,12 +1713,12 @@ export function MarksAssessmentSheetEditor({
                       <span>Max:</span>
                       <input
                         type="number"
-                        disabled={!canEdit}
-                        value={col.max_marks}
+                        disabled={!canEdit || lockMaxMarks}
+                        value={lockMaxMarks && fixedMaxMarks ? fixedMaxMarks : col.max_marks}
                         onChange={(e) =>
                           updateColMeta(col.id, { max_marks: Number(e.target.value) || 0 })
                         }
-                        className="h-6 w-14 rounded border border-slate-200 bg-white px-1 text-center text-[10px] font-semibold text-slate-700"
+                        className="h-6 w-14 rounded border border-slate-200 bg-white px-1 text-center text-[10px] font-semibold text-slate-700 disabled:bg-slate-100 disabled:text-slate-600"
                       />
                     </div>
                   </div>
@@ -1992,6 +2002,17 @@ export function ExamResultsSheetEditor({
     val: string,
   ) => {
     if (!canEdit) return;
+    const trimmed = val.trim();
+    const maxAllowed = part === "written" ? 80 : 20;
+    if (trimmed && trimmed.toUpperCase() !== "AB") {
+      const isPartialAb = "AB".startsWith(trimmed.toUpperCase());
+      if (!isPartialAb) {
+        const num = Number(trimmed);
+        if (Number.isNaN(num) || num < 0 || num > maxAllowed) {
+          return;
+        }
+      }
+    }
     const prev = entries[studentId] ?? {};
     const prevCol = prev.sa_marks?.[colId] ?? {};
     onChangeEntries({
