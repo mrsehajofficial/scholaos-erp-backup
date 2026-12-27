@@ -31,17 +31,18 @@ interface BellPeriod {
 }
 
 const DEFAULT_BELL_PERIODS: BellPeriod[] = [
-  { label: "PDP", start_time: "09:00", end_time: "09:40", is_break: false },
-  { label: "I", start_time: "09:40", end_time: "10:15", is_break: false },
-  { label: "II", start_time: "10:15", end_time: "10:50", is_break: false },
-  { label: "III", start_time: "10:50", end_time: "11:25", is_break: false },
-  { label: "IV", start_time: "11:25", end_time: "12:00", is_break: false },
-  { label: "Recess", start_time: "12:00", end_time: "12:20", is_break: true },
-  { label: "V", start_time: "12:20", end_time: "12:55", is_break: false },
-  { label: "VI", start_time: "12:55", end_time: "13:30", is_break: false },
-  { label: "VII", start_time: "13:30", end_time: "14:05", is_break: false },
-  { label: "Diary", start_time: "14:05", end_time: "14:15", is_break: false },
-  { label: "Departure", start_time: "14:15", end_time: "14:15", is_break: true },
+  { label: "Assembly", start_time: "09:10", end_time: "09:50", is_break: true },
+  { label: "Test", start_time: "09:50", end_time: "10:20", is_break: false },
+  { label: "I Lecture", start_time: "10:20", end_time: "10:50", is_break: false },
+  { label: "II Lecture", start_time: "10:50", end_time: "11:20", is_break: false },
+  { label: "III Lecture", start_time: "11:20", end_time: "11:50", is_break: false },
+  { label: "Recess", start_time: "11:50", end_time: "12:05", is_break: true },
+  { label: "IV Lecture", start_time: "12:05", end_time: "12:35", is_break: false },
+  { label: "V Lecture", start_time: "12:35", end_time: "13:05", is_break: false },
+  { label: "VI Lecture", start_time: "13:05", end_time: "13:35", is_break: false },
+  { label: "VII Lecture", start_time: "13:35", end_time: "14:05", is_break: false },
+  { label: "Diary Lecture", start_time: "14:05", end_time: "14:10", is_break: false },
+  { label: "VIII Lecture", start_time: "14:10", end_time: "14:35", is_break: false },
 ];
 
 const DAYS = [
