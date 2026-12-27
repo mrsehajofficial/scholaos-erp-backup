@@ -343,13 +343,18 @@ export function TeacherAdjustmentSection() {
         title="Teacher Adjustments"
         subtitle="Automatically detects absent teachers and lists only teachers who are free during each period so you can assign substitutions without clashes."
         actions={
-          <div className="flex items-center gap-2">
-            <Input
-              type="date"
-              className="w-40"
-              value={dateStr}
-              onChange={(e) => setDateStr(e.target.value)}
-            />
+            <div className="flex items-center gap-2">
+              <div className="flex flex-col">
+                <span className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                  Adjustment Date ({board?.weekday_name || "—"})
+                </span>
+                <Input
+                  type="date"
+                  className="w-40"
+                  value={dateStr}
+                  onChange={(e) => setDateStr(e.target.value)}
+                />
+              </div>
             <Button
               variant="secondary"
               size="sm"
@@ -588,6 +593,18 @@ export function TeacherAdjustmentSection() {
         </div>
 
         <form onSubmit={assignManualAdjustment} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div>
+            <label className="mb-1 block text-xs font-medium text-slate-700">
+              Date *
+            </label>
+            <Input
+              type="date"
+              required
+              value={dateStr}
+              onChange={(e) => setDateStr(e.target.value)}
+            />
+          </div>
+
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-700">
               Absent / Leaving Teacher *
