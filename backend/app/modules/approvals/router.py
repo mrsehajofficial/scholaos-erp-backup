@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import uuid
 from typing import Any, Literal
 
@@ -131,6 +132,9 @@ async def list_all_approvals(
                     "source": "central",
                     "request_type": r.request_type,
                     "type_label": REQUEST_TYPE_LABELS.get(r.request_type, r.request_type),
+                    "target_table": r.target_table,
+                    "target_id": str(r.target_id) if r.target_id else None,
+                    "payload_json": dict(r.payload_json or {}),
                     "title": r.title,
                     "summary": r.summary,
                     "status": r.status,
@@ -176,6 +180,17 @@ async def list_all_approvals(
                     "source": "syllabus",
                     "request_type": "syllabus_mark",
                     "type_label": REQUEST_TYPE_LABELS["syllabus_mark"],
+                    "target_table": "syllabus_mark_requests",
+                    "target_id": str(r.id),
+                    "payload_json": {
+                        "class_name": c.name,
+                        "section_name": s.name,
+                        "subject": sub.name,
+                        "chapter_number": t.chapter_number,
+                        "chapter_title": t.title,
+                        "milestone": m_label,
+                        "teacher_note": r.teacher_note or "",
+                    },
                     "title": f"{c.name} {s.name} • {sub.name}: {m_label}",
                     "summary": f"Ch {t.chapter_number}: {t.title}{note_part}",
                     "status": r.status,
@@ -203,6 +218,62 @@ async def list_all_approvals(
         rev_uid = item.pop("reviewed_by_user_id", None)
         item["requested_by_name"] = names.get(req_uid) if req_uid else None
         item["reviewed_by_name"] = names.get(rev_uid) if rev_uid else None
+
+    # Enrich student_info for any approval referencing a student_id in payload_json or target_table
+    student_ids: set[uuid.UUID] = set()
+    for item in items:
+        pj = item.get("payload_json") or {}
+        cand = pj.get("student_id") or (
+            item.get("target_id") if item.get("target_table") == "students" else None
+        )
+        if cand:
+            with contextlib.suppress(ValueError):
+                student_ids.add(uuid.UUID(str(cand)))
+
+    student_map: dict[str, dict[str, Any]] = {}
+    if student_ids:
+        from app.modules.academics.models import Enrollment, Student
+
+        st_rows = (
+            await session.execute(
+                select(
+                    Student.id,
+                    Student.full_name,
+                    Student.admission_no,
+                    Student.father_name,
+                    Student.phone,
+                ).where(Student.school_id == school_id, Student.id.in_(student_ids))
+            )
+        ).all()
+        enr_rows = (
+            await session.execute(
+                select(Enrollment.student_id, SchoolClass.name, Section.name)
+                .join(Section, Section.id == Enrollment.section_id)
+                .join(SchoolClass, SchoolClass.id == Section.class_id)
+                .where(
+                    Enrollment.school_id == school_id,
+                    Enrollment.student_id.in_(student_ids),
+                    Enrollment.status == "active",
+                )
+            )
+        ).all()
+        class_by_student = {str(sid): f"{cn} - {sn}" for sid, cn, sn in enr_rows}
+        for sid, full_name, adm_no, father_name, phone in st_rows:
+            s_key = str(sid)
+            student_map[s_key] = {
+                "full_name": full_name,
+                "admission_no": adm_no,
+                "class_label": class_by_student.get(s_key),
+                "father_name": father_name,
+                "phone": phone,
+            }
+
+    for item in items:
+        pj = item.get("payload_json") or {}
+        cand = pj.get("student_id") or (
+            item.get("target_id") if item.get("target_table") == "students" else None
+        )
+        item["student_info"] = student_map.get(str(cand)) if cand else None
 
     items.sort(key=lambda x: x["created_at"], reverse=True)
     return items

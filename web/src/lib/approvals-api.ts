@@ -5,11 +5,23 @@ export interface ApprovalSummary {
   by_type: Record<string, number>;
 }
 
+export interface ApprovalStudentInfo {
+  full_name: string;
+  admission_no: string;
+  class_label?: string | null;
+  father_name?: string | null;
+  phone?: string | null;
+}
+
 export interface CentralApprovalItem {
   id: string;
   source: "central" | "syllabus";
   request_type: string;
   type_label: string;
+  target_table?: string;
+  target_id?: string | null;
+  payload_json?: Record<string, unknown>;
+  student_info?: ApprovalStudentInfo | null;
   title: string;
   summary: string;
   status: "pending" | "approved" | "rejected";
