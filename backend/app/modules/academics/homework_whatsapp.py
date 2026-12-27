@@ -2467,8 +2467,12 @@ async def dispatch_student_daily_attendance_whatsapp(
         issues: list[str] = []
         st_status = str(getattr(rec, "status", "") or "").lower()
         att_label = st_status.replace("_", " ").title() or "Present"
-        if st_status == "absent":
+        is_absent = st_status == "absent"
+        if is_absent:
             issues.append("Attendance: Absent")
+            issues.append("Homework: N/A")
+            issues.append("Book / Notebook: N/A")
+            issues.append("Uniform & Hygiene: N/A")
         elif st_status == "half_day":
             issues.append("Attendance: Half Day")
 
@@ -2477,14 +2481,17 @@ async def dispatch_student_daily_attendance_whatsapp(
         uni_ok = getattr(rec, "uniform_proper", True) is not False
         u_rem = str(getattr(rec, "uniform_remark", "") or "").strip()
 
-        if not hw_ok:
-            issues.append("Homework: Incomplete")
-        if not bk_ok:
-            issues.append("Book / Notebook: Incomplete")
-        if not uni_ok:
-            issues.append(
-                f"Uniform & Hygiene: Improper ({u_rem})" if u_rem else "Uniform & Hygiene: Improper"
-            )
+        if not is_absent:
+            if not hw_ok:
+                issues.append("Homework: Incomplete")
+            if not bk_ok:
+                issues.append("Book / Notebook: Incomplete")
+            if not uni_ok:
+                issues.append(
+                    f"Uniform & Hygiene: Improper ({u_rem})"
+                    if u_rem
+                    else "Uniform & Hygiene: Improper"
+                )
 
         if not issues:
             continue
@@ -2493,10 +2500,16 @@ async def dispatch_student_daily_attendance_whatsapp(
         if gen_rem:
             issues.append(f"Remark: {gen_rem}")
 
-        hw_label = "Complete" if hw_ok else "Incomplete"
-        bk_label = "Complete" if bk_ok else "Incomplete"
-        uni_label = "Proper" if uni_ok else (f"Improper ({u_rem})" if u_rem else "Improper")
-        rem_label = gen_rem or (u_rem if not uni_ok else "None")
+        if is_absent:
+            hw_label = "N/A"
+            bk_label = "N/A"
+            uni_label = "N/A"
+            rem_label = gen_rem or "Absent"
+        else:
+            hw_label = "Complete" if hw_ok else "Incomplete"
+            bk_label = "Complete" if bk_ok else "Incomplete"
+            uni_label = "Proper" if uni_ok else (f"Improper ({u_rem})" if u_rem else "Improper")
+            rem_label = gen_rem or (u_rem if not uni_ok else "None")
 
         phones = extract_all_whatsapp_phones(st.phone, cc) or extract_all_whatsapp_phones(
             st.guardian_emergency_phone, cc
