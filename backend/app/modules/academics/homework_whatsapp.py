@@ -186,7 +186,7 @@ def read_hw_whatsapp_config(settings_row: SchoolSettings | None) -> dict[str, An
             raw.get("tpl_principal_report") or "erp_homework_principal_report_v2"
         ),
         "tpl_student_daily_alert": str(
-            raw.get("tpl_student_daily_alert") or "erp_student_daily_alert_v2"
+            raw.get("tpl_student_daily_alert") or "erp_student_daily_alert_v3"
         ),
         "tpl_language": str(raw.get("tpl_language") or "en"),
         "test_mode_phone": str(raw.get("test_mode_phone") or ""),
