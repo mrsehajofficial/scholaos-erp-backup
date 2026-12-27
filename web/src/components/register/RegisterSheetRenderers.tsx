@@ -1388,6 +1388,7 @@ export function MarksAssessmentSheetEditor({
   const [newDate, setNewDate] = useState("");
   const [newMax, setNewMax] = useState("20");
   const [mobileColId, setMobileColId] = useState<string>(() => columns[0]?.id ?? "all");
+  const [markWarning, setMarkWarning] = useState<string | null>(null);
 
   const activeMobileCol =
     mobileColId === "all"
@@ -1396,6 +1397,26 @@ export function MarksAssessmentSheetEditor({
 
   const setMark = (studentId: string, colId: string, val: string) => {
     if (!canEdit) return;
+    const col = columns.find((c) => c.id === colId);
+    const maxAllowed = Number(col?.max_marks) || 0;
+    const trimmed = val.trim();
+    if (trimmed && trimmed.toUpperCase() !== "AB") {
+      const isPartialAb = "AB".startsWith(trimmed.toUpperCase());
+      if (!isPartialAb) {
+        const num = Number(trimmed);
+        if (Number.isNaN(num) || num < 0) {
+          setMarkWarning("Please enter a valid non-negative number or AB.");
+          return;
+        }
+        if (maxAllowed > 0 && num > maxAllowed) {
+          setMarkWarning(
+            `Marks cannot exceed Max ${maxAllowed} for ${col?.label ?? "this subject"}.`,
+          );
+          return;
+        }
+      }
+    }
+    setMarkWarning(null);
     const prev = entries[studentId]?.marks ?? {};
     onChangeEntries({
       ...entries,
@@ -1432,6 +1453,14 @@ export function MarksAssessmentSheetEditor({
 
   return (
     <div className="space-y-3">
+      {markWarning ? (
+        <div
+          role="alert"
+          className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700"
+        >
+          {markWarning}
+        </div>
+      ) : null}
       {canEdit ? (
         <div className="flex flex-col gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
           <span className="font-medium text-slate-600">
@@ -1528,6 +1557,13 @@ export function MarksAssessmentSheetEditor({
             {roster.map((st) => {
               const val = entries[st.student_id]?.marks?.[activeMobileCol.id] ?? "";
               const isAb = val.trim().toUpperCase() === "AB";
+              const numVal = Number(val.trim());
+              const isOverMax =
+                !isAb &&
+                val.trim() !== "" &&
+                !Number.isNaN(numVal) &&
+                activeMobileCol.max_marks > 0 &&
+                numVal > activeMobileCol.max_marks;
               return (
                 <div
                   key={st.student_id}
@@ -1550,8 +1586,8 @@ export function MarksAssessmentSheetEditor({
                       placeholder="Marks"
                       onChange={(e) => setMark(st.student_id, activeMobileCol.id, e.target.value)}
                       className={`h-10 w-24 rounded-xl border px-2.5 text-center text-base font-bold focus:border-blue-600 focus:outline-none ${
-                        isAb
-                          ? "border-rose-300 bg-rose-50 text-rose-700"
+                        isAb || isOverMax
+                          ? "border-rose-400 bg-rose-50 text-rose-700"
                           : "border-slate-300 bg-white text-slate-900"
                       }`}
                     />
@@ -1711,6 +1747,13 @@ export function MarksAssessmentSheetEditor({
                   {columns.map((col) => {
                     const val = marks[col.id] ?? "";
                     const isAb = val.trim().toUpperCase() === "AB";
+                    const numVal = Number(val.trim());
+                    const isOverMax =
+                      !isAb &&
+                      val.trim() !== "" &&
+                      !Number.isNaN(numVal) &&
+                      col.max_marks > 0 &&
+                      numVal > col.max_marks;
                     return (
                       <td key={col.id} className="px-2 py-1.5 text-center">
                         <input
@@ -1718,10 +1761,15 @@ export function MarksAssessmentSheetEditor({
                           disabled={!canEdit}
                           value={val}
                           placeholder="—"
+                          title={
+                            isOverMax
+                              ? `Exceeds max marks (${col.max_marks})`
+                              : `Max ${col.max_marks}`
+                          }
                           onChange={(e) => setMark(st.student_id, col.id, e.target.value)}
                           className={`h-8 w-20 rounded-md border px-2 text-center text-xs font-semibold focus:border-blue-600 focus:outline-none disabled:bg-slate-50 ${
-                            isAb
-                              ? "border-rose-300 bg-rose-50 text-rose-700"
+                            isAb || isOverMax
+                              ? "border-rose-400 bg-rose-50 text-rose-700"
                               : "border-slate-200 bg-white text-slate-900"
                           }`}
                         />
