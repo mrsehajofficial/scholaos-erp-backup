@@ -1229,6 +1229,15 @@ export function LdpObservationRegisterSection() {
                         const cellVal = dutyCells[row.duty]?.[col.id] ?? "";
                         const rosterStudents = workspace?.students ?? [];
                         const knownNames = new Set(rosterStudents.map((s) => s.display_name));
+                        const allTeachers = workspace?.teachers ?? [];
+                        const isTeacherVal = (v: string) => {
+                          const t = v.trim();
+                          return t === "Teacher" || t.startsWith("Teacher:");
+                        };
+                        const extractTeacherName = (v: string) => {
+                          const t = v.trim();
+                          return t.startsWith("Teacher:") ? t.slice("Teacher:".length).trim() : "";
+                        };
 
                         if (row.pairedHint) {
                           const parts = cellVal
@@ -1240,93 +1249,153 @@ export function LdpObservationRegisterSection() {
                             const combined = [p1.trim(), p2.trim()].filter(Boolean).join(", ");
                             handleUpdateDutyCell(row.duty, col.id, combined);
                           };
+                          const renderPairSlot = (
+                            slotVal: string,
+                            slotNum: 1 | 2,
+                            onUpdate: (next: string) => void,
+                          ) => {
+                            const slotIsTeacher = isTeacherVal(slotVal);
+                            const slotTeacherName = extractTeacherName(slotVal);
+                            return (
+                              <div className="flex flex-col gap-0.5">
+                                <select
+                                  value={slotIsTeacher ? "Teacher" : slotVal}
+                                  disabled={!canEdit}
+                                  aria-label={`${row.duty} student ${slotNum} column ${idx + 1}`}
+                                  onChange={(e) => {
+                                    const picked = e.target.value;
+                                    if (picked === "Teacher") {
+                                      onUpdate("Teacher");
+                                    } else {
+                                      onUpdate(picked);
+                                    }
+                                  }}
+                                  className={`block h-6 w-full min-w-0 rounded border px-1 text-[11px] font-medium focus:border-blue-600 focus:outline-none disabled:bg-slate-50 ${
+                                    slotIsTeacher
+                                      ? "border-indigo-300 bg-indigo-50/70 text-indigo-950"
+                                      : "border-slate-200 bg-white text-slate-900"
+                                  }`}
+                                >
+                                  <option value="">Student {slotNum}...</option>
+                                  <option value="Teacher">Teacher</option>
+                                  {slotVal && !slotIsTeacher && !knownNames.has(slotVal) ? (
+                                    <option value={slotVal}>{slotVal}</option>
+                                  ) : null}
+                                  {rosterStudents.map((st) => (
+                                    <option key={st.student_id} value={st.display_name}>
+                                      {st.display_name}
+                                    </option>
+                                  ))}
+                                </select>
+                                {slotIsTeacher ? (
+                                  <select
+                                    value={slotTeacherName}
+                                    disabled={!canEdit}
+                                    aria-label={`${row.duty} teacher ${slotNum} column ${idx + 1}`}
+                                    onChange={(e) => {
+                                      const tn = e.target.value.trim();
+                                      onUpdate(tn ? `Teacher: ${tn}` : "Teacher");
+                                    }}
+                                    className="block h-6 w-full min-w-0 rounded border border-indigo-300 bg-white px-1 text-[11px] font-semibold text-indigo-900 focus:border-indigo-600 focus:outline-none disabled:bg-slate-50"
+                                  >
+                                    <option value="">Select teacher...</option>
+                                    {allTeachers.map((t) => (
+                                      <option key={t.teacher_id} value={t.full_name}>
+                                        {t.full_name}
+                                      </option>
+                                    ))}
+                                  </select>
+                                ) : null}
+                              </div>
+                            );
+                          };
                           return (
                             <td
                               key={col.id}
                               className="w-[168px] border-r border-b border-slate-800 p-1"
                             >
                               <div className="flex flex-col gap-1">
-                                <select
-                                  value={firstVal}
-                                  disabled={!canEdit}
-                                  aria-label={`${row.duty} student 1 column ${idx + 1}`}
-                                  onChange={(e) => updatePair(e.target.value, secondVal)}
-                                  className="block h-6 w-full min-w-0 rounded border border-slate-200 bg-white px-1 text-[11px] font-medium text-slate-900 focus:border-blue-600 focus:outline-none disabled:bg-slate-50"
-                                >
-                                  <option value="">Student 1...</option>
-                                  {firstVal && !knownNames.has(firstVal) ? (
-                                    <option value={firstVal}>{firstVal}</option>
-                                  ) : null}
-                                  {rosterStudents.map((st) => (
-                                    <option key={st.student_id} value={st.display_name}>
-                                      {st.display_name}
-                                    </option>
-                                  ))}
-                                </select>
-                                <select
-                                  value={secondVal}
-                                  disabled={!canEdit}
-                                  aria-label={`${row.duty} student 2 column ${idx + 1}`}
-                                  onChange={(e) => updatePair(firstVal, e.target.value)}
-                                  className="block h-6 w-full min-w-0 rounded border border-slate-200 bg-white px-1 text-[11px] font-medium text-slate-900 focus:border-blue-600 focus:outline-none disabled:bg-slate-50"
-                                >
-                                  <option value="">Student 2...</option>
-                                  {secondVal && !knownNames.has(secondVal) ? (
-                                    <option value={secondVal}>{secondVal}</option>
-                                  ) : null}
-                                  {rosterStudents.map((st) => (
-                                    <option key={st.student_id} value={st.display_name}>
-                                      {st.display_name}
-                                    </option>
-                                  ))}
-                                </select>
+                                {renderPairSlot(firstVal, 1, (v) => updatePair(v, secondVal))}
+                                {renderPairSlot(secondVal, 2, (v) => updatePair(firstVal, v))}
                               </div>
                             </td>
                           );
                         }
 
+                        const cellIsTeacher = isTeacherVal(cellVal);
+                        const cellTeacherName = extractTeacherName(cellVal);
                         const isDefaultAllValue =
                           Boolean(row.defaultAll) && cellVal.trim().toLowerCase() === "all";
                         const hasLegacyValue =
                           Boolean(cellVal.trim()) &&
+                          !cellIsTeacher &&
                           cellVal.trim().toLowerCase() !== "all" &&
                           !knownNames.has(cellVal);
 
                         return (
                           <td
                             key={col.id}
-                            className="w-[168px] border-r border-b border-slate-800 p-1"
+                            className="w-[168px] border-r border-b border-slate-800 p-1 align-top"
                           >
-                            <select
-                              value={cellVal}
-                              title={cellVal || undefined}
-                              disabled={!canEdit}
-                              onChange={(e) =>
-                                handleUpdateDutyCell(row.duty, col.id, e.target.value)
-                              }
-                              aria-label={`${row.duty} column ${idx + 1}`}
-                              className={`block h-7 w-full min-w-0 rounded border border-slate-200 bg-white px-1.5 text-xs focus:border-blue-600 focus:outline-none disabled:bg-slate-50 ${
-                                isDefaultAllValue
-                                  ? "font-extrabold tracking-wide text-slate-700"
-                                  : cellVal
-                                    ? "font-semibold text-slate-900"
-                                    : "text-slate-400"
-                              }`}
-                            >
-                              {row.defaultAll ? (
-                                <option value="All">All</option>
-                              ) : (
-                                <option value="">Select student...</option>
-                              )}
-                              {hasLegacyValue ? (
-                                <option value={cellVal}>{cellVal}</option>
+                            <div className="flex flex-col gap-1">
+                              <select
+                                value={cellIsTeacher ? "Teacher" : cellVal}
+                                title={cellVal || undefined}
+                                disabled={!canEdit}
+                                onChange={(e) => {
+                                  const picked = e.target.value;
+                                  handleUpdateDutyCell(row.duty, col.id, picked);
+                                }}
+                                aria-label={`${row.duty} column ${idx + 1}`}
+                                className={`block h-7 w-full min-w-0 rounded border px-1.5 text-xs focus:border-blue-600 focus:outline-none disabled:bg-slate-50 ${
+                                  cellIsTeacher
+                                    ? "border-indigo-300 bg-indigo-50/70 font-semibold text-indigo-950"
+                                    : isDefaultAllValue
+                                      ? "border-slate-200 bg-white font-extrabold tracking-wide text-slate-700"
+                                      : cellVal
+                                        ? "border-slate-200 bg-white font-semibold text-slate-900"
+                                        : "border-slate-200 bg-white text-slate-400"
+                                }`}
+                              >
+                                {row.defaultAll ? (
+                                  <option value="All">All</option>
+                                ) : (
+                                  <option value="">Select student...</option>
+                                )}
+                                <option value="Teacher">Teacher</option>
+                                {hasLegacyValue ? (
+                                  <option value={cellVal}>{cellVal}</option>
+                                ) : null}
+                                {rosterStudents.map((st) => (
+                                  <option key={st.student_id} value={st.display_name}>
+                                    {st.display_name}
+                                  </option>
+                                ))}
+                              </select>
+                              {cellIsTeacher ? (
+                                <select
+                                  value={cellTeacherName}
+                                  disabled={!canEdit}
+                                  aria-label={`${row.duty} select teacher column ${idx + 1}`}
+                                  onChange={(e) => {
+                                    const tn = e.target.value.trim();
+                                    handleUpdateDutyCell(
+                                      row.duty,
+                                      col.id,
+                                      tn ? `Teacher: ${tn}` : "Teacher",
+                                    );
+                                  }}
+                                  className="block h-7 w-full min-w-0 rounded border border-indigo-300 bg-white px-1.5 text-[11px] font-semibold text-indigo-900 focus:border-indigo-600 focus:outline-none disabled:bg-slate-50"
+                                >
+                                  <option value="">Select teacher...</option>
+                                  {allTeachers.map((t) => (
+                                    <option key={t.teacher_id} value={t.full_name}>
+                                      {t.full_name}
+                                    </option>
+                                  ))}
+                                </select>
                               ) : null}
-                              {rosterStudents.map((st) => (
-                                <option key={st.student_id} value={st.display_name}>
-                                  {st.display_name}
-                                </option>
-                              ))}
-                            </select>
+                            </div>
                           </td>
                         );
                       })}
