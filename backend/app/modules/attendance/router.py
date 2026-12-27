@@ -603,6 +603,8 @@ async def get_section_roster_for_marking(
                 Student.full_name,
                 Student.father_name,
                 Student.mother_name,
+                Student.phone,
+                Student.guardian_emergency_phone,
                 Enrollment.roll_number,
             )
             .join(Enrollment, Enrollment.student_id == Student.id)
@@ -615,13 +617,14 @@ async def get_section_roster_for_marking(
         )
     ).all()
     out: list[dict] = []
-    for sid, adm, name, f_name, m_name, roll in rows:
+    for sid, adm, name, f_name, m_name, phone, emerg_phone, roll in rows:
         guardian = ""
         for raw in (f_name, m_name):
             cleaned = (raw or "").replace(" undefined", "").strip()
             if cleaned and cleaned.lower() not in {"n/a", "na", "none", "-"}:
                 guardian = cleaned
                 break
+        best_phone = str(phone or emerg_phone or "").strip()
         out.append(
             {
                 "student_id": str(sid),
@@ -629,6 +632,7 @@ async def get_section_roster_for_marking(
                 "full_name": (name or "").replace(" undefined", "").strip() or name,
                 "father_name": (f_name or "").strip(),
                 "guardian_name": guardian,
+                "phone": best_phone or None,
                 "roll_number": roll,
             }
         )

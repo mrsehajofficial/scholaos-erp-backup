@@ -29,6 +29,47 @@ function getLocalKolkataDateIso(): string {
   }
 }
 
+function parseAttendanceRemarks(raw: string | null | undefined): {
+  homework_remark: string;
+  book_remark: string;
+} {
+  let homework_remark = "";
+  let book_remark = "";
+  if (!raw) return { homework_remark, book_remark };
+  for (const part of raw.split("|")) {
+    const trimmed = part.trim();
+    const lower = trimmed.toLowerCase();
+    if (lower.startsWith("hw:")) {
+      homework_remark = trimmed.slice(3).trim();
+    } else if (lower.startsWith("homework:")) {
+      homework_remark = trimmed.slice(9).trim();
+    } else if (lower.startsWith("book:")) {
+      book_remark = trimmed.slice(5).trim();
+    } else if (lower.startsWith("notebook:")) {
+      book_remark = trimmed.slice(9).trim();
+    }
+  }
+  return { homework_remark, book_remark };
+}
+
+type AttendanceCheckState = {
+  homework_completed: boolean;
+  homework_remark: string;
+  book_completed: boolean;
+  book_remark: string;
+  uniform_proper: boolean;
+  uniform_remark: string;
+};
+
+const DEFAULT_CHECK_STATE: AttendanceCheckState = {
+  homework_completed: true,
+  homework_remark: "",
+  book_completed: true,
+  book_remark: "",
+  uniform_proper: true,
+  uniform_remark: "",
+};
+
 export function TeacherWorkspace() {
   const [sessions, setSessions] = useState<AcademicSessionItem[]>([]);
   const [sections, setSections] = useState<SectionItem[]>([]);
@@ -41,17 +82,7 @@ export function TeacherWorkspace() {
   const [isSubmitted, setIsSubmitted] = useState(false);
   const [roster, setRoster] = useState<RosterStudentItem[]>([]);
   const [statuses, setStatuses] = useState<Record<string, string>>({});
-  const [checks, setChecks] = useState<
-    Record<
-      string,
-      {
-        homework_completed: boolean;
-        book_completed: boolean;
-        uniform_proper: boolean;
-        uniform_remark: string;
-      }
-    >
-  >({});
+  const [checks, setChecks] = useState<Record<string, AttendanceCheckState>>({});
 
   // Student Attendance Register Search & Filters
   const [rosterSearch, setRosterSearch] = useState("");
@@ -128,29 +159,19 @@ export function TeacherWorkspace() {
         setRoster(rosterList);
         setIsSubmitted(existing.length > 0);
         const map: Record<string, string> = {};
-        const checkMap: Record<
-          string,
-          {
-            homework_completed: boolean;
-            book_completed: boolean;
-            uniform_proper: boolean;
-            uniform_remark: string;
-          }
-        > = {};
+        const checkMap: Record<string, AttendanceCheckState> = {};
         for (const r of rosterList) {
           map[r.student_id] = "present";
-          checkMap[r.student_id] = {
-            homework_completed: true,
-            book_completed: true,
-            uniform_proper: true,
-            uniform_remark: "",
-          };
+          checkMap[r.student_id] = { ...DEFAULT_CHECK_STATE };
         }
         for (const rec of existing) {
+          const parsed = parseAttendanceRemarks(rec.remarks);
           map[rec.student_id] = rec.status;
           checkMap[rec.student_id] = {
             homework_completed: rec.homework_completed ?? true,
+            homework_remark: parsed.homework_remark,
             book_completed: rec.book_completed ?? true,
+            book_remark: parsed.book_remark,
             uniform_proper: rec.uniform_proper ?? true,
             uniform_remark: rec.uniform_remark ?? "",
           };
@@ -167,12 +188,7 @@ export function TeacherWorkspace() {
     const q = rosterSearch.trim().toLowerCase();
     return roster.filter((st) => {
       const stStatus = statuses[st.student_id] ?? "present";
-      const chk = checks[st.student_id] ?? {
-        homework_completed: true,
-        book_completed: true,
-        uniform_proper: true,
-        uniform_remark: "",
-      };
+      const chk = checks[st.student_id] ?? DEFAULT_CHECK_STATE;
       if (statusFilter !== "all" && stStatus !== statusFilter) return false;
       if (checkFilter === "homework_incomplete" && chk.homework_completed) return false;
       if (checkFilter === "book_incomplete" && chk.book_completed) return false;
@@ -227,6 +243,30 @@ export function TeacherWorkspace() {
     const activeSession = sessions.find((s) => s.is_active) ?? sessions[0];
     if (!activeSession || !selectedSectionId || roster.length === 0 || isSubmitted) return;
 
+    // Enforce mandatory remarks for any incomplete / improper item on non-absent students
+    const missingDetails: string[] = [];
+    for (const r of roster) {
+      const st = statuses[r.student_id] ?? "present";
+      if (st === "absent") continue;
+      const c = checks[r.student_id] ?? DEFAULT_CHECK_STATE;
+      if (!c.homework_completed && !c.homework_remark.trim()) {
+        missingDetails.push(`${r.full_name} (Homework)`);
+      }
+      if (!c.book_completed && !c.book_remark.trim()) {
+        missingDetails.push(`${r.full_name} (Book)`);
+      }
+      if (!c.uniform_proper && !c.uniform_remark.trim()) {
+        missingDetails.push(`${r.full_name} (Uniform & Hygiene)`);
+      }
+    }
+    if (missingDetails.length > 0) {
+      setNotice(null);
+      setError(
+        `Please enter the mandatory reason for incomplete/improper items before saving: ${missingDetails.join(", ")}.`,
+      );
+      return;
+    }
+
     setSaving(true);
     setError(null);
     setNotice(null);
@@ -239,18 +279,28 @@ export function TeacherWorkspace() {
           const st = statuses[r.student_id] ?? "present";
           const isAbsent = st === "absent";
           const c = checks[r.student_id];
+          const hwOk = isAbsent ? false : (c?.homework_completed ?? true);
+          const bookOk = isAbsent ? false : (c?.book_completed ?? true);
           const uniformOk = isAbsent ? false : (c?.uniform_proper ?? true);
+          const remarkParts: string[] = [];
+          if (!isAbsent && !hwOk && c?.homework_remark.trim()) {
+            remarkParts.push(`HW: ${c.homework_remark.trim()}`);
+          }
+          if (!isAbsent && !bookOk && c?.book_remark.trim()) {
+            remarkParts.push(`Book: ${c.book_remark.trim()}`);
+          }
           return {
             student_id: r.student_id,
             status: st,
-            homework_completed: isAbsent ? false : (c?.homework_completed ?? true),
-            book_completed: isAbsent ? false : (c?.book_completed ?? true),
+            homework_completed: hwOk,
+            book_completed: bookOk,
             uniform_proper: uniformOk,
             uniform_remark: isAbsent
               ? c?.uniform_remark.trim() || "Absent"
               : !uniformOk && c?.uniform_remark.trim()
                 ? c.uniform_remark.trim()
                 : null,
+            remarks: remarkParts.length > 0 ? remarkParts.join(" | ") : null,
           };
         }),
       });
@@ -454,149 +504,181 @@ export function TeacherWorkspace() {
                   <th className="py-2 pr-3">Homework</th>
                   <th className="py-2 pr-3">Book</th>
                   <th className="py-2 pr-3">Uniform &amp; Hygiene</th>
-                  <th className="py-2 pr-3">Uniform &amp; Hygiene Remark</th>
                   <th className="py-2 text-right">Status</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {filteredRoster.map((st) => {
-                  const chk = checks[st.student_id] ?? {
-                    homework_completed: true,
-                    book_completed: true,
-                    uniform_proper: true,
-                    uniform_remark: "",
-                  };
+                  const isAbsent = (statuses[st.student_id] ?? "present") === "absent";
+                  const chk = checks[st.student_id] ?? DEFAULT_CHECK_STATE;
                   return (
-                    <tr key={st.student_id}>
-                      <td className="py-2 pr-3 tabular-nums">{st.roll_number ?? "-"}</td>
-                      <td className="py-2 pr-3 text-xs text-slate-500">{st.admission_no}</td>
-                      <td className="py-2 pr-3 font-medium">{st.full_name}</td>
-                      <td className="py-2 pr-3 text-xs text-slate-600">
-                        {st.guardian_name || st.father_name || "—"}
-                      </td>
-                      <td className="py-2 pr-3">
-                        <select
-                          aria-label={`Homework status for ${st.full_name}`}
-                          disabled={isSubmitted || (statuses[st.student_id] ?? "present") === "absent"}
-                          value={
-                            (statuses[st.student_id] ?? "present") === "absent"
-                              ? "na"
-                              : chk.homework_completed
-                                ? "yes"
-                                : "no"
-                          }
-                          onChange={(e) =>
-                            setChecks((prev) => ({
-                              ...prev,
-                              [st.student_id]: {
-                                ...chk,
-                                homework_completed: e.target.value === "yes",
-                              },
-                            }))
-                          }
-                          className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs disabled:opacity-60"
-                        >
-                          {(statuses[st.student_id] ?? "present") === "absent" ? (
-                            <option value="na">N/A</option>
+                    <tr key={st.student_id} className={isAbsent ? "bg-rose-50/40" : ""}>
+                      <td className="py-2 pr-3 align-top tabular-nums">{st.roll_number ?? "-"}</td>
+                      <td className="py-2 pr-3 align-top text-xs text-slate-500">{st.admission_no}</td>
+                      <td className="py-2 pr-3 align-top font-medium">{st.full_name}</td>
+                      <td className="py-2 pr-3 align-top text-xs text-slate-600">
+                        <span className="inline-flex items-center gap-1.5">
+                          <span>{st.guardian_name || st.father_name || "—"}</span>
+                          {st.phone ? (
+                            <a
+                              href={`tel:${st.phone.replace(/[^\d+]/g, "")}`}
+                              title={`Call ${st.guardian_name || st.father_name || st.full_name} (${st.phone})`}
+                              aria-label={`Call guardian of ${st.full_name}`}
+                              className="inline-flex items-center justify-center rounded-full border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[11px] leading-none text-emerald-700 hover:bg-emerald-100"
+                            >
+                              📞
+                            </a>
                           ) : null}
-                          <option value="yes">Complete</option>
-                          <option value="no">Incomplete</option>
-                        </select>
+                        </span>
                       </td>
-                      <td className="py-2 pr-3">
-                        <select
-                          aria-label={`Book status for ${st.full_name}`}
-                          disabled={isSubmitted || (statuses[st.student_id] ?? "present") === "absent"}
-                          value={
-                            (statuses[st.student_id] ?? "present") === "absent"
-                              ? "na"
-                              : chk.book_completed
-                                ? "yes"
-                                : "no"
-                          }
-                          onChange={(e) =>
-                            setChecks((prev) => ({
-                              ...prev,
-                              [st.student_id]: {
-                                ...chk,
-                                book_completed: e.target.value === "yes",
-                              },
-                            }))
-                          }
-                          className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs disabled:opacity-60"
-                        >
-                          {(statuses[st.student_id] ?? "present") === "absent" ? (
-                            <option value="na">N/A</option>
+                      <td className="py-2 pr-3 align-top">
+                        <div className="flex flex-col gap-1.5">
+                          <select
+                            aria-label={`Homework status for ${st.full_name}`}
+                            disabled={isSubmitted || isAbsent}
+                            value={isAbsent ? "na" : chk.homework_completed ? "yes" : "no"}
+                            onChange={(e) =>
+                              setChecks((prev) => ({
+                                ...prev,
+                                [st.student_id]: {
+                                  ...chk,
+                                  homework_completed: e.target.value === "yes",
+                                  homework_remark:
+                                    e.target.value === "yes" ? "" : chk.homework_remark,
+                                },
+                              }))
+                            }
+                            className="w-32 rounded-md border border-slate-300 bg-white px-2 py-1 text-xs disabled:opacity-60"
+                          >
+                            {isAbsent ? <option value="na">N/A</option> : null}
+                            <option value="yes">Complete</option>
+                            <option value="no">Incomplete</option>
+                          </select>
+                          {!isAbsent && !chk.homework_completed ? (
+                            <input
+                              type="text"
+                              required
+                              aria-label={`Homework incomplete detail for ${st.full_name}`}
+                              disabled={isSubmitted}
+                              placeholder="Which HW incomplete? *"
+                              value={chk.homework_remark}
+                              onChange={(e) =>
+                                setChecks((prev) => ({
+                                  ...prev,
+                                  [st.student_id]: {
+                                    ...chk,
+                                    homework_remark: e.target.value,
+                                  },
+                                }))
+                              }
+                              className={`w-44 rounded-md border px-2 py-1 text-xs disabled:opacity-60 ${
+                                !chk.homework_remark.trim() && !isSubmitted
+                                  ? "border-rose-400 bg-rose-50/40"
+                                  : "border-slate-300 bg-white"
+                              }`}
+                            />
                           ) : null}
-                          <option value="yes">Complete</option>
-                          <option value="no">Incomplete</option>
-                        </select>
+                        </div>
                       </td>
-                      <td className="py-2 pr-3">
-                        <select
-                          aria-label={`Uniform status for ${st.full_name}`}
-                          disabled={isSubmitted || (statuses[st.student_id] ?? "present") === "absent"}
-                          value={
-                            (statuses[st.student_id] ?? "present") === "absent"
-                              ? "na"
-                              : chk.uniform_proper
-                                ? "yes"
-                                : "no"
-                          }
-                          onChange={(e) =>
-                            setChecks((prev) => ({
-                              ...prev,
-                              [st.student_id]: {
-                                ...chk,
-                                uniform_proper: e.target.value === "yes",
-                                uniform_remark:
-                                  e.target.value === "yes" ? "" : chk.uniform_remark,
-                              },
-                            }))
-                          }
-                          className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs disabled:opacity-60"
-                        >
-                          {(statuses[st.student_id] ?? "present") === "absent" ? (
-                            <option value="na">N/A</option>
+                      <td className="py-2 pr-3 align-top">
+                        <div className="flex flex-col gap-1.5">
+                          <select
+                            aria-label={`Book status for ${st.full_name}`}
+                            disabled={isSubmitted || isAbsent}
+                            value={isAbsent ? "na" : chk.book_completed ? "yes" : "no"}
+                            onChange={(e) =>
+                              setChecks((prev) => ({
+                                ...prev,
+                                [st.student_id]: {
+                                  ...chk,
+                                  book_completed: e.target.value === "yes",
+                                  book_remark:
+                                    e.target.value === "yes" ? "" : chk.book_remark,
+                                },
+                              }))
+                            }
+                            className="w-32 rounded-md border border-slate-300 bg-white px-2 py-1 text-xs disabled:opacity-60"
+                          >
+                            {isAbsent ? <option value="na">N/A</option> : null}
+                            <option value="yes">Complete</option>
+                            <option value="no">Incomplete</option>
+                          </select>
+                          {!isAbsent && !chk.book_completed ? (
+                            <input
+                              type="text"
+                              required
+                              aria-label={`Book incomplete detail for ${st.full_name}`}
+                              disabled={isSubmitted}
+                              placeholder="Which book/notebook? *"
+                              value={chk.book_remark}
+                              onChange={(e) =>
+                                setChecks((prev) => ({
+                                  ...prev,
+                                  [st.student_id]: {
+                                    ...chk,
+                                    book_remark: e.target.value,
+                                  },
+                                }))
+                              }
+                              className={`w-44 rounded-md border px-2 py-1 text-xs disabled:opacity-60 ${
+                                !chk.book_remark.trim() && !isSubmitted
+                                  ? "border-rose-400 bg-rose-50/40"
+                                  : "border-slate-300 bg-white"
+                              }`}
+                            />
                           ) : null}
-                          <option value="yes">Proper</option>
-                          <option value="no">Improper</option>
-                        </select>
+                        </div>
                       </td>
-                      <td className="py-2 pr-3">
-                        <input
-                          type="text"
-                          aria-label={`Uniform remark for ${st.full_name}`}
-                          disabled={
-                            isSubmitted ||
-                            (statuses[st.student_id] ?? "present") === "absent" ||
-                            chk.uniform_proper
-                          }
-                          placeholder={
-                            (statuses[st.student_id] ?? "present") === "absent"
-                              ? "N/A"
-                              : chk.uniform_proper
-                                ? "Proper uniform"
-                                : "What is wrong with uniform?"
-                          }
-                          value={
-                            (statuses[st.student_id] ?? "present") === "absent"
-                              ? "N/A"
-                              : chk.uniform_remark
-                          }
-                          onChange={(e) =>
-                            setChecks((prev) => ({
-                              ...prev,
-                              [st.student_id]: {
-                                ...chk,
-                                uniform_remark: e.target.value,
-                              },
-                            }))
-                          }
-                          className="w-44 rounded-md border border-slate-300 bg-white px-2 py-1 text-xs disabled:opacity-50"
-                        />
+                      <td className="py-2 pr-3 align-top">
+                        <div className="flex flex-col gap-1.5">
+                          <select
+                            aria-label={`Uniform status for ${st.full_name}`}
+                            disabled={isSubmitted || isAbsent}
+                            value={isAbsent ? "na" : chk.uniform_proper ? "yes" : "no"}
+                            onChange={(e) =>
+                              setChecks((prev) => ({
+                                ...prev,
+                                [st.student_id]: {
+                                  ...chk,
+                                  uniform_proper: e.target.value === "yes",
+                                  uniform_remark:
+                                    e.target.value === "yes" ? "" : chk.uniform_remark,
+                                },
+                              }))
+                            }
+                            className="w-32 rounded-md border border-slate-300 bg-white px-2 py-1 text-xs disabled:opacity-60"
+                          >
+                            {isAbsent ? <option value="na">N/A</option> : null}
+                            <option value="yes">Proper</option>
+                            <option value="no">Improper</option>
+                          </select>
+                          {!isAbsent && !chk.uniform_proper ? (
+                            <input
+                              type="text"
+                              required
+                              aria-label={`Uniform remark for ${st.full_name}`}
+                              disabled={isSubmitted}
+                              placeholder="Uniform/hygiene issue? *"
+                              value={chk.uniform_remark}
+                              onChange={(e) =>
+                                setChecks((prev) => ({
+                                  ...prev,
+                                  [st.student_id]: {
+                                    ...chk,
+                                    uniform_remark: e.target.value,
+                                  },
+                                }))
+                              }
+                              className={`w-44 rounded-md border px-2 py-1 text-xs disabled:opacity-60 ${
+                                !chk.uniform_remark.trim() && !isSubmitted
+                                  ? "border-rose-400 bg-rose-50/40"
+                                  : "border-slate-300 bg-white"
+                              }`}
+                            />
+                          ) : null}
+                        </div>
                       </td>
-                      <td className="py-2 text-right">
+                      <td className="py-2 align-top text-right">
                         <select
                           aria-label={`Attendance status for ${st.full_name}`}
                           disabled={isSubmitted}
@@ -612,7 +694,9 @@ export function TeacherWorkspace() {
                                 ...prev,
                                 [st.student_id]: {
                                   homework_completed: false,
+                                  homework_remark: prev[st.student_id]?.homework_remark ?? "",
                                   book_completed: false,
+                                  book_remark: prev[st.student_id]?.book_remark ?? "",
                                   uniform_proper: false,
                                   uniform_remark:
                                     prev[st.student_id]?.uniform_remark?.trim() || "Absent",
@@ -623,7 +707,9 @@ export function TeacherWorkspace() {
                                 ...prev,
                                 [st.student_id]: {
                                   homework_completed: true,
+                                  homework_remark: "",
                                   book_completed: true,
+                                  book_remark: "",
                                   uniform_proper: true,
                                   uniform_remark:
                                     prev[st.student_id]?.uniform_remark === "Absent"

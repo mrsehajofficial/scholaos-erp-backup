@@ -2480,12 +2480,35 @@ async def dispatch_student_daily_attendance_whatsapp(
         bk_ok = getattr(rec, "book_completed", True) is not False
         uni_ok = getattr(rec, "uniform_proper", True) is not False
         u_rem = str(getattr(rec, "uniform_remark", "") or "").strip()
+        gen_rem = str(getattr(rec, "remarks", "") or "").strip()
+
+        # Parse structured HW:/Book: notes saved inline by attendance UI
+        hw_rem = ""
+        bk_rem = ""
+        extra_rem_parts: list[str] = []
+        if gen_rem:
+            for seg in (p.strip() for p in gen_rem.split("|")):
+                if not seg:
+                    continue
+                if seg.lower().startswith("hw:"):
+                    hw_rem = seg[3:].strip()
+                elif seg.lower().startswith("book:"):
+                    bk_rem = seg[5:].strip()
+                else:
+                    extra_rem_parts.append(seg)
+        extra_rem = " | ".join(extra_rem_parts)
 
         if not is_absent:
             if not hw_ok:
-                issues.append("Homework: Incomplete")
+                issues.append(
+                    f"Homework: Incomplete ({hw_rem})" if hw_rem else "Homework: Incomplete"
+                )
             if not bk_ok:
-                issues.append("Book / Notebook: Incomplete")
+                issues.append(
+                    f"Book / Notebook: Incomplete ({bk_rem})"
+                    if bk_rem
+                    else "Book / Notebook: Incomplete"
+                )
             if not uni_ok:
                 issues.append(
                     f"Uniform & Hygiene: Improper ({u_rem})"
@@ -2496,20 +2519,33 @@ async def dispatch_student_daily_attendance_whatsapp(
         if not issues:
             continue
 
-        gen_rem = str(getattr(rec, "remarks", "") or "").strip()
-        if gen_rem:
-            issues.append(f"Remark: {gen_rem}")
+        if extra_rem:
+            issues.append(f"Remark: {extra_rem}")
 
         if is_absent:
             hw_label = "N/A"
             bk_label = "N/A"
             uni_label = "N/A"
-            rem_label = gen_rem or "Absent"
+            rem_label = extra_rem or "Absent"
         else:
-            hw_label = "Complete" if hw_ok else "Incomplete"
-            bk_label = "Complete" if bk_ok else "Incomplete"
+            hw_label = (
+                "Complete"
+                if hw_ok
+                else (f"Incomplete ({hw_rem})" if hw_rem else "Incomplete")
+            )
+            bk_label = (
+                "Complete"
+                if bk_ok
+                else (f"Incomplete ({bk_rem})" if bk_rem else "Incomplete")
+            )
             uni_label = "Proper" if uni_ok else (f"Improper ({u_rem})" if u_rem else "Improper")
-            rem_label = gen_rem or (u_rem if not uni_ok else "None")
+            rem_parts = [
+                f"HW: {hw_rem}" if (not hw_ok and hw_rem) else "",
+                f"Book: {bk_rem}" if (not bk_ok and bk_rem) else "",
+                f"Uniform: {u_rem}" if (not uni_ok and u_rem) else "",
+                extra_rem,
+            ]
+            rem_label = " | ".join(p for p in rem_parts if p) or "None"
 
         phones = extract_all_whatsapp_phones(st.phone, cc) or extract_all_whatsapp_phones(
             st.guardian_emergency_phone, cc
