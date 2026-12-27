@@ -336,6 +336,109 @@ async def decide_central_approval(
             for r in rows:
                 r.approval_status = new_status
 
+            if approve and rows:
+                try:
+                    from app.modules.academics.homework_whatsapp import (
+                        _append_dispatch_log,
+                        extract_all_whatsapp_phones,
+                        read_hw_whatsapp_config,
+                        send_whatsapp_template_batch,
+                    )
+                    from app.modules.academics.models import SchoolClass, Section, Student
+                    from app.modules.schools.models import School, SchoolSettings
+
+                    s_row = (
+                        await session.execute(
+                            select(SchoolSettings).where(SchoolSettings.school_id == school_id)
+                        )
+                    ).scalar_one_or_none()
+                    cfg = read_hw_whatsapp_config(s_row) if s_row else {}
+                    if cfg.get("enabled"):
+                        school = (
+                            await session.execute(select(School).where(School.id == school_id))
+                        ).scalar_one_or_none()
+                        school_name = school.name if school else "School"
+                        cc = cfg["default_country_code"]
+                        tpl_name = str(
+                            cfg.get("tpl_student_daily_alert") or "erp_student_daily_alert_v2"
+                        )
+                        for r in rows:
+                            st = (
+                                await session.execute(
+                                    select(Student).where(
+                                        Student.school_id == school_id,
+                                        Student.id == r.student_id,
+                                    )
+                                )
+                            ).scalar_one_or_none()
+                            if st is None:
+                                continue
+                            sec_label = "Class"
+                            if r.section_id:
+                                sr = (
+                                    await session.execute(
+                                        select(SchoolClass.name, Section.name)
+                                        .select_from(Section)
+                                        .join(SchoolClass, SchoolClass.id == Section.class_id)
+                                        .where(
+                                            Section.school_id == school_id,
+                                            Section.id == r.section_id,
+                                        )
+                                    )
+                                ).first()
+                                if sr:
+                                    sec_label = f"{sr[0]} - {sr[1]}"
+                            raw_phone = " ".join(
+                                str(x or "")
+                                for x in (
+                                    getattr(st, "phone", None),
+                                    getattr(st, "guardian_emergency_phone", None),
+                                )
+                            )
+                            phones = extract_all_whatsapp_phones(raw_phone, cc)
+                            dt_str = r.observed_date.strftime("%d %b %Y")
+                            cat_label = str(r.category or "").replace("_", " ").title()
+                            eval_label = str(r.evaluation_type or "").replace("_", " ").title()
+                            summary = (
+                                f"Behaviour ({eval_label} - {cat_label}): "
+                                f"{r.title or 'Observation'}"
+                                f"{f' | Remark: {r.remarks}' if r.remarks else ''}"
+                            )
+                            res = await send_whatsapp_template_batch(
+                                cfg,
+                                phones,
+                                template_name=tpl_name,
+                                body_params=[
+                                    st.full_name,
+                                    sec_label,
+                                    dt_str,
+                                    summary[:800],
+                                    school_name,
+                                ],
+                                fallback_text=(
+                                    f"*{school_name} — Behaviour Update*\n\n"
+                                    f"Student: *{st.full_name}* ({sec_label})\n"
+                                    f"Date: *{dt_str}*\n{summary}"
+                                ),
+                            )
+                            _append_dispatch_log(
+                                cfg,
+                                kind="behaviour_approval_alert",
+                                section_label=sec_label,
+                                subject_name=cat_label,
+                                teacher_name=st.full_name[:80],
+                                batch_res=res,
+                                preview_text=summary[:250],
+                            )
+                        from sqlalchemy.orm.attributes import flag_modified
+
+                        nd = dict(s_row.notification_defaults or {})
+                        nd["homework_whatsapp"] = cfg
+                        s_row.notification_defaults = nd
+                        flag_modified(s_row, "notification_defaults")
+                except Exception:  # noqa: BLE001
+                    pass
+
     elif req.request_type == "fee_concession" and approve:
         inv = (
             await session.execute(
