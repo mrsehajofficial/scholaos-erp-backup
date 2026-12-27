@@ -230,7 +230,7 @@ async def mark_student_attendance(
     try:
         from sqlalchemy.orm.attributes import flag_modified
 
-        from app.modules.schools.models import SchoolSettings
+        from app.modules.tenancy.models import SchoolSettings
 
         settings_obj = (
             await session.execute(
@@ -275,7 +275,7 @@ async def get_student_attendance_draft(
     session: AsyncSession = Depends(get_db),
 ) -> AttendanceDraftResponse:
     """Fetch the editable morning attendance draft for today (before Final Submit & Lock)."""
-    from app.modules.schools.models import SchoolSettings
+    from app.modules.tenancy.models import SchoolSettings
 
     principal, access = auth
     school_id = _require_school(principal)
@@ -319,7 +319,7 @@ async def save_student_attendance_draft(
 
     from sqlalchemy.orm.attributes import flag_modified
 
-    from app.modules.schools.models import SchoolSettings
+    from app.modules.tenancy.models import SchoolSettings
 
     principal, access = auth
     school_id = _require_school(principal)
