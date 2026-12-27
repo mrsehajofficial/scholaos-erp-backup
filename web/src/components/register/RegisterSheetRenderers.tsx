@@ -2029,6 +2029,18 @@ export function ExamResultsSheetEditor({
 
   const setExtra = (studentId: string, key: string, val: string) => {
     if (!canEdit) return;
+    if (key === "foundation") {
+      const trimmed = val.trim();
+      if (trimmed && trimmed.toUpperCase() !== "AB") {
+        const isPartialAb = "AB".startsWith(trimmed.toUpperCase());
+        if (!isPartialAb) {
+          const num = Number(trimmed);
+          if (Number.isNaN(num) || num < 0 || num > 100) {
+            return;
+          }
+        }
+      }
+    }
     const prev = entries[studentId] ?? {};
     onChangeEntries({
       ...entries,
@@ -2248,10 +2260,7 @@ export function ExamResultsSheetEditor({
                           [
                             ["gk", "G.K."],
                             ["comp", "Computer"],
-                            ["f_eng", "Found. Eng"],
-                            ["f_math", "Found. Math"],
-                            ["f_sci", "Found. Sci"],
-                            ["f_sst", "Found. S.St"],
+                            ["foundation", "Foundation (100)"],
                           ] as const
                         ).map(([k, lbl]) => (
                           <div key={k}>
@@ -2262,13 +2271,23 @@ export function ExamResultsSheetEditor({
                               type="text"
                               disabled={!canEdit}
                               value={row.extra?.[k] ?? ""}
-                              placeholder="—"
+                              placeholder={k === "foundation" ? "0–100" : "—"}
                               onChange={(e) => setExtra(st.student_id, k, e.target.value)}
                               className="h-9 w-full rounded-lg border border-slate-200 px-2 text-base font-semibold"
                             />
                           </div>
                         ))}
                       </div>
+                      {(() => {
+                        const fRaw = (row.extra?.foundation ?? "").trim();
+                        const fNum = Number(fRaw);
+                        const hasF = Boolean(fRaw && fRaw.toUpperCase() !== "AB" && !Number.isNaN(fNum));
+                        return hasF ? (
+                          <div className="flex justify-end">
+                            <Badge tone="blue">Foundation %: {fNum.toFixed(1)}%</Badge>
+                          </div>
+                        ) : null;
+                      })()}
                     </div>
                   );
                 })}
@@ -2317,7 +2336,7 @@ export function ExamResultsSheetEditor({
                   <th rowSpan={2} className="bg-amber-50 px-2 py-1.5 text-center min-w-[60px]">
                     Rank
                   </th>
-                  <th colSpan={4} className="border-l border-slate-200 px-2 py-1.5 text-center">
+                  <th colSpan={2} className="border-l border-slate-200 px-2 py-1.5 text-center">
                     Foundation
                   </th>
                 </tr>
@@ -2331,10 +2350,10 @@ export function ExamResultsSheetEditor({
                       </th>
                     </React.Fragment>
                   ))}
-                  <th className="border-l border-slate-200 px-1.5 py-1 text-center">Eng</th>
-                  <th className="px-1.5 py-1 text-center">Math</th>
-                  <th className="px-1.5 py-1 text-center">Sci</th>
-                  <th className="px-1.5 py-1 text-center">S.St</th>
+                  <th className="border-l border-slate-200 px-2 py-1 text-center">(100)</th>
+                  <th className="bg-indigo-50/70 px-2 py-1 text-center font-bold text-indigo-800">
+                    Found. %
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -2417,18 +2436,36 @@ export function ExamResultsSheetEditor({
                       <td className="bg-amber-50/40 px-2 py-1.5 text-center">
                         <RankBadge rank={ranks[st.student_id] ?? null} />
                       </td>
-                      {(["f_eng", "f_math", "f_sci", "f_sst"] as const).map((fk) => (
-                        <td key={fk} className="px-1 py-1 text-center">
-                          <input
-                            type="text"
-                            disabled={!canEdit}
-                            value={row.extra?.[fk] ?? ""}
-                            placeholder="—"
-                            onChange={(e) => setExtra(st.student_id, fk, e.target.value)}
-                            className="h-7 w-12 rounded border border-slate-200 text-center text-xs"
-                          />
-                        </td>
-                      ))}
+                      {(() => {
+                        const fRaw = (row.extra?.foundation ?? "").trim();
+                        const fNum = Number(fRaw);
+                        const isAb = fRaw.toUpperCase() === "AB";
+                        const hasF = Boolean(fRaw && !isAb && !Number.isNaN(fNum));
+                        return (
+                          <>
+                            <td className="border-l border-slate-200 px-1 py-1 text-center">
+                              <input
+                                type="text"
+                                disabled={!canEdit}
+                                value={row.extra?.foundation ?? ""}
+                                placeholder="0–100"
+                                title="Foundation marks out of 100"
+                                onChange={(e) =>
+                                  setExtra(st.student_id, "foundation", e.target.value)
+                                }
+                                className={`h-7 w-16 rounded border text-center text-xs font-semibold ${
+                                  isAb
+                                    ? "border-rose-300 bg-rose-50 text-rose-700"
+                                    : "border-slate-200"
+                                }`}
+                              />
+                            </td>
+                            <td className="bg-indigo-50/40 px-2 py-1.5 text-center font-bold text-indigo-800 tabular-nums">
+                              {isAb ? "AB" : hasF ? `${fNum.toFixed(1)}%` : "—"}
+                            </td>
+                          </>
+                        );
+                      })()}
                     </tr>
                   );
                 })}
@@ -2444,10 +2481,7 @@ export function ExamResultsSheetEditor({
                 const extraStats: Record<string, { sum: number; cnt: number }> = {
                   gk: { sum: 0, cnt: 0 },
                   comp: { sum: 0, cnt: 0 },
-                  f_eng: { sum: 0, cnt: 0 },
-                  f_math: { sum: 0, cnt: 0 },
-                  f_sci: { sum: 0, cnt: 0 },
-                  f_sst: { sum: 0, cnt: 0 },
+                  foundation: { sum: 0, cnt: 0 },
                 };
                 let grandSum = 0;
                 let grandCnt = 0;
@@ -2476,7 +2510,7 @@ export function ExamResultsSheetEditor({
                       subStats[col.id].tCnt += 1;
                     }
                   }
-                  for (const k of ["gk", "comp", "f_eng", "f_math", "f_sci", "f_sst"] as const) {
+                  for (const k of ["gk", "comp", "foundation"] as const) {
                     const raw = String(row.extra?.[k] ?? "").trim();
                     const n = Number(raw);
                     if (raw && raw.toUpperCase() !== "AB" && !Number.isNaN(n)) {
@@ -2530,11 +2564,12 @@ export function ExamResultsSheetEditor({
                       </td>
                       <td className="bg-blue-50/70 px-2 py-1.5 text-center text-slate-400">—</td>
                       <td className="bg-amber-50/40 px-2 py-1.5 text-center text-slate-400">—</td>
-                      {(["f_eng", "f_math", "f_sci", "f_sst"] as const).map((fk) => (
-                        <td key={`${fk}-tot`} className="px-1 py-1.5 text-center tabular-nums">
-                          {extraStats[fk].cnt > 0 ? Number(extraStats[fk].sum.toFixed(1)) : "—"}
-                        </td>
-                      ))}
+                      <td className="border-l border-slate-200 px-1 py-1.5 text-center tabular-nums">
+                        {extraStats.foundation.cnt > 0
+                          ? Number(extraStats.foundation.sum.toFixed(1))
+                          : "—"}
+                      </td>
+                      <td className="bg-indigo-50/60 px-2 py-1.5 text-center text-slate-400">—</td>
                     </tr>
                     <tr className="border-t border-slate-200 bg-blue-50/60 text-[11px] font-bold text-blue-950">
                       <td
@@ -2571,11 +2606,16 @@ export function ExamResultsSheetEditor({
                         {pctCnt > 0 ? `${(pctSum / pctCnt).toFixed(1)}%` : "—"}
                       </td>
                       <td className="bg-amber-50/40 px-2 py-1.5 text-center text-slate-400">—</td>
-                      {(["f_eng", "f_math", "f_sci", "f_sst"] as const).map((fk) => (
-                        <td key={`${fk}-avg`} className="px-1 py-1.5 text-center tabular-nums">
-                          {extraStats[fk].cnt > 0 ? (extraStats[fk].sum / extraStats[fk].cnt).toFixed(1) : "—"}
-                        </td>
-                      ))}
+                      <td className="border-l border-slate-200 px-1 py-1.5 text-center tabular-nums">
+                        {extraStats.foundation.cnt > 0
+                          ? (extraStats.foundation.sum / extraStats.foundation.cnt).toFixed(1)
+                          : "—"}
+                      </td>
+                      <td className="bg-indigo-100/70 px-2 py-1.5 text-center font-extrabold text-indigo-900 tabular-nums">
+                        {extraStats.foundation.cnt > 0
+                          ? `${(extraStats.foundation.sum / extraStats.foundation.cnt).toFixed(1)}%`
+                          : "—"}
+                      </td>
                     </tr>
                   </tfoot>
                 );

@@ -481,7 +481,11 @@ async def list_accessible_subject_diaries(
                 "general_minutes_sheet": general_minutes,
                 "allocations": [],
             }
-        stmt = stmt.where(ClassSubject.teacher_id == my_teacher.id)
+        # Show all subjects the teacher teaches PLUS all subjects in sections they are Incharge of
+        stmt = stmt.where(
+            (ClassSubject.teacher_id == my_teacher.id)
+            | (Section.class_teacher_id == my_teacher.id)
+        )
 
     rows = (await session.execute(stmt)).all()
     if not rows:
