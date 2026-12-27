@@ -14,6 +14,21 @@ import React, { useCallback, useEffect, useState } from "react";
 import { Alert, Badge, Button, Card, Input, PageHeader, Select } from "@/components/ui/primitives";
 import { apiRequest } from "@/lib/api-client";
 
+const DEFAULT_BELL_PERIODS = [
+  { label: "Assembly", start_time: "09:10", end_time: "09:50", is_break: true },
+  { label: "Test", start_time: "09:50", end_time: "10:20", is_break: false },
+  { label: "I Lecture", start_time: "10:20", end_time: "10:50", is_break: false },
+  { label: "II Lecture", start_time: "10:50", end_time: "11:20", is_break: false },
+  { label: "III Lecture", start_time: "11:20", end_time: "11:50", is_break: false },
+  { label: "Recess", start_time: "11:50", end_time: "12:05", is_break: true },
+  { label: "IV Lecture", start_time: "12:05", end_time: "12:35", is_break: false },
+  { label: "V Lecture", start_time: "12:35", end_time: "13:05", is_break: false },
+  { label: "VI Lecture", start_time: "13:05", end_time: "13:35", is_break: false },
+  { label: "VII Lecture", start_time: "13:35", end_time: "14:05", is_break: false },
+  { label: "Diary Lecture", start_time: "14:05", end_time: "14:10", is_break: false },
+  { label: "VIII Lecture", start_time: "14:10", end_time: "14:35", is_break: false },
+];
+
 interface TeacherAvailability {
   teacher_id: string;
   full_name: string;
@@ -142,23 +157,43 @@ export function TeacherAdjustmentSection() {
   const [manualSectionId, setManualSectionId] = useState("");
   const [manualSubject, setManualSubject] = useState("");
   const [manualPeriodLabel, setManualPeriodLabel] = useState("");
-  const [manualStart, setManualStart] = useState("09:00");
-  const [manualEnd, setManualEnd] = useState("09:40");
+  const [manualStart, setManualStart] = useState("09:50");
+  const [manualEnd, setManualEnd] = useState("10:20");
+  const [bellPeriods, setBellPeriods] = useState(DEFAULT_BELL_PERIODS);
   const [manualSubId, setManualSubId] = useState("");
   const [manualNotes, setManualNotes] = useState("");
   const [manualFreeData, setManualFreeData] = useState<FreeTeachersResponse | null>(null);
   const [loadingFree, setLoadingFree] = useState(false);
 
+  useEffect(() => {
+    apiRequest<{ periods: typeof DEFAULT_BELL_PERIODS }>("/academics/bell-schedule")
+      .then((res) => {
+        if (res.periods && res.periods.length > 0) setBellPeriods(res.periods);
+      })
+      .catch(() => undefined);
+  }, []);
+
+  function getPeriodLabelForSlot(startTime: string, endTime: string, fallbackIndex = -1): string {
+    const st = startTime.slice(0, 5);
+    const et = endTime.slice(0, 5);
+    const match = bellPeriods.find(
+      (p) => p.start_time.slice(0, 5) === st && p.end_time.slice(0, 5) === et,
+    );
+    if (match) return match.label;
+    return fallbackIndex >= 0 ? `Lecture ${fallbackIndex + 1}` : "";
+  }
+
   const selectedTeacherSlots = manualAbsentId
     ? (board?.teacher_slots?.[manualAbsentId] ?? [])
     : [];
 
-  function applyTeacherSlot(slot: TeacherScheduleSlot) {
+  function applyTeacherSlot(slot: TeacherScheduleSlot, fallbackIndex = -1) {
     setManualSlotId(slot.timetable_slot_id);
     setManualSectionId(slot.section_id);
     setManualSubject(slot.subject_name);
     setManualStart(slot.start_time);
     setManualEnd(slot.end_time);
+    setManualPeriodLabel(getPeriodLabelForSlot(slot.start_time, slot.end_time, fallbackIndex));
     setManualSubId("");
   }
 
@@ -167,10 +202,12 @@ export function TeacherAdjustmentSection() {
     setManualSubId("");
     const tSlots = tid ? (board?.teacher_slots?.[tid] ?? []) : [];
     if (tSlots.length > 0) {
-      const firstUncovered = tSlots.find((s) => !s.already_assigned_to) ?? tSlots[0];
-      applyTeacherSlot(firstUncovered);
+      const firstUncoveredIdx = tSlots.findIndex((s) => !s.already_assigned_to);
+      const pickIdx = firstUncoveredIdx >= 0 ? firstUncoveredIdx : 0;
+      applyTeacherSlot(tSlots[pickIdx], pickIdx);
     } else {
       setManualSlotId("");
+      setManualPeriodLabel("");
     }
   }
 
@@ -633,13 +670,14 @@ export function TeacherAdjustmentSection() {
                     {selectedTeacherSlots.length === 1 ? "" : "s"}) — click a lecture to auto-fill timing &amp; free teachers:
                   </div>
                   <div className="flex flex-wrap gap-2">
-                    {selectedTeacherSlots.map((sl) => {
+                    {selectedTeacherSlots.map((sl, idx) => {
                       const active = manualSlotId === sl.timetable_slot_id;
+                      const lecLabel = getPeriodLabelForSlot(sl.start_time, sl.end_time, idx);
                       return (
                         <button
                           key={sl.timetable_slot_id}
                           type="button"
-                          onClick={() => applyTeacherSlot(sl)}
+                          onClick={() => applyTeacherSlot(sl, idx)}
                           className={`rounded-lg border px-3 py-1.5 text-left text-xs transition ${
                             active
                               ? "border-indigo-600 bg-indigo-600 text-white shadow-sm"
@@ -647,6 +685,7 @@ export function TeacherAdjustmentSection() {
                           }`}
                         >
                           <div className="font-semibold tabular-nums">
+                            {lecLabel ? `${lecLabel} • ` : ""}
                             {sl.start_time} – {sl.end_time}
                           </div>
                           <div className={active ? "text-indigo-100" : "text-slate-500"}>
