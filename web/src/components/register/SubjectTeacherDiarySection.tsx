@@ -1701,13 +1701,49 @@ export function SubjectTeacherDiarySection() {
                           {((draft.columns_json as TestColumnDef[]) ?? []).map((col) => {
                             const val = stScores[col.id] ?? "";
                             const absent = isAbsentMark(val);
+                            const maxNum = evaluateSplitMarks(col.max_marks);
+                            const gotNum = !absent ? evaluateSplitMarks(val) : null;
+                            const isOverMax =
+                              !absent &&
+                              gotNum !== null &&
+                              maxNum !== null &&
+                              maxNum > 0 &&
+                              gotNum > maxNum;
                             return (
                               <td key={col.id} className="border border-slate-800 p-0">
                                 <input
                                   type="text"
                                   disabled={!canEdit}
                                   value={val}
+                                  title={
+                                    isOverMax
+                                      ? `Exceeds max marks (${maxNum})`
+                                      : maxNum !== null && maxNum > 0
+                                        ? `Max ${maxNum}`
+                                        : undefined
+                                  }
                                   onChange={(e) => {
+                                    const nextVal = e.target.value;
+                                    const trimmed = nextVal.trim();
+                                    if (trimmed && !isAbsentMark(trimmed)) {
+                                      const isPartialAb = "AB".startsWith(trimmed.toUpperCase());
+                                      const nextNum = !isPartialAb
+                                        ? evaluateSplitMarks(trimmed)
+                                        : null;
+                                      if (nextNum !== null) {
+                                        if (nextNum < 0) {
+                                          setError("Marks cannot be negative.");
+                                          return;
+                                        }
+                                        if (maxNum !== null && maxNum > 0 && nextNum > maxNum) {
+                                          setError(
+                                            `Marks cannot exceed Max ${maxNum} for ${col.chapter || "this test"}.`,
+                                          );
+                                          return;
+                                        }
+                                      }
+                                    }
+                                    setError(null);
                                     const entries = {
                                       ...(draft.entries_json as Record<
                                         string,
@@ -1716,15 +1752,15 @@ export function SubjectTeacherDiarySection() {
                                     };
                                     entries[st.student_id] = {
                                       ...(entries[st.student_id] ?? {}),
-                                      [col.id]: e.target.value,
+                                      [col.id]: nextVal,
                                     };
                                     setDraft({ ...draft, entries_json: entries });
                                     setDirty(true);
                                   }}
                                   placeholder="—"
                                   className={`h-8 w-full px-1.5 text-center text-xs tabular-nums focus:bg-blue-50/60 focus:outline-none ${
-                                    absent
-                                      ? "bg-rose-50/70 font-extrabold text-rose-600"
+                                    absent || isOverMax
+                                      ? "bg-rose-50/80 font-extrabold text-rose-600"
                                       : "bg-transparent font-medium text-slate-900"
                                   }`}
                                 />
@@ -1949,6 +1985,14 @@ export function SubjectTeacherDiarySection() {
                             const absent = isAbsentMark(val);
                             const splitSum =
                               val.includes("+") && !absent ? evaluateSplitMarks(val) : null;
+                            const maxNum = evaluateSplitMarks(maxMap[col.key] ?? col.defaultMax);
+                            const gotNum = !absent ? evaluateSplitMarks(val) : null;
+                            const isOverMax =
+                              !absent &&
+                              gotNum !== null &&
+                              maxNum !== null &&
+                              maxNum > 0 &&
+                              gotNum > maxNum;
                             return (
                               <td key={col.key} className="border border-slate-800 p-0">
                                 <div className="relative flex items-center">
@@ -1956,7 +2000,35 @@ export function SubjectTeacherDiarySection() {
                                     type="text"
                                     disabled={!canEdit}
                                     value={val}
+                                    title={
+                                      isOverMax
+                                        ? `Exceeds max marks (${maxNum})`
+                                        : maxNum !== null && maxNum > 0
+                                          ? `Max ${maxNum}`
+                                          : undefined
+                                    }
                                     onChange={(e) => {
+                                      const nextVal = e.target.value;
+                                      const trimmed = nextVal.trim();
+                                      if (trimmed && !isAbsentMark(trimmed)) {
+                                        const isPartialAb = "AB".startsWith(trimmed.toUpperCase());
+                                        const nextNum = !isPartialAb
+                                          ? evaluateSplitMarks(trimmed)
+                                          : null;
+                                        if (nextNum !== null) {
+                                          if (nextNum < 0) {
+                                            setError("Marks cannot be negative.");
+                                            return;
+                                          }
+                                          if (maxNum !== null && maxNum > 0 && nextNum > maxNum) {
+                                            setError(
+                                              `Marks cannot exceed Max ${maxNum} for ${col.label}.`,
+                                            );
+                                            return;
+                                          }
+                                        }
+                                      }
+                                      setError(null);
                                       const entries = {
                                         ...(draft.entries_json as Record<
                                           string,
@@ -1965,15 +2037,15 @@ export function SubjectTeacherDiarySection() {
                                       };
                                       entries[st.student_id] = {
                                         ...(entries[st.student_id] ?? {}),
-                                        [col.key]: e.target.value,
+                                        [col.key]: nextVal,
                                       };
                                       setDraft({ ...draft, entries_json: entries });
                                       setDirty(true);
                                     }}
                                     placeholder="—"
                                     className={`h-8 w-full px-1.5 text-center text-xs tabular-nums focus:bg-blue-50/60 focus:outline-none ${
-                                      absent
-                                        ? "bg-rose-50/70 font-extrabold text-rose-600"
+                                      absent || isOverMax
+                                        ? "bg-rose-50/80 font-extrabold text-rose-600"
                                         : "bg-transparent font-medium text-slate-900"
                                     }`}
                                   />

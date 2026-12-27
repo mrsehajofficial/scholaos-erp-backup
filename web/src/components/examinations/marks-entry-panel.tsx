@@ -1108,12 +1108,24 @@ export function MarksEntryPanel({
                                 step="0.01"
                                 disabled={row.status !== "present"}
                                 value={row.status === "present" ? row.marks : ""}
-                                onChange={(e) =>
+                                onChange={(e) => {
+                                  const raw = e.target.value;
+                                  const maxAllowed = Number(maxMarks || 100);
+                                  if (raw.trim() !== "") {
+                                    const num = Number(raw);
+                                    if (!Number.isNaN(num) && (num < 0 || (maxAllowed > 0 && num > maxAllowed))) {
+                                      setError(
+                                        `Marks for ${sub.name} must be between 0 and Max ${maxAllowed}.`,
+                                      );
+                                      return;
+                                    }
+                                  }
+                                  setError(null);
                                   setSubjectEntries((prev) => ({
                                     ...prev,
-                                    [sub.id]: { ...row, marks: e.target.value },
-                                  }))
-                                }
+                                    [sub.id]: { ...row, marks: raw },
+                                  }));
+                                }}
                                 placeholder={
                                   row.status === "present"
                                     ? `0 - ${maxMarks || 100} (optional)`
@@ -1464,12 +1476,27 @@ export function MarksEntryPanel({
                                     step="0.01"
                                     disabled={isLocked || cell.status !== "present"}
                                     value={cell.status === "present" ? cell.marks : ""}
-                                    onChange={(e) =>
+                                    onChange={(e) => {
+                                      const raw = e.target.value;
+                                      const maxAllowed = Number(sub.max_marks);
+                                      if (raw.trim() !== "") {
+                                        const num = Number(raw);
+                                        if (
+                                          !Number.isNaN(num) &&
+                                          (num < 0 || (maxAllowed > 0 && num > maxAllowed))
+                                        ) {
+                                          setError(
+                                            `Marks for ${st.full_name} (${sub.subject_name}) must be between 0 and Max ${maxAllowed}.`,
+                                          );
+                                          return;
+                                        }
+                                      }
+                                      setError(null);
                                       setMatrixCells((prev) => ({
                                         ...prev,
-                                        [cellKey]: { ...cell, marks: e.target.value },
-                                      }))
-                                    }
+                                        [cellKey]: { ...cell, marks: raw },
+                                      }));
+                                    }}
                                     placeholder={
                                       cell.status === "present" ? "—" : cell.status.toUpperCase()
                                     }
