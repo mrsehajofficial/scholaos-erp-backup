@@ -219,9 +219,111 @@ async def list_all_approvals(
         item["requested_by_name"] = names.get(req_uid) if req_uid else None
         item["reviewed_by_name"] = names.get(rev_uid) if rev_uid else None
 
+    # Enrich student_info & exact reasons for behaviour_record requests (single & batch!)
+    beh_rec_ids: set[uuid.UUID] = set()
+    for item in items:
+        if item.get("target_table") == "student_behaviour_records":
+            pj = item.get("payload_json") or {}
+            for rid in pj.get("record_ids") or []:
+                with contextlib.suppress(ValueError):
+                    beh_rec_ids.add(uuid.UUID(str(rid)))
+            if item.get("target_id"):
+                with contextlib.suppress(ValueError):
+                    beh_rec_ids.add(uuid.UUID(str(item["target_id"])))
+
+    if beh_rec_ids:
+        from app.modules.academics.models import Enrollment, Student, StudentBehaviourRecord
+
+        beh_rows = (
+            await session.execute(
+                select(
+                    StudentBehaviourRecord,
+                    Student.full_name,
+                    Student.admission_no,
+                    Student.father_name,
+                    Student.phone,
+                )
+                .join(Student, Student.id == StudentBehaviourRecord.student_id)
+                .where(
+                    StudentBehaviourRecord.school_id == school_id,
+                    StudentBehaviourRecord.id.in_(beh_rec_ids),
+                )
+            )
+        ).all()
+        beh_sids = {rec.student_id for rec, *_ in beh_rows}
+        beh_enr = (
+            await session.execute(
+                select(Enrollment.student_id, SchoolClass.name, Section.name)
+                .join(Section, Section.id == Enrollment.section_id)
+                .join(SchoolClass, SchoolClass.id == Section.class_id)
+                .where(
+                    Enrollment.school_id == school_id,
+                    Enrollment.student_id.in_(beh_sids),
+                    Enrollment.status == "active",
+                )
+            )
+        ).all() if beh_sids else []
+        beh_cls_map = {str(sid): f"{cn} - {sn}" for sid, cn, sn in beh_enr}
+        beh_map = {
+            str(rec.id): (
+                rec,
+                full_name,
+                adm_no,
+                father_name,
+                phone,
+                beh_cls_map.get(str(rec.student_id)),
+            )
+            for rec, full_name, adm_no, father_name, phone in beh_rows
+        }
+
+        for item in items:
+            if item.get("target_table") != "student_behaviour_records":
+                continue
+            pj = dict(item.get("payload_json") or {})
+            rids = [str(x) for x in (pj.get("record_ids") or [])]
+            if not rids and item.get("target_id"):
+                rids = [str(item["target_id"])]
+            matched = [beh_map[rid] for rid in rids if rid in beh_map]
+            if len(matched) == 1:
+                rec, full_name, adm_no, father_name, phone, cls_lbl = matched[0]
+                item["student_info"] = {
+                    "full_name": full_name,
+                    "admission_no": adm_no,
+                    "class_label": cls_lbl,
+                    "father_name": father_name,
+                    "phone": phone,
+                }
+                pj["student_id"] = str(rec.student_id)
+                pj["observation_title"] = rec.title
+                pj["reason_/_remarks"] = rec.remarks or "—"
+                pj["category"] = rec.category.replace("_", " ").title()
+                pj["evaluation_type"] = rec.evaluation_type.replace("_", " ").title()
+                pj["rating"] = f"{rec.rating} / 5"
+                pj["score_delta"] = f"{rec.score_delta:+d} pts"
+                pj["observed_date"] = rec.observed_date.isoformat()
+                item["payload_json"] = pj
+                if rec.remarks and rec.remarks not in item.get("summary", ""):
+                    item["summary"] = (
+                        f"{item.get('summary', '')} — Reason: {rec.remarks}".strip(" —")
+                    )
+            elif len(matched) > 1:
+                lines = []
+                for rec, full_name, adm_no, _fn, _ph, cls_lbl in matched:
+                    cls_part = f" ({cls_lbl})" if cls_lbl else ""
+                    rem_part = f" — {rec.remarks}" if rec.remarks else ""
+                    lines.append(f"{full_name} [{adm_no}]{cls_part}: {rec.title}{rem_part}")
+                pj["students_&_reasons"] = "\n".join(lines)
+                item["payload_json"] = pj
+                if not item.get("summary") or "Recorded for" in item["summary"]:
+                    item["summary"] = (
+                        f"{len(matched)} students — click View to inspect every student & reason"
+                    )
+
     # Enrich student_info for any approval referencing a student_id in payload_json or target_table
     student_ids: set[uuid.UUID] = set()
     for item in items:
+        if item.get("student_info"):
+            continue
         pj = item.get("payload_json") or {}
         cand = pj.get("student_id") or (
             item.get("target_id") if item.get("target_table") == "students" else None
@@ -269,6 +371,8 @@ async def list_all_approvals(
             }
 
     for item in items:
+        if item.get("student_info"):
+            continue
         pj = item.get("payload_json") or {}
         cand = pj.get("student_id") or (
             item.get("target_id") if item.get("target_table") == "students" else None

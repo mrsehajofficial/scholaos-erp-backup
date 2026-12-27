@@ -689,6 +689,7 @@ async def create_behaviour_entry(
         st_name = (
             await session.execute(select(Student.full_name).where(Student.id == payload.student_id))
         ).scalar_one_or_none() or "Student"
+        remark_part = f" — Reason: {rec.remarks}" if rec.remarks else ""
         await create_approval_request(
             session,
             school_id=school_id,
@@ -696,8 +697,15 @@ async def create_behaviour_entry(
             target_table="student_behaviour_records",
             target_id=rec.id,
             title=f"{st_name}: {rec.title}",
-            summary=f"{rec.evaluation_type} ({rec.category}) on {obs_date.isoformat()}",
-            payload_json={"record_ids": [str(rec.id)]},
+            summary=(
+                f"{rec.evaluation_type} ({rec.category}) on "
+                f"{obs_date.isoformat()}{remark_part}"
+            ),
+            payload_json={
+                "record_ids": [str(rec.id)],
+                "student_id": str(rec.student_id),
+                "remarks": rec.remarks,
+            },
             actor=principal.user,
         )
 
