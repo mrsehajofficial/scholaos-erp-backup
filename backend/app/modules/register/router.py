@@ -147,11 +147,18 @@ async def reset_section_register_sheet(
 
 @router.get("/analytics/school-averages")
 async def get_school_averages_endpoint(
+    happy_calling_sheet_key: str | None = Query(default=None),
+    ptm_sheet_key: str | None = Query(default=None),
     principal: AuthPrincipal = Depends(get_current_principal),
     session: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     """Return per-class and whole-school averages for LDP Skills, Reading, Exams, etc."""
-    return await get_school_register_averages(session, principal)
+    return await get_school_register_averages(
+        session,
+        principal,
+        happy_calling_sheet_key=happy_calling_sheet_key,
+        ptm_sheet_key=ptm_sheet_key,
+    )
 
 
 @router.get("/sections/{section_id}/backups")

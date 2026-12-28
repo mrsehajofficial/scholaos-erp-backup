@@ -10,35 +10,45 @@ import {
 export function SchoolAveragesCard() {
   const [data, setData] = useState<SchoolAveragesResponse | null>(null);
   const [activeKey, setActiveKey] = useState<string>("ldp_performance");
+  const [hcSheetKey, setHcSheetKey] = useState<string>("all");
+  const [ptmSheetKey, setPtmSheetKey] = useState<string>("all");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await getSchoolRegisterAverages();
-      setData(res);
-      // Auto-select first category with filled data if current is empty
-      const currentHasData = res.categories.some(
-        (c) => c.key === activeKey && c.classes_filled > 0,
-      );
-      if (!currentHasData) {
-        const firstFilled = res.categories.find((c) => c.classes_filled > 0);
-        if (firstFilled) setActiveKey(firstFilled.key);
+  const load = useCallback(
+    async (opts?: { hc?: string; ptm?: string }) => {
+      const nextHc = opts?.hc ?? hcSheetKey;
+      const nextPtm = opts?.ptm ?? ptmSheetKey;
+      setLoading(true);
+      setError(null);
+      try {
+        const res = await getSchoolRegisterAverages({
+          happy_calling_sheet_key: nextHc,
+          ptm_sheet_key: nextPtm,
+        });
+        setData(res);
+        // Auto-select first category with filled data if current is empty
+        const currentHasData = res.categories.some(
+          (c) => c.key === activeKey && c.classes_filled > 0,
+        );
+        if (!currentHasData) {
+          const firstFilled = res.categories.find((c) => c.classes_filled > 0);
+          if (firstFilled) setActiveKey(firstFilled.key);
+        }
+      } catch (err) {
+        // Silently hide if user does not have leadership access
+        const msg = err instanceof Error ? err.message : "";
+        if (msg.toLowerCase().includes("leadership") || msg.includes("403")) {
+          setData(null);
+        } else {
+          setError(msg || "Could not load school averages.");
+        }
+      } finally {
+        setLoading(false);
       }
-    } catch (err) {
-      // Silently hide if user does not have leadership access
-      const msg = err instanceof Error ? err.message : "";
-      if (msg.toLowerCase().includes("leadership") || msg.includes("403")) {
-        setData(null);
-      } else {
-        setError(msg || "Could not load school averages.");
-      }
-    } finally {
-      setLoading(false);
-    }
-  }, [activeKey]);
+    },
+    [activeKey, hcSheetKey, ptmSheetKey],
+  );
 
   useEffect(() => {
     void load();
@@ -197,9 +207,28 @@ export function SchoolAveragesCard() {
                 sheet(s) • {data.happy_calling.total_called} parent(s) called)
               </p>
             </div>
-            <Badge tone={data.happy_calling.total_called > 0 ? "green" : "neutral"}>
-              {data.happy_calling.total_called} Called
-            </Badge>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                aria-label="Filter Happy Calling month"
+                value={hcSheetKey}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setHcSheetKey(val);
+                  void load({ hc: val });
+                }}
+                className="h-8 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-800"
+              >
+                <option value="all">All Months</option>
+                {(data.happy_calling.available_sheets ?? []).map((sh) => (
+                  <option key={sh.key} value={sh.key}>
+                    {sh.label}
+                  </option>
+                ))}
+              </select>
+              <Badge tone={data.happy_calling.total_called > 0 ? "green" : "neutral"}>
+                {data.happy_calling.total_called} Called
+              </Badge>
+            </div>
           </div>
 
           {data.happy_calling.total_called === 0 ? (
@@ -303,9 +332,28 @@ export function SchoolAveragesCard() {
                 {data.ptm.classes_filled} sheet(s) • {data.ptm.total_students} parent record(s))
               </p>
             </div>
-            <Badge tone={data.ptm.total_students > 0 ? "blue" : "neutral"}>
-              {data.ptm.present} Present / {data.ptm.absent} Absent
-            </Badge>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                aria-label="Filter PTM date"
+                value={ptmSheetKey}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setPtmSheetKey(val);
+                  void load({ ptm: val });
+                }}
+                className="h-8 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-800"
+              >
+                <option value="all">All PTM Dates</option>
+                {(data.ptm.available_sheets ?? []).map((sh) => (
+                  <option key={sh.key} value={sh.key}>
+                    {sh.label}
+                  </option>
+                ))}
+              </select>
+              <Badge tone={data.ptm.total_students > 0 ? "blue" : "neutral"}>
+                {data.ptm.present} Present / {data.ptm.absent} Absent
+              </Badge>
+            </div>
           </div>
 
           {data.ptm.total_students === 0 ? (

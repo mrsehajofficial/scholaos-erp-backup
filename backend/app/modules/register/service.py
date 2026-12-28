@@ -1390,7 +1390,10 @@ def _compute_marks_sheet_avg(
 
 
 async def get_school_register_averages(
-    session: AsyncSession, principal: AuthPrincipal
+    session: AsyncSession,
+    principal: AuthPrincipal,
+    happy_calling_sheet_key: str | None = None,
+    ptm_sheet_key: str | None = None,
 ) -> dict[str, Any]:
     """Compute per-class AND whole-school averages for LDP Skills, Reading, Exams, etc."""
     if not is_register_inspector(principal):
@@ -1556,7 +1559,22 @@ async def get_school_register_averages(
             return "Pay Attention to Marks"
         return "Other / Custom"
 
-    for sh, sec_name, cls_name in hc_rows:
+    hc_available_sheets: list[dict[str, str]] = []
+    seen_hc_keys: set[str] = set()
+    for sh, _sn, _cn in hc_rows:
+        sk = str(sh.sheet_key or "").strip()
+        if sk and sk not in seen_hc_keys:
+            seen_hc_keys.add(sk)
+            hc_available_sheets.append({"key": sk, "label": str(sh.title or sk)})
+
+    hc_filter_key = (happy_calling_sheet_key or "").strip().lower()
+    hc_rows_filtered = [
+        r
+        for r in hc_rows
+        if not hc_filter_key or str(r[0].sheet_key or "").strip().lower() == hc_filter_key
+    ]
+
+    for sh, sec_name, cls_name in hc_rows_filtered:
         entries = sh.entries_json if isinstance(sh.entries_json, dict) else {}
         c_counts: dict[str, int] = {opt: 0 for opt in hc_options}
         c_counts["Other / Custom"] = 0
@@ -1678,7 +1696,28 @@ async def get_school_register_averages(
         ).all()
         ptm_enr_counts = {sid: int(cnt) for sid, cnt in ptm_enr_rows}
 
-    for sh, sec_name, cls_name in ptm_rows:
+    ptm_available_sheets: list[dict[str, str]] = []
+    seen_ptm_keys: set[str] = set()
+    for sh, _sn, _cn in ptm_rows:
+        sk = str(sh.sheet_key or "").strip()
+        if sk and sk not in seen_ptm_keys:
+            seen_ptm_keys.add(sk)
+            lbl = (
+                sh.sheet_date.isoformat()
+                if getattr(sh, "sheet_date", None)
+                else str(sh.title or sk)
+            )
+            ptm_available_sheets.append({"key": sk, "label": lbl})
+    ptm_available_sheets.sort(key=lambda x: x["label"], reverse=True)
+
+    ptm_filter_key = (ptm_sheet_key or "").strip().lower()
+    ptm_rows_filtered = [
+        r
+        for r in ptm_rows
+        if not ptm_filter_key or str(r[0].sheet_key or "").strip().lower() == ptm_filter_key
+    ]
+
+    for sh, sec_name, cls_name in ptm_rows_filtered:
         entries = sh.entries_json if isinstance(sh.entries_json, dict) else {}
         c_entries_seen = 0
         c_present = 0
@@ -1757,6 +1796,8 @@ async def get_school_register_averages(
         "happy_calling": {
             "total_called": hc_total,
             "classes_filled": len(hc_classes),
+            "selected_sheet_key": hc_filter_key or "all",
+            "available_sheets": hc_available_sheets,
             "breakdown": hc_breakdown,
             "classes": hc_classes,
         },
@@ -1776,6 +1817,8 @@ async def get_school_register_averages(
             ),
             "total_feedback": ptm_fb_total,
             "classes_filled": len(ptm_classes),
+            "selected_sheet_key": ptm_filter_key or "all",
+            "available_sheets": ptm_available_sheets,
             "feedback_breakdown": ptm_fb_breakdown,
             "classes": ptm_classes,
         },

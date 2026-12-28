@@ -597,9 +597,16 @@ export interface HappyCallingClassRow {
   other_pct: number;
 }
 
+export interface AvailableSheetFilterOption {
+  key: string;
+  label: string;
+}
+
 export interface HappyCallingSummary {
   total_called: number;
   classes_filled: number;
+  selected_sheet_key?: string;
+  available_sheets?: AvailableSheetFilterOption[];
   breakdown: HappyCallingBreakdownItem[];
   classes: HappyCallingClassRow[];
 }
@@ -626,6 +633,8 @@ export interface PtmSummary {
   absent_pct: number;
   total_feedback: number;
   classes_filled: number;
+  selected_sheet_key?: string;
+  available_sheets?: AvailableSheetFilterOption[];
   feedback_breakdown: HappyCallingBreakdownItem[];
   classes: PtmClassRow[];
 }
@@ -637,8 +646,19 @@ export interface SchoolAveragesResponse {
   ptm?: PtmSummary;
 }
 
-export async function getSchoolRegisterAverages(): Promise<SchoolAveragesResponse> {
-  return apiRequest<SchoolAveragesResponse>("/register/analytics/school-averages");
+export async function getSchoolRegisterAverages(params?: {
+  happy_calling_sheet_key?: string;
+  ptm_sheet_key?: string;
+}): Promise<SchoolAveragesResponse> {
+  const qs = new URLSearchParams();
+  if (params?.happy_calling_sheet_key && params.happy_calling_sheet_key !== "all") {
+    qs.set("happy_calling_sheet_key", params.happy_calling_sheet_key);
+  }
+  if (params?.ptm_sheet_key && params.ptm_sheet_key !== "all") {
+    qs.set("ptm_sheet_key", params.ptm_sheet_key);
+  }
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  return apiRequest<SchoolAveragesResponse>(`/register/analytics/school-averages${suffix}`);
 }
 
 export async function listStudentProgressNotes(
