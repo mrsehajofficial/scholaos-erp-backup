@@ -520,6 +520,44 @@ export async function deleteRegisterSheet(
   );
 }
 
+export interface RegisterSheetBackupItem {
+  id: string;
+  section_id: string;
+  page_type: RegisterSheetPageType;
+  sheet_key: string;
+  title: string;
+  reset_at: string;
+  expires_at: string;
+  reset_by_name?: string | null;
+}
+
+export async function resetRegisterSheet(
+  sectionId: string,
+  pageType: RegisterSheetPageType,
+  sheetKey: string,
+): Promise<{ reset: boolean; backup: RegisterSheetBackupItem }> {
+  return apiRequest<{ reset: boolean; backup: RegisterSheetBackupItem }>(
+    `/register/sections/${sectionId}/sheets/${pageType}/${encodeURIComponent(sheetKey)}/reset`,
+    { method: "POST" },
+  );
+}
+
+export async function listRegisterSheetBackups(
+  sectionId: string,
+): Promise<RegisterSheetBackupItem[]> {
+  return apiRequest<RegisterSheetBackupItem[]>(`/register/sections/${sectionId}/backups`);
+}
+
+export async function restoreRegisterSheetBackup(
+  sectionId: string,
+  backupId: string,
+): Promise<{ restored: boolean; page_type: RegisterSheetPageType; sheet_key: string }> {
+  return apiRequest<{ restored: boolean; page_type: RegisterSheetPageType; sheet_key: string }>(
+    `/register/sections/${sectionId}/backups/${encodeURIComponent(backupId)}/restore`,
+    { method: "POST" },
+  );
+}
+
 export async function listStudentProgressNotes(
   sectionId: string,
   studentId?: string,

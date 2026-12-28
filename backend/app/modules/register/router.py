@@ -49,6 +49,9 @@ from app.modules.register.service import (
     get_student_register_records,
     list_accessible_register_sections,
     list_progress_notes,
+    list_register_sheet_backups,
+    reset_register_sheet_with_backup,
+    restore_register_sheet_backup,
     update_progress_note,
     upsert_register_sheet,
 )
@@ -121,6 +124,45 @@ async def remove_section_register_sheet(
 ) -> dict[str, Any]:
     """Delete a specific date/month sheet from the Class Section Record Register (Incharge only)."""
     result = await delete_register_sheet(session, principal, section_id, page_type, sheet_key)
+    await session.commit()
+    return result
+
+
+@router.post("/sections/{section_id}/sheets/{page_type}/{sheet_key}/reset")
+async def reset_section_register_sheet(
+    section_id: uuid.UUID,
+    page_type: RegisterSheetPageType,
+    sheet_key: str,
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Reset a Record Register sheet to blank while keeping a 24-hour restorable backup."""
+    result = await reset_register_sheet_with_backup(
+        session, principal, section_id, page_type, sheet_key
+    )
+    await session.commit()
+    return result
+
+
+@router.get("/sections/{section_id}/backups")
+async def get_section_register_backups(
+    section_id: uuid.UUID,
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> list[dict[str, Any]]:
+    """List active 24-hour reset backups for a section's Record Register."""
+    return await list_register_sheet_backups(session, principal, section_id)
+
+
+@router.post("/sections/{section_id}/backups/{backup_id}/restore")
+async def restore_section_register_backup(
+    section_id: uuid.UUID,
+    backup_id: str,
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Restore a reset Record Register sheet from its 24-hour backup."""
+    result = await restore_register_sheet_backup(session, principal, section_id, backup_id)
     await session.commit()
     return result
 

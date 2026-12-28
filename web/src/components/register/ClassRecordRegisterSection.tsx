@@ -12,6 +12,7 @@ import {
   ListOrdered,
   Plus,
   Printer,
+  RotateCcw,
   Save,
   Search,
   Trash2,
@@ -40,12 +41,16 @@ import {
   deleteRegisterSheet,
   getSectionRegisterWorkspace,
   listRegisterSections,
+  listRegisterSheetBackups,
   REGISTER_INDEX_PAGES,
   type RegisterPageId,
   type RegisterPageMeta,
   type RegisterSectionSummary,
+  type RegisterSheetBackupItem,
   type RegisterSheetPageType,
   type RegisterSheetRecord,
+  resetRegisterSheet,
+  restoreRegisterSheetBackup,
   type RegisterStudentProfileFields,
   type RegisterWorkspaceResponse,
   saveRegisterSheet,
@@ -214,6 +219,9 @@ export function ClassRecordRegisterSection({
   const [selectedSectionId, setSelectedSectionId] = useState("");
 
   const [workspaceLoading, setWorkspaceLoading] = useState(false);
+  const [backups, setBackups] = useState<RegisterSheetBackupItem[]>([]);
+  const [resetting, setResetting] = useState(false);
+  const [restoringId, setRestoringId] = useState<string | null>(null);
   const [workspace, setWorkspace] = useState<RegisterWorkspaceResponse | null>(null);
 
   const [activePageId, setActivePageId] = useState<RegisterPageId>(
@@ -270,13 +278,18 @@ export function ClassRecordRegisterSection({
   const loadWorkspace = useCallback(async (secId: string) => {
     if (!secId) {
       setWorkspace(null);
+      setBackups([]);
       return;
     }
     setWorkspaceLoading(true);
     setActionError(null);
     try {
-      const ws = await getSectionRegisterWorkspace(secId);
+      const [ws, bk] = await Promise.all([
+        getSectionRegisterWorkspace(secId),
+        listRegisterSheetBackups(secId).catch(() => []),
+      ]);
       setWorkspace(ws);
+      setBackups(bk);
     } catch (err) {
       setActionError(
         err instanceof Error ? err.message : "Could not load section Record Register.",
@@ -413,6 +426,65 @@ export function ClassRecordRegisterSection({
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Could not delete sheet.");
     }
+  };
+
+  const handleResetCurrentSheet = async () => {
+    if (!workspace || !draftSheet || !workspace.section.can_edit) return;
+    if (!draftSheet.id) {
+      setDraftSheet(createDraftSheet(activePageMeta, workspace.class_subjects));
+      setIsDirty(false);
+      setSaveNotice("Cleared unsaved changes.");
+      return;
+    }
+    const ok = window.confirm(
+      `Reset "${draftSheet.title}" to blank?\n\nA full backup will be kept for 24 hours so you can restore it anytime.`,
+    );
+    if (!ok) return;
+    setResetting(true);
+    setActionError(null);
+    setSaveNotice(null);
+    try {
+      await resetRegisterSheet(
+        workspace.section.section_id,
+        draftSheet.page_type,
+        draftSheet.sheet_key,
+      );
+      setIsDirty(false);
+      setSaveNotice(
+        `Reset "${draftSheet.title}". A full backup is saved for 24 hours — use Restore below if needed.`,
+      );
+      await loadWorkspace(workspace.section.section_id);
+      void loadSections();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Could not reset sheet.");
+    } finally {
+      setResetting(false);
+    }
+  };
+
+  const handleRestoreBackup = async (bk: RegisterSheetBackupItem) => {
+    if (!workspace || !workspace.section.can_edit) return;
+    setRestoringId(bk.id);
+    setActionError(null);
+    setSaveNotice(null);
+    try {
+      await restoreRegisterSheetBackup(workspace.section.section_id, bk.id);
+      setSaveNotice(`Restored "${bk.title}" from 24-hour backup.`);
+      await loadWorkspace(workspace.section.section_id);
+      void loadSections();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Could not restore backup.");
+    } finally {
+      setRestoringId(null);
+    }
+  };
+
+  const formatBackupTimeLeft = (expiresAtIso: string) => {
+    const msLeft = new Date(expiresAtIso).getTime() - Date.now();
+    if (msLeft <= 0) return "Expiring soon";
+    const hrs = Math.floor(msLeft / 3_600_000);
+    const mins = Math.floor((msLeft % 3_600_000) / 60_000);
+    return hrs > 0 ? `${hrs}h ${mins}m left` : `${Math.max(1, mins)}m left`;
   };
 
   const filteredRoster = useMemo(() => {
@@ -792,6 +864,19 @@ export function ClassRecordRegisterSection({
                           Delete
                         </Button>
                       ) : null}
+                      {activePageMeta.id !== "student_profile" ? (
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          disabled={resetting || saving}
+                          onClick={() => void handleResetCurrentSheet()}
+                          title="Reset this sheet to blank (keeps a 24-hour restorable backup)"
+                        >
+                          <RotateCcw className="h-3.5 w-3.5" />
+                          {resetting ? "Resetting..." : "Reset Sheet"}
+                        </Button>
+                      ) : null}
                       <Button
                         type="button"
                         onClick={() => void handleSaveCurrentSheet()}
@@ -804,6 +889,41 @@ export function ClassRecordRegisterSection({
                     </div>
                   ) : null}
                 </div>
+
+                {/* 24-Hour Reset Backups Recovery Bar */}
+                {(() => {
+                  const pageBackups = backups.filter((b) => b.page_type === activePageMeta.id);
+                  if (pageBackups.length === 0 || !canEditActivePage) return null;
+                  return (
+                    <div className="space-y-1.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-950 print:hidden">
+                      <p className="font-bold">24-Hour Reset Backup Available</p>
+                      {pageBackups.map((bk) => (
+                        <div
+                          key={bk.id}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-200/80 bg-white px-2.5 py-1.5"
+                        >
+                          <div>
+                            <span className="font-semibold">{bk.title}</span>
+                            <span className="ml-2 text-[11px] text-slate-500">
+                              {bk.reset_by_name ? `Reset by ${bk.reset_by_name} • ` : ""}
+                              {formatBackupTimeLeft(bk.expires_at)}
+                            </span>
+                          </div>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="secondary"
+                            disabled={restoringId === bk.id}
+                            onClick={() => void handleRestoreBackup(bk)}
+                          >
+                            <RotateCcw className="h-3.5 w-3.5" />
+                            {restoringId === bk.id ? "Restoring..." : "Restore"}
+                          </Button>
+                        </div>
+                      ))}
+                    </div>
+                  );
+                })()}
 
                 {/* Date / Month / Exam Switcher + Student Search */}
                 {activePageMeta.id !== "individual_progress" && draftSheet ? (

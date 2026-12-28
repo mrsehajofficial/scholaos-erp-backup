@@ -994,6 +994,294 @@ async def delete_register_sheet(
     return {"deleted": True, "sheet_key": norm_key}
 
 
+def _prune_expired_sheet_backups(raw_list: list[Any], now_dt: datetime) -> list[dict[str, Any]]:
+    from datetime import UTC
+
+    kept: list[dict[str, Any]] = []
+    for item in raw_list:
+        if not isinstance(item, dict):
+            continue
+        exp = str(item.get("expires_at") or "").strip()
+        if not exp:
+            continue
+        try:
+            exp_dt = datetime.fromisoformat(exp.replace("Z", "+00:00"))
+            if exp_dt.tzinfo is None:
+                exp_dt = exp_dt.replace(tzinfo=UTC)
+            if exp_dt > now_dt:
+                kept.append(item)
+        except ValueError:
+            continue
+    return kept
+
+
+async def reset_register_sheet_with_backup(
+    session: AsyncSession,
+    principal: AuthPrincipal,
+    section_id: uuid.UUID,
+    page_type: str,
+    sheet_key: str,
+) -> dict[str, Any]:
+    """Reset a Record Register sheet to blank while keeping a 24-hour restorable backup."""
+    from datetime import UTC, timedelta
+
+    from sqlalchemy.orm.attributes import flag_modified
+
+    from app.modules.audit.service import record_audit_event
+    from app.modules.tenancy.models import SchoolSettings
+
+    if page_type == "student_profile":
+        raise AppError(
+            status_code=status.HTTP_403_FORBIDDEN,
+            title="Read-Only Student Profile",
+            detail="Student Profile is read-only and cannot be reset.",
+        )
+    school_id = require_school_id(principal)
+    await assert_can_edit_register(session, principal, section_id)
+    acad_session = await resolve_active_session(session, school_id)
+    norm_key = normalize_sheet_key(sheet_key)
+
+    existing = (
+        await session.execute(
+            select(ClassRegisterSheet).where(
+                ClassRegisterSheet.school_id == school_id,
+                ClassRegisterSheet.academic_session_id == acad_session.id,
+                ClassRegisterSheet.section_id == section_id,
+                ClassRegisterSheet.page_type == page_type,
+                ClassRegisterSheet.sheet_key == norm_key,
+            )
+        )
+    ).scalar_one_or_none()
+    if existing is None:
+        raise AppError(
+            status_code=status.HTTP_404_NOT_FOUND,
+            title="Sheet Not Found",
+            detail="No saved sheet data found to reset.",
+        )
+
+    now_dt = datetime.now(UTC)
+    expires_dt = now_dt + timedelta(hours=24)
+    backup_id = str(uuid.uuid4())
+    actor_name = getattr(principal.user, "full_name", None) or getattr(principal.user, "email", "")
+
+    backup_record: dict[str, Any] = {
+        "id": backup_id,
+        "section_id": str(section_id),
+        "academic_session_id": str(acad_session.id),
+        "page_type": page_type,
+        "sheet_key": norm_key,
+        "title": existing.title,
+        "sheet_date": existing.sheet_date.isoformat() if existing.sheet_date else None,
+        "month_label": existing.month_label,
+        "columns_json": existing.columns_json or [],
+        "entries_json": existing.entries_json or {},
+        "meta_json": existing.meta_json or {},
+        "reset_at": now_dt.isoformat(),
+        "expires_at": expires_dt.isoformat(),
+        "reset_by_name": actor_name,
+    }
+
+    settings_obj = (
+        await session.execute(select(SchoolSettings).where(SchoolSettings.school_id == school_id))
+    ).scalar_one_or_none()
+    if settings_obj is None:
+        settings_obj = SchoolSettings(school_id=school_id, notification_defaults={})
+        session.add(settings_obj)
+        await session.flush()
+
+    notif = dict(settings_obj.notification_defaults or {})
+    backups = _prune_expired_sheet_backups(list(notif.get("register_sheet_backups") or []), now_dt)
+    backups.insert(0, backup_record)
+    notif["register_sheet_backups"] = backups
+    settings_obj.notification_defaults = notif
+    flag_modified(settings_obj, "notification_defaults")
+
+    await session.delete(existing)
+    await session.flush()
+
+    await record_audit_event(
+        session,
+        actor=principal.user,
+        action="register.sheet.reset",
+        resource_type="class_register_sheet",
+        resource_id=section_id,
+        school_id=school_id,
+        after_state={
+            "page_type": page_type,
+            "sheet_key": norm_key,
+            "backup_id": backup_id,
+            "expires_at": expires_dt.isoformat(),
+        },
+    )
+
+    return {
+        "reset": True,
+        "backup": {
+            "id": backup_id,
+            "section_id": str(section_id),
+            "page_type": page_type,
+            "sheet_key": norm_key,
+            "title": backup_record["title"],
+            "reset_at": backup_record["reset_at"],
+            "expires_at": backup_record["expires_at"],
+            "reset_by_name": actor_name,
+        },
+    }
+
+
+async def list_register_sheet_backups(
+    session: AsyncSession,
+    principal: AuthPrincipal,
+    section_id: uuid.UUID,
+) -> list[dict[str, Any]]:
+    """Return active (non-expired, within 24h) sheet reset backups for a section."""
+    from datetime import UTC
+
+    from app.modules.tenancy.models import SchoolSettings
+
+    school_id = require_school_id(principal)
+    await get_section_access(session, principal, section_id)
+
+    settings_obj = (
+        await session.execute(select(SchoolSettings).where(SchoolSettings.school_id == school_id))
+    ).scalar_one_or_none()
+    if settings_obj is None or not isinstance(settings_obj.notification_defaults, dict):
+        return []
+
+    now_dt = datetime.now(UTC)
+    active = _prune_expired_sheet_backups(
+        list(settings_obj.notification_defaults.get("register_sheet_backups") or []), now_dt
+    )
+    sec_str = str(section_id)
+    return [
+        {
+            "id": b.get("id"),
+            "section_id": b.get("section_id"),
+            "page_type": b.get("page_type"),
+            "sheet_key": b.get("sheet_key"),
+            "title": b.get("title"),
+            "reset_at": b.get("reset_at"),
+            "expires_at": b.get("expires_at"),
+            "reset_by_name": b.get("reset_by_name"),
+        }
+        for b in active
+        if str(b.get("section_id")) == sec_str
+    ]
+
+
+async def restore_register_sheet_backup(
+    session: AsyncSession,
+    principal: AuthPrincipal,
+    section_id: uuid.UUID,
+    backup_id: str,
+) -> dict[str, Any]:
+    """Restore a reset Record Register sheet from its 24-hour backup snapshot."""
+    from datetime import UTC
+    from datetime import date as date_cls
+
+    from sqlalchemy.orm.attributes import flag_modified
+
+    from app.modules.tenancy.models import SchoolSettings
+
+    school_id = require_school_id(principal)
+    await assert_can_edit_register(session, principal, section_id)
+    acad_session = await resolve_active_session(session, school_id)
+
+    settings_obj = (
+        await session.execute(select(SchoolSettings).where(SchoolSettings.school_id == school_id))
+    ).scalar_one_or_none()
+    if settings_obj is None or not isinstance(settings_obj.notification_defaults, dict):
+        raise AppError(
+            status_code=status.HTTP_404_NOT_FOUND,
+            title="Backup Not Found",
+            detail="No active backup found (backups expire after 24 hours).",
+        )
+
+    now_dt = datetime.now(UTC)
+    notif = dict(settings_obj.notification_defaults)
+    active = _prune_expired_sheet_backups(list(notif.get("register_sheet_backups") or []), now_dt)
+    sec_str = str(section_id)
+    target = next(
+        (
+            b
+            for b in active
+            if b.get("id") == backup_id and str(b.get("section_id")) == sec_str
+        ),
+        None,
+    )
+    if target is None:
+        raise AppError(
+            status_code=status.HTTP_404_NOT_FOUND,
+            title="Backup Expired or Not Found",
+            detail="This 24-hour backup has expired or was already restored.",
+        )
+
+    page_type = str(target["page_type"])
+    norm_key = str(target["sheet_key"])
+    parsed_date = None
+    if target.get("sheet_date"):
+        try:
+            parsed_date = date_cls.fromisoformat(str(target["sheet_date"]))
+        except ValueError:
+            parsed_date = None
+
+    existing = (
+        await session.execute(
+            select(ClassRegisterSheet).where(
+                ClassRegisterSheet.school_id == school_id,
+                ClassRegisterSheet.academic_session_id == acad_session.id,
+                ClassRegisterSheet.section_id == section_id,
+                ClassRegisterSheet.page_type == page_type,
+                ClassRegisterSheet.sheet_key == norm_key,
+            )
+        )
+    ).scalar_one_or_none()
+
+    if existing is None:
+        existing = ClassRegisterSheet(
+            school_id=school_id,
+            academic_session_id=acad_session.id,
+            section_id=section_id,
+            page_type=page_type,
+            sheet_key=norm_key,
+            title=str(target.get("title") or norm_key),
+            sheet_date=parsed_date,
+            month_label=str(target.get("month_label") or ""),
+            columns_json=target.get("columns_json") or [],
+            entries_json=target.get("entries_json") or {},
+            meta_json=target.get("meta_json") or {},
+            updated_by_user_id=principal.user.id,
+        )
+        session.add(existing)
+    else:
+        existing.title = str(target.get("title") or existing.title)
+        existing.sheet_date = parsed_date
+        existing.month_label = str(target.get("month_label") or "")
+        existing.columns_json = target.get("columns_json") or []
+        existing.entries_json = target.get("entries_json") or {}
+        existing.meta_json = target.get("meta_json") or {}
+        existing.updated_by_user_id = principal.user.id
+
+    notif["register_sheet_backups"] = [b for b in active if b.get("id") != backup_id]
+    settings_obj.notification_defaults = notif
+    flag_modified(settings_obj, "notification_defaults")
+    await session.flush()
+
+    from app.modules.audit.service import record_audit_event
+
+    await record_audit_event(
+        session,
+        actor=principal.user,
+        action="register.sheet.restore",
+        resource_type="class_register_sheet",
+        resource_id=section_id,
+        school_id=school_id,
+        after_state={"page_type": page_type, "sheet_key": norm_key, "backup_id": backup_id},
+    )
+
+    return {"restored": True, "page_type": page_type, "sheet_key": norm_key}
+
+
 async def list_progress_notes(
     session: AsyncSession,
     principal: AuthPrincipal,
