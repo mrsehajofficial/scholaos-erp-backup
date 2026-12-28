@@ -3321,12 +3321,18 @@ export function PtmRecordSheetEditor({
       <div className="space-y-2.5 md:hidden">
         {roster.map((st) => {
           const row = entries[st.student_id] ?? {};
-          const attended = Boolean(row.attended);
+          const attendedVal = row.attended;
+          const isYes = attendedVal === true;
+          const isNo = attendedVal === false;
           return (
             <div
               key={st.student_id}
               className={`rounded-xl border p-3.5 space-y-2.5 ${
-                attended ? "border-emerald-300 bg-white" : "border-slate-200 bg-white"
+                isYes
+                  ? "border-emerald-300 bg-white"
+                  : isNo
+                    ? "border-rose-300 bg-rose-50/30"
+                    : "border-slate-200 bg-white"
               }`}
             >
               <div className="flex items-center justify-between gap-2">
@@ -3338,18 +3344,32 @@ export function PtmRecordSheetEditor({
                     F: {st.profile.father_name || "—"} • M: {st.profile.mother_name || "—"}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  disabled={!canEdit}
-                  onClick={() => patchRow(st.student_id, { attended: !attended })}
-                  className={`h-10 shrink-0 cursor-pointer rounded-xl border px-3.5 text-xs font-extrabold transition-all ${
-                    attended
-                      ? "border-emerald-600 bg-emerald-600 text-white"
-                      : "border-slate-200 bg-slate-50 text-slate-700"
-                  }`}
-                >
-                  {attended ? "✓ Attended" : "Not Attended"}
-                </button>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={!canEdit}
+                    onClick={() => patchRow(st.student_id, { attended: true })}
+                    className={`h-10 cursor-pointer rounded-xl border px-3 text-xs font-extrabold transition-all ${
+                      isYes
+                        ? "border-emerald-600 bg-emerald-600 text-white"
+                        : "border-slate-200 bg-slate-50 text-slate-600"
+                    }`}
+                  >
+                    Yes
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!canEdit}
+                    onClick={() => patchRow(st.student_id, { attended: false })}
+                    className={`h-10 cursor-pointer rounded-xl border px-3 text-xs font-extrabold transition-all ${
+                      isNo
+                        ? "border-rose-600 bg-rose-600 text-white"
+                        : "border-slate-200 bg-slate-50 text-slate-600"
+                    }`}
+                  >
+                    No
+                  </button>
+                </div>
               </div>
 
               {canEdit ? (
@@ -3450,9 +3470,14 @@ export function PtmRecordSheetEditor({
           <tbody className="divide-y divide-slate-100">
             {roster.map((st) => {
               const row = entries[st.student_id] ?? {};
-              const attended = Boolean(row.attended);
+              const attendedVal = row.attended;
+              const isYes = attendedVal === true;
+              const isNo = attendedVal === false;
               return (
-                <tr key={st.student_id} className="hover:bg-slate-50/60 align-top">
+                <tr
+                  key={st.student_id}
+                  className={`align-top ${isNo ? "bg-rose-50/30" : "hover:bg-slate-50/60"}`}
+                >
                   <td className="px-3 py-3 font-bold text-slate-500">{st.sr_no}.</td>
                   <td className="px-3 py-3">
                     <p className="font-bold text-slate-900">{st.full_name}</p>
@@ -3461,18 +3486,32 @@ export function PtmRecordSheetEditor({
                     </p>
                   </td>
                   <td className="px-2.5 py-3 text-center">
-                    <button
-                      type="button"
-                      disabled={!canEdit}
-                      onClick={() => patchRow(st.student_id, { attended: !attended })}
-                      className={`cursor-pointer rounded-lg border px-3 py-1.5 text-xs font-bold transition-all ${
-                        attended
-                          ? "border-emerald-600 bg-emerald-600 text-white"
-                          : "border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100"
-                      }`}
-                    >
-                      {attended ? "✓ Yes" : "No"}
-                    </button>
+                    <div className="inline-flex items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={!canEdit}
+                        onClick={() => patchRow(st.student_id, { attended: true })}
+                        className={`cursor-pointer rounded-lg border px-2.5 py-1.5 text-xs font-bold transition-all ${
+                          isYes
+                            ? "border-emerald-600 bg-emerald-600 text-white"
+                            : "border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100"
+                        }`}
+                      >
+                        Yes
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!canEdit}
+                        onClick={() => patchRow(st.student_id, { attended: false })}
+                        className={`cursor-pointer rounded-lg border px-2.5 py-1.5 text-xs font-bold transition-all ${
+                          isNo
+                            ? "border-rose-600 bg-rose-600 text-white"
+                            : "border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100"
+                        }`}
+                      >
+                        No
+                      </button>
+                    </div>
                   </td>
                   <td className="px-3 py-2.5 space-y-1.5">
                     {canEdit ? (
