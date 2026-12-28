@@ -1429,7 +1429,7 @@ export function LdpPerformanceSheetEditor({
                 const s = skillStats[col.id];
                 return (
                   <td key={`${col.id}-avg`} className="px-1.5 py-1.5 text-center tabular-nums">
-                    {s.cnt > 0 ? (s.sum / s.cnt).toFixed(2) : "—"}
+                    {s.cnt > 0 ? `${Math.round((s.sum / s.cnt) * 100)}%` : "—"}
                   </td>
                 );
               })}
