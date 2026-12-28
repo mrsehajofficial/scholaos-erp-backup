@@ -1117,8 +1117,54 @@ export function LdpPerformanceSheetEditor({
   const activeSkillMeta =
     LDP_SKILL_COLUMNS.find((c) => c.id === selectedSkillId) ?? LDP_SKILL_COLUMNS[0];
 
+  // Whole-class totals & averages per skill and overall
+  const skillStats: Record<string, { sum: number; cnt: number }> = {};
+  for (const col of LDP_SKILL_COLUMNS) skillStats[col.id] = { sum: 0, cnt: 0 };
+  let overallSum = 0;
+  let overallMarkedCount = 0;
+  for (const st of roster) {
+    const cells = entries[st.student_id]?.cells ?? {};
+    for (const col of LDP_SKILL_COLUMNS) {
+      const v = cells[col.id];
+      if (v === "yes") {
+        skillStats[col.id].sum += 1;
+        skillStats[col.id].cnt += 1;
+      } else if (v === "half") {
+        skillStats[col.id].sum += 0.5;
+        skillStats[col.id].cnt += 1;
+      } else if (v === "no") {
+        skillStats[col.id].cnt += 1;
+      }
+    }
+    const sc = scoresByStudent[st.student_id];
+    if (sc !== null) {
+      overallSum += sc;
+      overallMarkedCount += 1;
+    }
+  }
+  const classAvgScore = overallMarkedCount > 0 ? overallSum / overallMarkedCount : null;
+  const classAvgPct =
+    classAvgScore !== null && LDP_SKILL_COLUMNS.length > 0
+      ? (classAvgScore / LDP_SKILL_COLUMNS.length) * 100
+      : null;
+
   return (
     <div className="space-y-3">
+      {/* Whole-Class Average Summary (Mobile & Desktop) */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-200 bg-indigo-50/70 px-3.5 py-2.5 text-xs">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-extrabold text-indigo-950">Whole Class Average:</span>
+          <Badge tone={classAvgScore !== null ? "blue" : "neutral"}>
+            {classAvgScore !== null
+              ? `${classAvgScore.toFixed(1)} / ${LDP_SKILL_COLUMNS.length} (${classAvgPct?.toFixed(1)}%)`
+              : "No entries yet"}
+          </Badge>
+        </div>
+        <span className="font-semibold text-indigo-900">
+          {overallMarkedCount} / {roster.length} students marked
+        </span>
+      </div>
+
       {canEdit ? (
         <div className="flex flex-col gap-2 rounded-xl border border-blue-200/80 bg-blue-50/50 p-3 text-xs sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
           <div className="flex flex-wrap items-center gap-2">
@@ -1351,6 +1397,50 @@ export function LdpPerformanceSheetEditor({
               );
             })}
           </tbody>
+          <tfoot>
+            <tr className="border-t-2 border-slate-300 bg-slate-100 text-[11px] font-bold text-slate-900">
+              <td
+                colSpan={2}
+                className="sticky left-0 z-10 border-r border-slate-200 bg-slate-100 px-3 py-2 text-right uppercase tracking-wide text-slate-700"
+              >
+                Class Total
+              </td>
+              {LDP_SKILL_COLUMNS.map((col) => {
+                const s = skillStats[col.id];
+                return (
+                  <td key={`${col.id}-tot`} className="px-1.5 py-1.5 text-center tabular-nums">
+                    {s.cnt > 0 ? Number(s.sum.toFixed(1)) : "—"}
+                  </td>
+                );
+              })}
+              <td className="border-l border-slate-200 bg-slate-200/70 px-2.5 py-1.5 text-center font-extrabold tabular-nums">
+                {overallMarkedCount > 0 ? Number(overallSum.toFixed(1)) : "—"}
+              </td>
+              <td className="bg-amber-50/40 px-2.5 py-1.5 text-center text-slate-400">—</td>
+            </tr>
+            <tr className="border-t border-slate-200 bg-blue-50/70 text-[11px] font-bold text-blue-950">
+              <td
+                colSpan={2}
+                className="sticky left-0 z-10 border-r border-slate-200 bg-blue-50 px-3 py-2 text-right uppercase tracking-wide text-blue-900"
+              >
+                Class Average
+              </td>
+              {LDP_SKILL_COLUMNS.map((col) => {
+                const s = skillStats[col.id];
+                return (
+                  <td key={`${col.id}-avg`} className="px-1.5 py-1.5 text-center tabular-nums">
+                    {s.cnt > 0 ? (s.sum / s.cnt).toFixed(2) : "—"}
+                  </td>
+                );
+              })}
+              <td className="border-l border-slate-200 bg-blue-100 px-2.5 py-1.5 text-center font-extrabold text-blue-900 tabular-nums">
+                {classAvgScore !== null ? `${classAvgScore.toFixed(1)}/${LDP_SKILL_COLUMNS.length}` : "—"}
+              </td>
+              <td className="bg-blue-100/70 px-2.5 py-1.5 text-center font-extrabold text-blue-900 tabular-nums">
+                {classAvgPct !== null ? `${classAvgPct.toFixed(1)}%` : "—"}
+              </td>
+            </tr>
+          </tfoot>
         </table>
       </div>
     </div>
