@@ -932,29 +932,45 @@ export function ClassRecordRegisterSection({
                       {activePageMeta.sheetMode === "month" ? (
                         <div className="flex w-full sm:w-auto items-center gap-2">
                           <span className="text-xs font-bold text-slate-700 shrink-0">Month:</span>
-                          <select
-                            aria-label="Select Register Month"
-                            value={draftSheet.month_label || currentAcademicMonthName()}
-                            onChange={(e) => {
-                              const mn = e.target.value;
-                              handleSelectSavedOrPresetSheet(mn.toLowerCase(), {
-                                title: mn,
-                                month: mn,
-                              });
-                            }}
-                            className="h-10 sm:h-8 flex-1 sm:flex-none rounded-lg border border-slate-300 bg-white px-2.5 text-base sm:text-xs font-bold text-slate-900 focus:border-blue-600 focus:outline-none"
-                          >
-                            {ACADEMIC_MONTH_OPTIONS.map((m) => {
-                              const hasSaved = savedSheetsForActivePage.some(
-                                (s) => s.sheet_key === m.toLowerCase(),
-                              );
-                              return (
-                                <option key={m} value={m}>
-                                  {m} {hasSaved ? "✓ (Saved)" : ""}
-                                </option>
-                              );
-                            })}
-                          </select>
+                          {(() => {
+                            const isHappyCalling = activePageMeta.id === "happy_calling";
+                            const baseOptions: string[] = isHappyCalling
+                              ? ACADEMIC_MONTH_OPTIONS.flatMap((m) => [`${m}-I`, `${m}-II`])
+                              : [...ACADEMIC_MONTH_OPTIONS];
+                            const currentVal =
+                              draftSheet.month_label ||
+                              (isHappyCalling
+                                ? `${currentAcademicMonthName()}-I`
+                                : currentAcademicMonthName());
+                            const options = baseOptions.includes(currentVal)
+                              ? baseOptions
+                              : [currentVal, ...baseOptions];
+                            return (
+                              <select
+                                aria-label="Select Register Month"
+                                value={currentVal}
+                                onChange={(e) => {
+                                  const mn = e.target.value;
+                                  handleSelectSavedOrPresetSheet(mn.toLowerCase(), {
+                                    title: mn,
+                                    month: mn,
+                                  });
+                                }}
+                                className="h-10 sm:h-8 flex-1 sm:flex-none rounded-lg border border-slate-300 bg-white px-2.5 text-base sm:text-xs font-bold text-slate-900 focus:border-blue-600 focus:outline-none"
+                              >
+                                {options.map((m) => {
+                                  const hasSaved = savedSheetsForActivePage.some(
+                                    (s) => s.sheet_key === m.toLowerCase(),
+                                  );
+                                  return (
+                                    <option key={m} value={m}>
+                                      {m} {hasSaved ? "✓ (Saved)" : ""}
+                                    </option>
+                                  );
+                                })}
+                              </select>
+                            );
+                          })()}
                         </div>
                       ) : null}
 
