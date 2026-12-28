@@ -45,6 +45,7 @@ from app.modules.register.service import (
     create_progress_note,
     delete_progress_note,
     delete_register_sheet,
+    get_school_register_averages,
     get_section_register_workspace,
     get_student_register_records,
     list_accessible_register_sections,
@@ -142,6 +143,15 @@ async def reset_section_register_sheet(
     )
     await session.commit()
     return result
+
+
+@router.get("/analytics/school-averages")
+async def get_school_averages_endpoint(
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Return per-class and whole-school averages for LDP Skills, Reading, Exams, etc."""
+    return await get_school_register_averages(session, principal)
 
 
 @router.get("/sections/{section_id}/backups")

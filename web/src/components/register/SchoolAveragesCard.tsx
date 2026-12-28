@@ -1,0 +1,188 @@
+"use client";
+
+import React, { useCallback, useEffect, useState } from "react";
+import { Badge, Card } from "@/components/ui/primitives";
+import {
+  type SchoolAveragesResponse,
+  getSchoolRegisterAverages,
+} from "@/lib/register-api";
+
+export function SchoolAveragesCard() {
+  const [data, setData] = useState<SchoolAveragesResponse | null>(null);
+  const [activeKey, setActiveKey] = useState<string>("ldp_performance");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await getSchoolRegisterAverages();
+      setData(res);
+      // Auto-select first category with filled data if current is empty
+      const currentHasData = res.categories.some(
+        (c) => c.key === activeKey && c.classes_filled > 0,
+      );
+      if (!currentHasData) {
+        const firstFilled = res.categories.find((c) => c.classes_filled > 0);
+        if (firstFilled) setActiveKey(firstFilled.key);
+      }
+    } catch (err) {
+      // Silently hide if user does not have leadership access
+      const msg = err instanceof Error ? err.message : "";
+      if (msg.toLowerCase().includes("leadership") || msg.includes("403")) {
+        setData(null);
+      } else {
+        setError(msg || "Could not load school averages.");
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, [activeKey]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  if (loading && !data) {
+    return (
+      <Card className="p-4">
+        <p className="text-xs text-slate-500">Loading whole-school task &amp; exam averages...</p>
+      </Card>
+    );
+  }
+  if (error) {
+    return (
+      <Card className="p-4">
+        <p className="text-xs text-rose-600">{error}</p>
+      </Card>
+    );
+  }
+  if (!data) return null;
+
+  const activeCategory =
+    data.categories.find((c) => c.key === activeKey) ?? data.categories[0] ?? null;
+
+  return (
+    <Card className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h3 className="text-base font-bold text-slate-900">
+            School-Wide Task &amp; Exam Averages
+          </h3>
+          <p className="text-xs text-slate-500">
+            Individual class averages + combined whole-school average across LDP Skills, Reading,
+            Exams &amp; Foundation ({data.session_name})
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => void load()}
+          className="cursor-pointer rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+        >
+          Refresh
+        </button>
+      </div>
+
+      {/* Category Summary Tiles (Whole School Avg per Task) */}
+      <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+        {data.categories.map((cat) => {
+          const isActive = cat.key === activeCategory?.key;
+          return (
+            <button
+              key={cat.key}
+              type="button"
+              onClick={() => setActiveKey(cat.key)}
+              className={`cursor-pointer rounded-xl border p-3 text-left transition ${
+                isActive
+                  ? "border-blue-600 bg-blue-50/70 ring-1 ring-blue-500"
+                  : "border-slate-200 bg-white hover:bg-slate-50"
+              }`}
+            >
+              <p className="truncate text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                {cat.title}
+              </p>
+              <p className="mt-1 text-xl font-extrabold tabular-nums text-slate-900">
+                {cat.whole_school_avg_pct !== null ? `${cat.whole_school_avg_pct}%` : "—"}
+              </p>
+              <p className="mt-0.5 text-[11px] text-slate-500">
+                {cat.whole_school_avg_score !== null && cat.max_score !== null
+                  ? `Avg ${cat.whole_school_avg_score}/${cat.max_score} • `
+                  : ""}
+                {cat.classes_filled} sheet(s)
+              </p>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Per-Class Breakdown + Combined Whole-School Average Row */}
+      {activeCategory ? (
+        activeCategory.classes.length === 0 ? (
+          <p className="rounded-lg border border-dashed border-slate-200 py-5 text-center text-xs text-slate-500">
+            No {activeCategory.title} entries have been saved by teachers yet.
+          </p>
+        ) : (
+          <div className="overflow-x-auto rounded-lg border border-slate-200">
+            <table className="w-full border-collapse text-left text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 bg-slate-100 text-[11px] font-bold uppercase text-slate-600">
+                  <th className="px-3 py-2">Class &amp; Section</th>
+                  <th className="px-3 py-2">Sheet / Term</th>
+                  <th className="px-3 py-2 text-center">Students Marked</th>
+                  <th className="px-3 py-2 text-center">Average Score</th>
+                  <th className="px-3 py-2 text-right">Average %</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 bg-white">
+                {activeCategory.classes.map((row, i) => (
+                  <tr key={`${row.section_id}-${row.sheet_title}-${i}`} className="hover:bg-slate-50">
+                    <td className="px-3 py-2 font-semibold text-slate-900">{row.section_label}</td>
+                    <td className="px-3 py-2 text-slate-600">{row.sheet_title}</td>
+                    <td className="px-3 py-2 text-center tabular-nums">{row.students_marked}</td>
+                    <td className="px-3 py-2 text-center font-semibold tabular-nums">
+                      {row.avg_score} / {row.max_score}
+                    </td>
+                    <td className="px-3 py-2 text-right">
+                      <Badge tone={row.avg_pct >= 75 ? "green" : row.avg_pct >= 50 ? "blue" : "amber"}>
+                        {row.avg_pct.toFixed(1)}%
+                      </Badge>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr className="border-t-2 border-blue-200 bg-blue-50 text-xs font-extrabold text-blue-950">
+                  <td colSpan={2} className="px-3 py-2.5">
+                    Whole School Average ({activeCategory.classes_filled} Class Sheet
+                    {activeCategory.classes_filled === 1 ? "" : "s"})
+                  </td>
+                  <td className="px-3 py-2.5 text-center tabular-nums">
+                    {activeCategory.total_students_marked}
+                  </td>
+                  <td className="px-3 py-2.5 text-center tabular-nums">
+                    {activeCategory.whole_school_avg_score !== null && activeCategory.max_score !== null
+                      ? `${activeCategory.whole_school_avg_score} / ${activeCategory.max_score}`
+                      : "—"}
+                  </td>
+                  <td className="px-3 py-2.5 text-right tabular-nums">
+                    {activeCategory.whole_school_avg_pct !== null
+                      ? `${activeCategory.whole_school_avg_pct.toFixed(1)}%`
+                      : "—"}
+                    {activeCategory.weighted_student_avg_pct !== null &&
+                    activeCategory.weighted_student_avg_pct !==
+                      activeCategory.whole_school_avg_pct ? (
+                      <span className="ml-1.5 text-[10px] font-semibold text-blue-800">
+                        (Weighted: {activeCategory.weighted_student_avg_pct.toFixed(1)}%)
+                      </span>
+                    ) : null}
+                  </td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        )
+      ) : null}
+    </Card>
+  );
+}

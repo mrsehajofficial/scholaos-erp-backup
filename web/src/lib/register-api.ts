@@ -558,6 +558,37 @@ export async function restoreRegisterSheetBackup(
   );
 }
 
+export interface SchoolAverageClassRow {
+  section_id: string;
+  section_label: string;
+  sheet_title: string;
+  avg_score: number;
+  max_score: number;
+  avg_pct: number;
+  students_marked: number;
+}
+
+export interface SchoolAverageCategory {
+  key: string;
+  title: string;
+  classes_filled: number;
+  total_students_marked: number;
+  whole_school_avg_pct: number | null;
+  weighted_student_avg_pct: number | null;
+  whole_school_avg_score: number | null;
+  max_score: number | null;
+  classes: SchoolAverageClassRow[];
+}
+
+export interface SchoolAveragesResponse {
+  session_name: string;
+  categories: SchoolAverageCategory[];
+}
+
+export async function getSchoolRegisterAverages(): Promise<SchoolAveragesResponse> {
+  return apiRequest<SchoolAveragesResponse>("/register/analytics/school-averages");
+}
+
 export async function listStudentProgressNotes(
   sectionId: string,
   studentId?: string,

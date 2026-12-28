@@ -1282,6 +1282,234 @@ async def restore_register_sheet_backup(
     return {"restored": True, "page_type": page_type, "sheet_key": norm_key}
 
 
+def _compute_ldp_skill_avg(entries: dict[str, Any]) -> tuple[float, int, int] | None:
+    """Return (sum_scores, students_marked, max_score=19) for an LDP Skills sheet."""
+    max_skills = 19
+    total_sum = 0.0
+    marked_cnt = 0
+    for st_obj in entries.values():
+        if not isinstance(st_obj, dict):
+            continue
+        cells = st_obj.get("cells")
+        if not isinstance(cells, dict):
+            continue
+        st_score = 0.0
+        any_marked = False
+        for v in cells.values():
+            if v == "yes":
+                st_score += 1.0
+                any_marked = True
+            elif v == "half":
+                st_score += 0.5
+                any_marked = True
+            elif v == "no":
+                any_marked = True
+        if any_marked:
+            total_sum += st_score
+            marked_cnt += 1
+    if marked_cnt == 0:
+        return None
+    return total_sum, marked_cnt, max_skills
+
+
+def _compute_marks_sheet_avg(
+    columns: list[Any], entries: dict[str, Any], meta: dict[str, Any]
+) -> tuple[float, int, float] | None:
+    """Return (sum_of_student_scores, students_marked, max_possible) for marks/exam sheets."""
+    layout = str(meta.get("exam_layout") or "unit_test")
+    col_defs = [c for c in columns if isinstance(c, dict) and c.get("id")]
+    if not col_defs:
+        return None
+
+    if layout == "sa_term":
+        max_possible = float(len(col_defs) * 100)
+        if max_possible <= 0:
+            return None
+        total_sum = 0.0
+        marked_cnt = 0
+        for st_obj in entries.values():
+            if not isinstance(st_obj, dict):
+                continue
+            sa = st_obj.get("sa_marks")
+            if not isinstance(sa, dict):
+                continue
+            st_sum = 0.0
+            has_any = False
+            for c in col_defs:
+                part = sa.get(str(c["id"]))
+                if not isinstance(part, dict):
+                    continue
+                for k in ("written", "oral"):
+                    raw = str(part.get(k) or "").strip()
+                    if not raw or raw.upper() == "AB":
+                        continue
+                    try:
+                        val = float(raw)
+                        st_sum += val
+                        has_any = True
+                    except ValueError:
+                        continue
+            if has_any:
+                total_sum += st_sum
+                marked_cnt += 1
+        return (total_sum, marked_cnt, max_possible) if marked_cnt > 0 else None
+
+    max_possible = 0.0
+    for c in col_defs:
+        try:
+            max_possible += float(c.get("max_marks") or 0)
+        except (TypeError, ValueError):
+            continue
+    if max_possible <= 0:
+        return None
+
+    total_sum = 0.0
+    marked_cnt = 0
+    for st_obj in entries.values():
+        if not isinstance(st_obj, dict):
+            continue
+        marks = st_obj.get("marks")
+        if not isinstance(marks, dict):
+            continue
+        st_sum = 0.0
+        has_any = False
+        for c in col_defs:
+            raw = str(marks.get(str(c["id"])) or "").strip()
+            if not raw or raw.upper() == "AB":
+                continue
+            try:
+                val = float(raw)
+                st_sum += val
+                has_any = True
+            except ValueError:
+                continue
+        if has_any:
+            total_sum += st_sum
+            marked_cnt += 1
+    return (total_sum, marked_cnt, max_possible) if marked_cnt > 0 else None
+
+
+async def get_school_register_averages(
+    session: AsyncSession, principal: AuthPrincipal
+) -> dict[str, Any]:
+    """Compute per-class AND whole-school averages for LDP Skills, Reading, Exams, etc."""
+    if not is_register_inspector(principal):
+        raise AppError(
+            status_code=status.HTTP_403_FORBIDDEN,
+            title="Leadership Access Required",
+            detail="School-wide averages are visible to Principal and Admin.",
+        )
+
+    school_id = require_school_id(principal)
+    acad_session = await resolve_active_session(session, school_id)
+
+    category_defs = [
+        ("ldp_performance", "LDP Skills"),
+        ("reading_assessment", "Reading & Handwriting"),
+        ("exam_results", "Result - Term 1"),
+        ("exam_results_term2", "Result - Term 2"),
+        ("foundation_assessment", "Oral / Foundation"),
+        ("lesson_summary", "Lesson Summary"),
+    ]
+    cat_keys = [k for k, _ in category_defs]
+
+    rows = (
+        await session.execute(
+            select(ClassRegisterSheet, Section.name, SchoolClass.name, SchoolClass.numeric_order)
+            .join(Section, Section.id == ClassRegisterSheet.section_id)
+            .join(SchoolClass, SchoolClass.id == Section.class_id)
+            .where(
+                ClassRegisterSheet.school_id == school_id,
+                ClassRegisterSheet.academic_session_id == acad_session.id,
+                ClassRegisterSheet.page_type.in_(cat_keys),
+            )
+            .order_by(
+                SchoolClass.numeric_order.asc(),
+                Section.name.asc(),
+                ClassRegisterSheet.updated_at.desc(),
+            )
+        )
+    ).all()
+
+    by_cat: dict[str, list[dict[str, Any]]] = {k: [] for k in cat_keys}
+    for sh, sec_name, cls_name, _ord in rows:
+        entries = sh.entries_json if isinstance(sh.entries_json, dict) else {}
+        columns = sh.columns_json if isinstance(sh.columns_json, list) else []
+        meta = sh.meta_json if isinstance(sh.meta_json, dict) else {}
+
+        if sh.page_type == "ldp_performance":
+            calc = _compute_ldp_skill_avg(entries)
+        else:
+            calc = _compute_marks_sheet_avg(columns, entries, meta)
+
+        if calc is None:
+            continue
+        total_sum, marked_cnt, max_score = calc
+        if marked_cnt <= 0 or max_score <= 0:
+            continue
+        avg_score = total_sum / marked_cnt
+        avg_pct = (avg_score / max_score) * 100.0
+        by_cat[sh.page_type].append(
+            {
+                "section_id": str(sh.section_id),
+                "section_label": f"{cls_name} - {sec_name}",
+                "sheet_title": sh.title or sh.sheet_key,
+                "avg_score": round(avg_score, 2),
+                "max_score": round(float(max_score), 2),
+                "avg_pct": round(avg_pct, 1),
+                "students_marked": marked_cnt,
+            }
+        )
+
+    categories: list[dict[str, Any]] = []
+    for key, title in category_defs:
+        cls_items = by_cat[key]
+        if cls_items:
+            # Average of all filled classes AND weighted average across all marked students
+            school_avg_pct = sum(c["avg_pct"] for c in cls_items) / len(cls_items)
+            total_students = sum(c["students_marked"] for c in cls_items)
+            weighted_pct = (
+                sum(c["avg_pct"] * c["students_marked"] for c in cls_items) / total_students
+                if total_students > 0
+                else school_avg_pct
+            )
+            avg_score_out = (
+                sum(c["avg_score"] for c in cls_items) / len(cls_items)
+                if key == "ldp_performance"
+                else None
+            )
+        else:
+            school_avg_pct = None
+            weighted_pct = None
+            total_students = 0
+            avg_score_out = None
+
+        categories.append(
+            {
+                "key": key,
+                "title": title,
+                "classes_filled": len(cls_items),
+                "total_students_marked": total_students,
+                "whole_school_avg_pct": round(school_avg_pct, 1)
+                if school_avg_pct is not None
+                else None,
+                "weighted_student_avg_pct": round(weighted_pct, 1)
+                if weighted_pct is not None
+                else None,
+                "whole_school_avg_score": round(avg_score_out, 2)
+                if avg_score_out is not None
+                else None,
+                "max_score": 19 if key == "ldp_performance" else None,
+                "classes": cls_items,
+            }
+        )
+
+    return {
+        "session_name": acad_session.name,
+        "categories": categories,
+    }
+
+
 async def list_progress_notes(
     session: AsyncSession,
     principal: AuthPrincipal,

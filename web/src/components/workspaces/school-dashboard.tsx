@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
+import { SchoolAveragesCard } from "@/components/register/SchoolAveragesCard";
 import { Alert, Badge, Card, Input } from "@/components/ui/primitives";
 import { type SchoolDashboardData, getSchoolDashboard } from "@/lib/erp-api";
 
@@ -219,6 +220,7 @@ export function SchoolDashboard({
               )}
             </Card>
           </div>
+          <SchoolAveragesCard />
         </>
       ) : null}
     </div>
