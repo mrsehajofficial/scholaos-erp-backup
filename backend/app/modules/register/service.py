@@ -1659,11 +1659,29 @@ async def get_school_register_averages(
     ptm_fb_total = 0
     ptm_classes: list[dict[str, Any]] = []
 
+    ptm_sec_ids = list({sh.section_id for sh, _sn, _cn in ptm_rows})
+    ptm_enr_counts: dict[uuid.UUID, int] = {}
+    if ptm_sec_ids:
+        ptm_enr_rows = (
+            await session.execute(
+                select(Enrollment.section_id, func.count(Enrollment.id))
+                .join(Student, Student.id == Enrollment.student_id)
+                .where(
+                    Enrollment.school_id == school_id,
+                    Enrollment.academic_session_id == acad_session.id,
+                    Enrollment.section_id.in_(ptm_sec_ids),
+                    Enrollment.status == "active",
+                    Student.status == "active",
+                )
+                .group_by(Enrollment.section_id)
+            )
+        ).all()
+        ptm_enr_counts = {sid: int(cnt) for sid, cnt in ptm_enr_rows}
+
     for sh, sec_name, cls_name in ptm_rows:
         entries = sh.entries_json if isinstance(sh.entries_json, dict) else {}
-        c_total = 0
+        c_entries_seen = 0
         c_present = 0
-        c_absent = 0
         c_fb: dict[str, int] = {opt: 0 for opt in ptm_options}
         c_fb["Other / Custom"] = 0
         c_fb_total = 0
@@ -1675,21 +1693,22 @@ async def get_school_register_averages(
             rem = str(st_obj.get("remarks") or "").strip()
             if attended is None and not fb and not rem:
                 continue
-            c_total += 1
-            ptm_total_students += 1
+            c_entries_seen += 1
             if attended is True:
                 c_present += 1
-                ptm_present += 1
-            else:
-                c_absent += 1
-                ptm_absent += 1
             if fb:
                 bucket = _classify_ptm_feedback(fb)
                 c_fb[bucket] += 1
                 ptm_fb_counts[bucket] += 1
                 c_fb_total += 1
                 ptm_fb_total += 1
+        # Use full active section strength so untouched students count as Absent
+        c_total = max(ptm_enr_counts.get(sh.section_id, 0), c_entries_seen)
         if c_total > 0:
+            c_absent = max(0, c_total - c_present)
+            ptm_total_students += c_total
+            ptm_present += c_present
+            ptm_absent += c_absent
             ptm_classes.append(
                 {
                     "section_id": str(sh.section_id),
