@@ -1931,6 +1931,20 @@ export function ExamResultsSheetEditor({
 }) {
   const layout = (meta.exam_layout as "unit_test" | "sa_term") || "unit_test";
   const [mobileSaTab, setMobileSaTab] = useState<string>(() => columns[0]?.id ?? "extra");
+  const [newSaSubject, setNewSaSubject] = useState("");
+
+  const addSaSubject = () => {
+    const label = newSaSubject.trim();
+    if (!canEdit || !label) return;
+    if (columns.some((c) => c.label.trim().toLowerCase() === label.toLowerCase())) {
+      setNewSaSubject("");
+      return;
+    }
+    const id = `subj_${Date.now()}`;
+    onChangeColumns([...columns, { id, label, date: "", max_marks: 100 }]);
+    setMobileSaTab(id);
+    setNewSaSubject("");
+  };
 
   const applyErpSnapshot = (snap: ErpExamSnapshot) => {
     if (!canEdit) return;
@@ -2086,6 +2100,34 @@ export function ExamResultsSheetEditor({
             Term / SA (80+20)
           </button>
         </div>
+
+        {canEdit && layout === "sa_term" ? (
+          <div className="flex items-center gap-1.5">
+            <input
+              type="text"
+              value={newSaSubject}
+              onChange={(e) => setNewSaSubject(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  addSaSubject();
+                }
+              }}
+              placeholder="Add subject (e.g. English)..."
+              className="h-9 w-48 rounded-lg border border-slate-300 bg-white px-2.5 text-xs"
+            />
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              className="!h-9"
+              onClick={addSaSubject}
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Add Subject
+            </Button>
+          </div>
+        ) : null}
 
         {canEdit && erpSnapshots.length > 0 ? (
           <div className="flex flex-wrap items-center gap-1.5">
@@ -2315,7 +2357,19 @@ export function ExamResultsSheetEditor({
                       colSpan={3}
                       className="border-r border-slate-200 px-2 py-1.5 text-center"
                     >
-                      {col.label}
+                      <div className="flex items-center justify-center gap-1">
+                        <span>{col.label}</span>
+                        {canEdit && columns.length > 1 ? (
+                          <button
+                            type="button"
+                            title={`Remove ${col.label}`}
+                            onClick={() => onChangeColumns(columns.filter((c) => c.id !== col.id))}
+                            className="cursor-pointer text-slate-400 hover:text-rose-600"
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        ) : null}
+                      </div>
                     </th>
                   ))}
                   <th rowSpan={2} className="border-r border-slate-200 px-2 py-1.5 text-center">

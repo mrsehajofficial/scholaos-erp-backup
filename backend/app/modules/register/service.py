@@ -460,9 +460,6 @@ async def _load_class_subject_names(
         .scalars()
         .all()
     )
-    if alloc_names:
-        return list(dict.fromkeys(alloc_names))
-
     curr_names = (
         (
             await session.execute(
@@ -478,8 +475,34 @@ async def _load_class_subject_names(
         .scalars()
         .all()
     )
-    if curr_names:
-        return list(dict.fromkeys(curr_names))
+    school_subjects = (
+        (
+            await session.execute(
+                select(Subject.name)
+                .where(Subject.school_id == school_id)
+                .order_by(Subject.name.asc())
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+    merged: list[str] = []
+    seen_lower: set[str] = set()
+    # Combine allocated subjects + curriculum subjects + all school subjects (skip utility-only)
+    utility_skip = {"diary", "test"}
+    for name in [*alloc_names, *curr_names, *school_subjects]:
+        clean = (name or "").strip()
+        if not clean:
+            continue
+        low = clean.lower()
+        if low in utility_skip or low in seen_lower:
+            continue
+        seen_lower.add(low)
+        merged.append(clean)
+
+    if merged:
+        return merged
 
     return ["English", "Hindi", "Math", "E.V.S", "Computer"]
 
