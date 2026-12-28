@@ -817,15 +817,23 @@ export function StudentIndividualRegisterFullPage({
               <div className="space-y-2.5 sm:hidden">
                 {data.sheets_by_page.happy_calling.map((sh) => {
                   const rem = String(sh.student_entry?.remark ?? "").trim();
+                  const callDate = String(sh.student_entry?.call_date ?? "").trim();
                   return (
                     <div
                       key={sh.id}
                       className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-1.5 text-xs"
                     >
-                      <div className="flex items-center justify-between">
-                        <span className="rounded bg-slate-900 px-2 py-0.5 font-bold text-white">
-                          {sh.title}
-                        </span>
+                      <div className="flex flex-wrap items-center justify-between gap-1.5">
+                        <div className="flex items-center gap-1.5">
+                          <span className="rounded bg-slate-900 px-2 py-0.5 font-bold text-white">
+                            {sh.title}
+                          </span>
+                          {callDate ? (
+                            <span className="rounded border border-blue-200 bg-blue-50 px-2 py-0.5 font-semibold text-blue-800">
+                              {callDate}
+                            </span>
+                          ) : null}
+                        </div>
                         <span className="text-[11px] text-slate-500">by {sh.updated_by_name}</span>
                       </div>
                       <p className="font-semibold text-slate-900">
@@ -840,6 +848,7 @@ export function StudentIndividualRegisterFullPage({
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50 text-slate-600">
                     <th className="px-3 py-2 font-bold">Month</th>
+                    <th className="px-3 py-2 font-bold">Call Date</th>
                     <th className="px-3 py-2 font-bold">Parent Feedback / Call Remark</th>
                     <th className="px-3 py-2 font-bold">Recorded By</th>
                   </tr>
@@ -847,9 +856,13 @@ export function StudentIndividualRegisterFullPage({
                 <tbody className="divide-y divide-slate-100">
                   {data.sheets_by_page.happy_calling.map((sh) => {
                     const rem = String(sh.student_entry?.remark ?? "").trim();
+                    const callDate = String(sh.student_entry?.call_date ?? "").trim();
                     return (
                       <tr key={sh.id}>
                         <td className="px-3 py-2.5 font-bold text-slate-900">{sh.title}</td>
+                        <td className="px-3 py-2.5 font-semibold text-blue-800 tabular-nums">
+                          {callDate || <span className="text-slate-400">—</span>}
+                        </td>
                         <td className="px-3 py-2.5 font-medium text-slate-800">
                           {rem || <span className="text-slate-400">No remark entered</span>}
                         </td>

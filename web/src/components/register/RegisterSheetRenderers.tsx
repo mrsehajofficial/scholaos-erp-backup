@@ -2782,15 +2782,25 @@ export function HappyCallingSheetEditor({
   onChangeEntries,
 }: {
   roster: RegisterRosterStudent[];
-  entries: Record<string, { remark?: string }>;
+  entries: Record<string, { remark?: string; call_date?: string }>;
   canEdit: boolean;
-  onChangeEntries: (next: Record<string, { remark?: string }>) => void;
+  onChangeEntries: (next: Record<string, { remark?: string; call_date?: string }>) => void;
 }) {
   const setRemark = (studentId: string, remark: string) => {
     if (!canEdit) return;
+    const prev = entries[studentId] ?? {};
     onChangeEntries({
       ...entries,
-      [studentId]: { remark },
+      [studentId]: { ...prev, remark },
+    });
+  };
+
+  const setCallDate = (studentId: string, call_date: string) => {
+    if (!canEdit) return;
+    const prev = entries[studentId] ?? {};
+    onChangeEntries({
+      ...entries,
+      [studentId]: { ...prev, call_date },
     });
   };
 
@@ -2800,6 +2810,7 @@ export function HappyCallingSheetEditor({
       <div className="space-y-2.5 md:hidden">
         {roster.map((st) => {
           const val = entries[st.student_id]?.remark ?? "";
+          const callDate = entries[st.student_id]?.call_date ?? "";
           const phone = st.profile.father_phone || st.profile.mother_phone;
           return (
             <div
@@ -2828,6 +2839,20 @@ export function HappyCallingSheetEditor({
                 ) : (
                   <span className="text-xs text-slate-400">No phone</span>
                 )}
+              </div>
+
+              <div className="flex items-center gap-2">
+                <label className="shrink-0 text-[11px] font-bold text-slate-600">
+                  Call Date:
+                </label>
+                <input
+                  type="date"
+                  disabled={!canEdit}
+                  value={callDate}
+                  aria-label={`Call date for ${st.full_name}`}
+                  onChange={(e) => setCallDate(st.student_id, e.target.value)}
+                  className="h-9 flex-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-900 focus:border-blue-600 focus:outline-none disabled:bg-slate-50"
+                />
               </div>
 
               {canEdit ? (
@@ -2871,14 +2896,16 @@ export function HappyCallingSheetEditor({
           <thead>
             <tr className="border-b border-slate-200 bg-slate-100 text-[11px] font-bold uppercase tracking-wide text-slate-700">
               <th className="px-3 py-2.5 w-12">Sr.</th>
-              <th className="px-3 py-2.5 w-52">Student &amp; Parent</th>
-              <th className="px-3 py-2.5 w-44">Phone Number</th>
+              <th className="px-3 py-2.5 w-48">Student &amp; Parent</th>
+              <th className="px-3 py-2.5 w-36">Call Date</th>
+              <th className="px-3 py-2.5 w-40">Phone Number</th>
               <th className="px-3 py-2.5">Tap Quick Remark or Type Parent Feedback</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
             {roster.map((st) => {
               const val = entries[st.student_id]?.remark ?? "";
+              const callDate = entries[st.student_id]?.call_date ?? "";
               const phone = st.profile.father_phone || st.profile.mother_phone;
               return (
                 <tr key={st.student_id} className="hover:bg-slate-50/60">
@@ -2890,6 +2917,16 @@ export function HappyCallingSheetEditor({
                         Father: {st.profile.father_name}
                       </p>
                     ) : null}
+                  </td>
+                  <td className="px-3 py-2.5">
+                    <input
+                      type="date"
+                      disabled={!canEdit}
+                      value={callDate}
+                      aria-label={`Call date for ${st.full_name}`}
+                      onChange={(e) => setCallDate(st.student_id, e.target.value)}
+                      className="h-8 w-full rounded-lg border border-slate-200 bg-white px-2 text-xs font-medium text-slate-900 focus:border-blue-600 focus:outline-none disabled:bg-slate-50"
+                    />
                   </td>
                   <td className="px-3 py-2.5">
                     {phone ? (

@@ -1269,7 +1269,12 @@ export function ClassRecordRegisterSection({
                   {activePageMeta.id === "happy_calling" ? (
                     <HappyCallingSheetEditor
                       roster={filteredRoster}
-                      entries={draftSheet.entries_json as Record<string, { remark?: string }>}
+                      entries={
+                        draftSheet.entries_json as Record<
+                          string,
+                          { remark?: string; call_date?: string }
+                        >
+                      }
                       canEdit={canEdit}
                       onChangeEntries={(next) => {
                         setDraftSheet({ ...draftSheet, entries_json: next });
