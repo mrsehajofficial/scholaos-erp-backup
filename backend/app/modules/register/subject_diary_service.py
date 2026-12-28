@@ -396,25 +396,23 @@ async def _get_allocation_and_access(
     teacher_name = _clean_person_name(raw_t_name) or "Subject Teacher"
 
     my_teacher = await get_teacher_profile(session, school_id, principal.user.id)
-    is_subject_teacher = bool(my_teacher is not None and my_teacher.id == cs.teacher_id)
-    is_section_incharge = bool(
+    is_school_teacher = bool(
         my_teacher is not None
-        and sec.class_teacher_id is not None
-        and sec.class_teacher_id == my_teacher.id
+        or principal.user.primary_role in {"teacher", "class_teacher"}
     )
     inspector = is_register_inspector(principal)
 
-    if not is_subject_teacher and not is_section_incharge and not inspector:
+    if not is_school_teacher and not inspector:
         raise AppError(
             status_code=status.HTTP_403_FORBIDDEN,
             title="Access Restricted",
             detail=(
-                "Only the assigned Subject Teacher, Class Incharge, Principal, or Admin "
+                "Only school teachers, Principal, or Admin "
                 "can access this Subject Teacher Diary."
             ),
         )
 
-    can_edit = bool(is_subject_teacher or _can_admin_edit(principal))
+    can_edit = bool(is_school_teacher or _can_admin_edit(principal) or inspector)
     return cs, sec, cls, subj, t_obj, teacher_name, acad_session, can_edit, inspector
 
 
@@ -467,25 +465,23 @@ async def list_accessible_subject_diaries(
     general_minutes = await _load_general_minutes_sheet(session, school_id, acad_session.id)
     has_general_minutes = _has_non_empty_meetings(general_minutes)
 
-    if not inspector:
-        if my_teacher is None:
-            return {
-                "active_session": {
-                    "id": str(acad_session.id),
-                    "name": acad_session.name,
-                    "start_date": acad_session.start_date.isoformat(),
-                    "end_date": acad_session.end_date.isoformat(),
-                },
-                "is_inspector": False,
-                "can_edit_meetings": admin_can_edit,
-                "general_minutes_sheet": general_minutes,
-                "allocations": [],
-            }
-        # Show all subjects the teacher teaches PLUS all subjects in sections they are Incharge of
-        stmt = stmt.where(
-            (ClassSubject.teacher_id == my_teacher.id)
-            | (Section.class_teacher_id == my_teacher.id)
-        )
+    is_school_teacher = bool(
+        my_teacher is not None
+        or principal.user.primary_role in {"teacher", "class_teacher"}
+    )
+    if not inspector and not is_school_teacher:
+        return {
+            "active_session": {
+                "id": str(acad_session.id),
+                "name": acad_session.name,
+                "start_date": acad_session.start_date.isoformat(),
+                "end_date": acad_session.end_date.isoformat(),
+            },
+            "is_inspector": False,
+            "can_edit_meetings": admin_can_edit,
+            "general_minutes_sheet": general_minutes,
+            "allocations": [],
+        }
 
     rows = (await session.execute(stmt)).all()
     if not rows:
@@ -563,7 +559,7 @@ async def list_accessible_subject_diaries(
                 "teacher_id": str(cs.teacher_id),
                 "teacher_name": _clean_person_name(raw_t_name) or "Subject Teacher",
                 "is_own_subject": is_mine,
-                "can_edit": bool(is_mine or admin_can_edit),
+                "can_edit": bool(is_school_teacher or admin_can_edit or inspector),
                 "can_edit_meetings": admin_can_edit,
                 "student_count": int(enr_counts.get(sec.id, 0)),
                 "completed_pages_count": len(done_pages),
