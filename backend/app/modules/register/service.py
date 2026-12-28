@@ -1608,6 +1608,130 @@ async def get_school_register_averages(
         if hc_counts[label] > 0 or label in hc_options[:3]
     ]
 
+    # Whole-school PTM Record breakdown (Present/Absent % + Feedback %)
+    ptm_options = [
+        "Good / Satisfied",
+        "Very Happy (सब बहुत अच्छा)",
+        "Needs Study at Home",
+        "Change Seat Request",
+        "Focus on Handwriting",
+    ]
+    ptm_rows = (
+        await session.execute(
+            select(ClassRegisterSheet, Section.name, SchoolClass.name)
+            .join(Section, Section.id == ClassRegisterSheet.section_id)
+            .join(SchoolClass, SchoolClass.id == Section.class_id)
+            .where(
+                ClassRegisterSheet.school_id == school_id,
+                ClassRegisterSheet.academic_session_id == acad_session.id,
+                ClassRegisterSheet.page_type == "ptm_record",
+            )
+            .order_by(
+                SchoolClass.numeric_order.asc(),
+                Section.name.asc(),
+                ClassRegisterSheet.updated_at.desc(),
+            )
+        )
+    ).all()
+
+    def _classify_ptm_feedback(raw_text: str) -> str:
+        low = raw_text.strip().lower()
+        for opt in ptm_options:
+            if opt.lower() in low:
+                return opt
+        if "very happy" in low or "बहुत अच्छा" in low:
+            return "Very Happy (सब बहुत अच्छा)"
+        if "satisfied" in low or "good" in low:
+            return "Good / Satisfied"
+        if "study at home" in low or "needs study" in low or "need study" in low:
+            return "Needs Study at Home"
+        if "seat" in low:
+            return "Change Seat Request"
+        if "handwriting" in low:
+            return "Focus on Handwriting"
+        return "Other / Custom"
+
+    ptm_fb_counts: dict[str, int] = {opt: 0 for opt in ptm_options}
+    ptm_fb_counts["Other / Custom"] = 0
+    ptm_total_students = 0
+    ptm_present = 0
+    ptm_absent = 0
+    ptm_fb_total = 0
+    ptm_classes: list[dict[str, Any]] = []
+
+    for sh, sec_name, cls_name in ptm_rows:
+        entries = sh.entries_json if isinstance(sh.entries_json, dict) else {}
+        c_total = 0
+        c_present = 0
+        c_absent = 0
+        c_fb: dict[str, int] = {opt: 0 for opt in ptm_options}
+        c_fb["Other / Custom"] = 0
+        c_fb_total = 0
+        for st_obj in entries.values():
+            if not isinstance(st_obj, dict):
+                continue
+            attended = st_obj.get("attended")
+            fb = str(st_obj.get("feedback") or "").strip()
+            rem = str(st_obj.get("remarks") or "").strip()
+            if attended is None and not fb and not rem:
+                continue
+            c_total += 1
+            ptm_total_students += 1
+            if attended is True:
+                c_present += 1
+                ptm_present += 1
+            else:
+                c_absent += 1
+                ptm_absent += 1
+            if fb:
+                bucket = _classify_ptm_feedback(fb)
+                c_fb[bucket] += 1
+                ptm_fb_counts[bucket] += 1
+                c_fb_total += 1
+                ptm_fb_total += 1
+        if c_total > 0:
+            ptm_classes.append(
+                {
+                    "section_id": str(sh.section_id),
+                    "section_label": f"{cls_name} - {sec_name}",
+                    "sheet_title": sh.title or sh.sheet_key,
+                    "total_students": c_total,
+                    "present": c_present,
+                    "absent": c_absent,
+                    "present_pct": round((c_present / c_total) * 100.0, 1),
+                    "absent_pct": round((c_absent / c_total) * 100.0, 1),
+                    "satisfied_pct": (
+                        round((c_fb["Good / Satisfied"] / c_fb_total) * 100.0, 1)
+                        if c_fb_total > 0
+                        else 0.0
+                    ),
+                    "very_happy_pct": (
+                        round((c_fb["Very Happy (सब बहुत अच्छा)"] / c_fb_total) * 100.0, 1)
+                        if c_fb_total > 0
+                        else 0.0
+                    ),
+                    "needs_study_pct": (
+                        round((c_fb["Needs Study at Home"] / c_fb_total) * 100.0, 1)
+                        if c_fb_total > 0
+                        else 0.0
+                    ),
+                }
+            )
+
+    ptm_fb_breakdown = [
+        {
+            "label": label,
+            "count": ptm_fb_counts[label],
+            "pct": (
+                round((ptm_fb_counts[label] / ptm_fb_total) * 100.0, 1)
+                if ptm_fb_total > 0
+                else 0.0
+            ),
+        }
+        for label in [*ptm_options, "Other / Custom"]
+        if ptm_fb_counts[label] > 0 or label in ptm_options[:3]
+    ]
+
     return {
         "session_name": acad_session.name,
         "categories": categories,
@@ -1616,6 +1740,25 @@ async def get_school_register_averages(
             "classes_filled": len(hc_classes),
             "breakdown": hc_breakdown,
             "classes": hc_classes,
+        },
+        "ptm": {
+            "total_students": ptm_total_students,
+            "present": ptm_present,
+            "absent": ptm_absent,
+            "present_pct": (
+                round((ptm_present / ptm_total_students) * 100.0, 1)
+                if ptm_total_students > 0
+                else 0.0
+            ),
+            "absent_pct": (
+                round((ptm_absent / ptm_total_students) * 100.0, 1)
+                if ptm_total_students > 0
+                else 0.0
+            ),
+            "total_feedback": ptm_fb_total,
+            "classes_filled": len(ptm_classes),
+            "feedback_breakdown": ptm_fb_breakdown,
+            "classes": ptm_classes,
         },
     }
 

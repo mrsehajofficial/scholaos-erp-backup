@@ -604,10 +604,37 @@ export interface HappyCallingSummary {
   classes: HappyCallingClassRow[];
 }
 
+export interface PtmClassRow {
+  section_id: string;
+  section_label: string;
+  sheet_title: string;
+  total_students: number;
+  present: number;
+  absent: number;
+  present_pct: number;
+  absent_pct: number;
+  satisfied_pct: number;
+  very_happy_pct: number;
+  needs_study_pct: number;
+}
+
+export interface PtmSummary {
+  total_students: number;
+  present: number;
+  absent: number;
+  present_pct: number;
+  absent_pct: number;
+  total_feedback: number;
+  classes_filled: number;
+  feedback_breakdown: HappyCallingBreakdownItem[];
+  classes: PtmClassRow[];
+}
+
 export interface SchoolAveragesResponse {
   session_name: string;
   categories: SchoolAverageCategory[];
   happy_calling?: HappyCallingSummary;
+  ptm?: PtmSummary;
 }
 
 export async function getSchoolRegisterAverages(): Promise<SchoolAveragesResponse> {
