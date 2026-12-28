@@ -378,6 +378,29 @@ export function ClassRecordRegisterSection({
 
   const handleSaveCurrentSheet = async () => {
     if (!workspace || !draftSheet || !workspace.section.can_edit) return;
+
+    // Require Call Date for every student who has a Happy Calling remark
+    if (draftSheet.page_type === "happy_calling") {
+      const entries = (draftSheet.entries_json ?? {}) as Record<
+        string,
+        { remark?: string; call_date?: string }
+      >;
+      const missingStudents: string[] = [];
+      for (const st of workspace.roster) {
+        const row = entries[st.student_id];
+        if (row && String(row.remark ?? "").trim() && !String(row.call_date ?? "").trim()) {
+          missingStudents.push(st.full_name);
+        }
+      }
+      if (missingStudents.length > 0) {
+        setSaveNotice(null);
+        setActionError(
+          `Please select Call Date before saving Happy Calling for: ${missingStudents.join(", ")}.`,
+        );
+        return;
+      }
+    }
+
     setSaving(true);
     setActionError(null);
     setSaveNotice(null);

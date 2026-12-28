@@ -2847,11 +2847,16 @@ export function HappyCallingSheetEditor({
                 </label>
                 <input
                   type="date"
+                  required={Boolean(val.trim())}
                   disabled={!canEdit}
                   value={callDate}
                   aria-label={`Call date for ${st.full_name}`}
                   onChange={(e) => setCallDate(st.student_id, e.target.value)}
-                  className="h-9 flex-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-900 focus:border-blue-600 focus:outline-none disabled:bg-slate-50"
+                  className={`h-9 flex-1 rounded-lg border px-2.5 text-xs font-semibold text-slate-900 focus:border-blue-600 focus:outline-none disabled:bg-slate-50 ${
+                    val.trim() && !callDate.trim()
+                      ? "border-rose-400 bg-rose-50/50"
+                      : "border-slate-200 bg-white"
+                  }`}
                 />
               </div>
 
@@ -2921,11 +2926,16 @@ export function HappyCallingSheetEditor({
                   <td className="px-3 py-2.5">
                     <input
                       type="date"
+                      required={Boolean(val.trim())}
                       disabled={!canEdit}
                       value={callDate}
                       aria-label={`Call date for ${st.full_name}`}
                       onChange={(e) => setCallDate(st.student_id, e.target.value)}
-                      className="h-8 w-full rounded-lg border border-slate-200 bg-white px-2 text-xs font-medium text-slate-900 focus:border-blue-600 focus:outline-none disabled:bg-slate-50"
+                      className={`h-8 w-full rounded-lg border px-2 text-xs font-medium text-slate-900 focus:border-blue-600 focus:outline-none disabled:bg-slate-50 ${
+                        val.trim() && !callDate.trim()
+                          ? "border-rose-400 bg-rose-50/50"
+                          : "border-slate-200 bg-white"
+                      }`}
                     />
                   </td>
                   <td className="px-3 py-2.5">
