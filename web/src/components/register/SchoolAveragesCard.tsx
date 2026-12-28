@@ -183,6 +183,112 @@ export function SchoolAveragesCard() {
           </div>
         )
       ) : null}
+
+      {/* Whole-School Happy Calling Report */}
+      {data.happy_calling ? (
+        <div className="space-y-3 border-t border-slate-200 pt-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h4 className="text-sm font-bold text-slate-900">
+                Happy Calling — Whole School Report
+              </h4>
+              <p className="text-xs text-slate-500">
+                Percentage breakdown of all parent calls across every class ({data.happy_calling.classes_filled}{" "}
+                sheet(s) • {data.happy_calling.total_called} parent(s) called)
+              </p>
+            </div>
+            <Badge tone={data.happy_calling.total_called > 0 ? "green" : "neutral"}>
+              {data.happy_calling.total_called} Called
+            </Badge>
+          </div>
+
+          {data.happy_calling.total_called === 0 ? (
+            <p className="rounded-lg border border-dashed border-slate-200 py-4 text-center text-xs text-slate-500">
+              No Happy Calling entries saved yet. Percentages will appear here automatically as
+              teachers record calls.
+            </p>
+          ) : (
+            <>
+              <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                {data.happy_calling.breakdown.map((item) => {
+                  const tone =
+                    item.label === "Satisfied"
+                      ? "bg-emerald-500"
+                      : item.label === "All OK, No Problem"
+                        ? "bg-blue-500"
+                        : item.label === "Call Not Picked"
+                          ? "bg-amber-500"
+                          : "bg-slate-500";
+                  return (
+                    <div
+                      key={item.label}
+                      className="rounded-xl border border-slate-200 bg-slate-50/60 p-3"
+                    >
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="font-bold text-slate-800">{item.label}</span>
+                        <span className="font-extrabold tabular-nums text-slate-900">
+                          {item.pct.toFixed(1)}%
+                        </span>
+                      </div>
+                      <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-slate-200">
+                        <div
+                          className={`h-full rounded-full ${tone}`}
+                          style={{ width: `${Math.min(100, Math.max(0, item.pct))}%` }}
+                        />
+                      </div>
+                      <p className="mt-1 text-[11px] text-slate-500">
+                        {item.count} of {data.happy_calling?.total_called} parents
+                      </p>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="overflow-x-auto rounded-lg border border-slate-200">
+                <table className="w-full border-collapse text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-slate-200 bg-slate-100 text-[11px] font-bold uppercase text-slate-600">
+                      <th className="px-3 py-2">Class &amp; Section</th>
+                      <th className="px-3 py-2">Month / Sheet</th>
+                      <th className="px-3 py-2 text-center">Called</th>
+                      <th className="px-3 py-2 text-center text-emerald-700">Satisfied</th>
+                      <th className="px-3 py-2 text-center text-blue-700">All OK</th>
+                      <th className="px-3 py-2 text-center text-amber-700">Not Picked</th>
+                      <th className="px-3 py-2 text-right">Other</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 bg-white">
+                    {data.happy_calling.classes.map((row, i) => (
+                      <tr
+                        key={`${row.section_id}-${row.sheet_title}-${i}`}
+                        className="hover:bg-slate-50"
+                      >
+                        <td className="px-3 py-2 font-semibold text-slate-900">
+                          {row.section_label}
+                        </td>
+                        <td className="px-3 py-2 text-slate-600">{row.sheet_title}</td>
+                        <td className="px-3 py-2 text-center tabular-nums">{row.total_called}</td>
+                        <td className="px-3 py-2 text-center font-semibold text-emerald-700 tabular-nums">
+                          {row.satisfied_pct.toFixed(1)}%
+                        </td>
+                        <td className="px-3 py-2 text-center font-semibold text-blue-700 tabular-nums">
+                          {row.all_ok_pct.toFixed(1)}%
+                        </td>
+                        <td className="px-3 py-2 text-center font-semibold text-amber-700 tabular-nums">
+                          {row.not_picked_pct.toFixed(1)}%
+                        </td>
+                        <td className="px-3 py-2 text-right text-slate-600 tabular-nums">
+                          {row.other_pct.toFixed(1)}%
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+        </div>
+      ) : null}
     </Card>
   );
 }

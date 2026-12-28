@@ -580,9 +580,34 @@ export interface SchoolAverageCategory {
   classes: SchoolAverageClassRow[];
 }
 
+export interface HappyCallingBreakdownItem {
+  label: string;
+  count: number;
+  pct: number;
+}
+
+export interface HappyCallingClassRow {
+  section_id: string;
+  section_label: string;
+  sheet_title: string;
+  total_called: number;
+  satisfied_pct: number;
+  all_ok_pct: number;
+  not_picked_pct: number;
+  other_pct: number;
+}
+
+export interface HappyCallingSummary {
+  total_called: number;
+  classes_filled: number;
+  breakdown: HappyCallingBreakdownItem[];
+  classes: HappyCallingClassRow[];
+}
+
 export interface SchoolAveragesResponse {
   session_name: string;
   categories: SchoolAverageCategory[];
+  happy_calling?: HappyCallingSummary;
 }
 
 export async function getSchoolRegisterAverages(): Promise<SchoolAveragesResponse> {

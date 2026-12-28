@@ -1504,9 +1504,119 @@ async def get_school_register_averages(
             }
         )
 
+    # Whole-school Happy Calling breakdown (Satisfied, All OK, Call Not Picked, etc.)
+    hc_options = [
+        "Satisfied",
+        "All OK, No Problem",
+        "Call Not Picked",
+        "Not Studying at Home",
+        "Health Issue — All OK",
+        "Pay Attention to Marks",
+    ]
+    hc_rows = (
+        await session.execute(
+            select(ClassRegisterSheet, Section.name, SchoolClass.name)
+            .join(Section, Section.id == ClassRegisterSheet.section_id)
+            .join(SchoolClass, SchoolClass.id == Section.class_id)
+            .where(
+                ClassRegisterSheet.school_id == school_id,
+                ClassRegisterSheet.academic_session_id == acad_session.id,
+                ClassRegisterSheet.page_type == "happy_calling",
+            )
+            .order_by(
+                SchoolClass.numeric_order.asc(),
+                Section.name.asc(),
+                ClassRegisterSheet.updated_at.desc(),
+            )
+        )
+    ).all()
+
+    hc_counts: dict[str, int] = {opt: 0 for opt in hc_options}
+    hc_counts["Other / Custom"] = 0
+    hc_total = 0
+    hc_classes: list[dict[str, Any]] = []
+
+    def _classify_hc_remark(raw_text: str) -> str:
+        low = raw_text.strip().lower()
+        for opt in hc_options:
+            opt_low = opt.lower()
+            if opt_low in low:
+                return opt
+        if "satisfied" in low:
+            return "Satisfied"
+        if "all ok" in low or "no problem" in low:
+            return "All OK, No Problem"
+        if "not picked" in low or "no answer" in low or "unanswered" in low:
+            return "Call Not Picked"
+        if "not studying" in low:
+            return "Not Studying at Home"
+        if "health" in low:
+            return "Health Issue — All OK"
+        if "attention" in low or "marks" in low:
+            return "Pay Attention to Marks"
+        return "Other / Custom"
+
+    for sh, sec_name, cls_name in hc_rows:
+        entries = sh.entries_json if isinstance(sh.entries_json, dict) else {}
+        c_counts: dict[str, int] = {opt: 0 for opt in hc_options}
+        c_counts["Other / Custom"] = 0
+        c_total = 0
+        for st_obj in entries.values():
+            if not isinstance(st_obj, dict):
+                continue
+            rem = str(st_obj.get("remark") or "").strip()
+            if not rem:
+                continue
+            bucket = _classify_hc_remark(rem)
+            c_counts[bucket] += 1
+            hc_counts[bucket] += 1
+            c_total += 1
+            hc_total += 1
+        if c_total > 0:
+            hc_classes.append(
+                {
+                    "section_id": str(sh.section_id),
+                    "section_label": f"{cls_name} - {sec_name}",
+                    "sheet_title": sh.title or sh.sheet_key,
+                    "total_called": c_total,
+                    "satisfied_pct": round((c_counts["Satisfied"] / c_total) * 100.0, 1),
+                    "all_ok_pct": round((c_counts["All OK, No Problem"] / c_total) * 100.0, 1),
+                    "not_picked_pct": round((c_counts["Call Not Picked"] / c_total) * 100.0, 1),
+                    "other_pct": round(
+                        (
+                            (
+                                c_total
+                                - c_counts["Satisfied"]
+                                - c_counts["All OK, No Problem"]
+                                - c_counts["Call Not Picked"]
+                            )
+                            / c_total
+                        )
+                        * 100.0,
+                        1,
+                    ),
+                }
+            )
+
+    hc_breakdown = [
+        {
+            "label": label,
+            "count": hc_counts[label],
+            "pct": round((hc_counts[label] / hc_total) * 100.0, 1) if hc_total > 0 else 0.0,
+        }
+        for label in [*hc_options, "Other / Custom"]
+        if hc_counts[label] > 0 or label in hc_options[:3]
+    ]
+
     return {
         "session_name": acad_session.name,
         "categories": categories,
+        "happy_calling": {
+            "total_called": hc_total,
+            "classes_filled": len(hc_classes),
+            "breakdown": hc_breakdown,
+            "classes": hc_classes,
+        },
     }
 
 
