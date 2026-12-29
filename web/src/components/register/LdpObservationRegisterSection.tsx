@@ -247,7 +247,30 @@ export function LdpObservationRegisterSection() {
       );
       setObsSubject(String(meta.subject_label || "Eng."));
       setObsFromRoster(Boolean(meta.from_roster));
-      setObsRows(normalizeObservationRowsFromSaved(sheet.entries_json));
+      setObsRows(
+        normalizeObservationRowsFromSaved(sheet.entries_json).flatMap((row) => {
+          const isConv = row.task.trim().toLowerCase() === "conversation";
+          const parts = (row.name || "")
+            .split(",")
+            .map((p) => p.trim())
+            .filter(Boolean);
+          if (isConv && parts.length > 1) {
+            const rollParts = (row.roll_no || "")
+              .split(",")
+              .map((r) => r.trim())
+              .filter(Boolean);
+            return parts.map((nm, pIdx) => ({
+              ...row,
+              id: `${row.id}-pair-${pIdx + 1}`,
+              task: `Conversation (${pIdx + 1})`,
+              name: nm,
+              roll_no: rollParts[pIdx] || row.roll_no,
+              student_id: pIdx === 0 ? row.student_id : "",
+            }));
+          }
+          return [row];
+        }),
+      );
       setStarPerformer(String(meta.star_performer ?? ""));
       setImprovingStudent(String(meta.improving_student ?? ""));
       setClassInchargeSign(
