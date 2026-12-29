@@ -721,7 +721,7 @@ export function DailyHomeworkSection({
 
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
             <StatCard
-              label={roleMode === "teacher" ? "My Assigned Subjects" : "Total Class Subjects"}
+              label="Total Class Subjects"
               value={data.summary.total_subjects}
             />
             <StatCard label="Sent Today" value={data.summary.sent_count} />
@@ -965,19 +965,6 @@ export function DailyHomeworkSection({
                       </div>
                     ) : null}
 
-                    {roleMode === "teacher" &&
-                    readySubjects.length > 0 &&
-                    remainingUnfilledSubjects.length > 0 ? (
-                      <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-                        <strong>Don&apos;t forget remaining subject(s):</strong>{" "}
-                        {remainingUnfilledSubjects
-                          .map((s) => `${s.section_label} • ${s.subject_name}`)
-                          .join(", ")}{" "}
-                        not filled yet. Fill each subject above so all of them combine into one
-                        WhatsApp message!
-                      </div>
-                    ) : null}
-
                     <label className="inline-flex items-center gap-2 pt-1 text-xs font-medium text-slate-800">
                       <input
                         type="checkbox"
@@ -988,7 +975,7 @@ export function DailyHomeworkSection({
                       Combine all filled subjects &amp; send together to Class Incharge on WhatsApp
                     </label>
 
-                    {roleMode !== "teacher" && sendWhatsapp ? (
+                    {sendWhatsapp ? (
                       <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
                         <label className="block font-semibold text-slate-700">
                           Admin Override WhatsApp Number (optional)
