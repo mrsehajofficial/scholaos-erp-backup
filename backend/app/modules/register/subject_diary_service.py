@@ -834,6 +834,109 @@ async def get_subject_diary_workspace(
                 }
             )
 
+    # Also pull marks from Record Register (Result - Term 1 / Term 2 sheets) for this section
+    from app.modules.register.models import ClassRegisterSheet
+
+    def _subject_matches(col_label: str, target_name: str, target_code: str) -> bool:
+        c = re.sub(r"[^a-z0-9]+", " ", (col_label or "").lower()).strip()
+        n = re.sub(r"[^a-z0-9]+", " ", (target_name or "").lower()).strip()
+        cd = re.sub(r"[^a-z0-9]+", " ", (target_code or "").lower()).strip()
+        if not c:
+            return False
+        if c == n or (cd and c == cd):
+            return True
+        aliases = [
+            ("eng", "english"),
+            ("hin", "hindi"),
+            ("math", "maths"),
+            ("math", "mathematics"),
+            ("sci", "science"),
+            ("sst", "social science"),
+            ("s st", "social science"),
+            ("comp", "computer"),
+            ("evs", "e v s"),
+        ]
+        for a, b in aliases:
+            if (c in (a, b) and n in (a, b)) or (c.startswith(a) and n.startswith(a)):
+                return True
+        return n in c or c in n
+
+    reg_exam_rows = (
+        (
+            await session.execute(
+                select(ClassRegisterSheet)
+                .where(
+                    ClassRegisterSheet.school_id == school_id,
+                    ClassRegisterSheet.academic_session_id == acad_session.id,
+                    ClassRegisterSheet.section_id == sec.id,
+                    ClassRegisterSheet.page_type.in_(["exam_results", "exam_results_term2"]),
+                )
+                .order_by(ClassRegisterSheet.updated_at.asc())
+            )
+        )
+        .scalars()
+        .all()
+    )
+    for rsh in reg_exam_rows:
+        cols = rsh.columns_json if isinstance(rsh.columns_json, list) else []
+        matched_col = next(
+            (
+                col
+                for col in cols
+                if isinstance(col, dict)
+                and _subject_matches(str(col.get("label") or ""), subj.name, subj.code or "")
+            ),
+            None,
+        )
+        if matched_col is None:
+            continue
+        col_id = str(matched_col.get("id") or "")
+        if not col_id:
+            continue
+        entries = rsh.entries_json if isinstance(rsh.entries_json, dict) else {}
+        meta = rsh.meta_json if isinstance(rsh.meta_json, dict) else {}
+        layout = str(meta.get("exam_layout") or "unit_test")
+        scores_map: dict[str, str] = {}
+        if layout == "sa_term":
+            max_str = "80+20"
+            for st_id, st_obj in entries.items():
+                if not isinstance(st_obj, dict):
+                    continue
+                sa_m = (st_obj.get("sa_marks") or {}).get(col_id)
+                if not isinstance(sa_m, dict):
+                    continue
+                w = str(sa_m.get("written") or "").strip()
+                o = str(sa_m.get("oral") or "").strip()
+                if w and o:
+                    scores_map[str(st_id)] = (
+                        "Ab" if (w.upper() == "AB" and o.upper() == "AB") else f"{w}+{o}"
+                    )
+                elif w:
+                    scores_map[str(st_id)] = "Ab" if w.upper() == "AB" else w
+                elif o:
+                    scores_map[str(st_id)] = "Ab" if o.upper() == "AB" else o
+        else:
+            raw_mx = matched_col.get("max_marks")
+            max_str = str(raw_mx) if raw_mx not in (None, "") else "40"
+            for st_id, st_obj in entries.items():
+                if not isinstance(st_obj, dict):
+                    continue
+                m_val = (st_obj.get("marks") or {}).get(col_id)
+                val_str = str(m_val or "").strip()
+                if val_str:
+                    scores_map[str(st_id)] = "Ab" if val_str.upper() == "AB" else val_str
+
+        if scores_map:
+            erp_assessments.append(
+                {
+                    "id": f"reg:{rsh.id}:{col_id}",
+                    "name": f"{rsh.title or rsh.sheet_key} ({rsh.sheet_key})",
+                    "max_marks": max_str,
+                    "exam_date": rsh.sheet_date.isoformat() if rsh.sheet_date else "",
+                    "scores_by_student": scores_map,
+                }
+            )
+
     return {
         "active_session": {
             "id": str(acad_session.id),

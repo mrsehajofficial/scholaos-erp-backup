@@ -398,7 +398,12 @@ export function SubjectTeacherDiarySection() {
       setDirty(false);
       return;
     }
-    setDraft(buildDefaultDraftForPage(activeView, workspace));
+    const built = buildDefaultDraftForPage(activeView, workspace);
+    if (activeView === "result" && workspace.erp_autofill.assessments.length > 0) {
+      setDraft(mergeAssessmentsIntoResultDraft(built, workspace.erp_autofill.assessments, true));
+    } else {
+      setDraft(built);
+    }
     setDirty(false);
   }, [workspace, activeView, generalMinutesSheet]);
 
@@ -624,62 +629,113 @@ export function SubjectTeacherDiarySection() {
     setNotice(`Loaded ${cols.length} chapter column(s) into Book & Notebook Checking.`);
   }
 
+  function matchAssessmentToResultKey(name: string): string | null {
+    const low = name.toLowerCase();
+    if (
+      low.includes("ut-4") ||
+      low.includes("ut 4") ||
+      low.includes("ut-iv") ||
+      low.includes("ut iv") ||
+      low.includes("unit test 4")
+    ) {
+      return "ut4";
+    }
+    if (
+      low.includes("ut-3") ||
+      low.includes("ut 3") ||
+      low.includes("ut-iii") ||
+      low.includes("ut iii") ||
+      low.includes("unit test 3")
+    ) {
+      return "ut3";
+    }
+    if (
+      low.includes("ut-2") ||
+      low.includes("ut 2") ||
+      low.includes("ut-ii") ||
+      low.includes("ut ii") ||
+      low.includes("unit test 2")
+    ) {
+      return "ut2";
+    }
+    if (
+      low.includes("ut-1") ||
+      low.includes("ut 1") ||
+      low.includes("ut-i") ||
+      low.includes("ut i") ||
+      low.includes("unit test 1")
+    ) {
+      return "ut1";
+    }
+    if (
+      low.includes("term 2") ||
+      low.includes("term-2") ||
+      low.includes("term-ii") ||
+      low.includes("2nd sem") ||
+      low.includes("annual") ||
+      low.includes("sa-2") ||
+      low.includes("sa-ii")
+    ) {
+      return "term2";
+    }
+    if (
+      low.includes("term 1") ||
+      low.includes("term-1") ||
+      low.includes("term-i") ||
+      low.includes("1st sem") ||
+      low.includes("midterm") ||
+      low.includes("sa-1") ||
+      low.includes("sa-i")
+    ) {
+      return "term1";
+    }
+    return null;
+  }
+
+  function mergeAssessmentsIntoResultDraft(
+    baseDraft: SubjectDiarySheetRecord,
+    list: SubjectDiaryWorkspaceResponse["erp_autofill"]["assessments"],
+    onlyEmpty: boolean,
+  ): SubjectDiarySheetRecord {
+    const nextEntries: Record<string, Record<string, string>> = {
+      ...(baseDraft.entries_json as Record<string, Record<string, string>>),
+    };
+    const nextMax: Record<string, string> = {
+      ...((baseDraft.meta_json.max_marks as Record<string, string> | undefined) ?? {}),
+    };
+
+    for (const a of list) {
+      const colKey = matchAssessmentToResultKey(a.name);
+      if (!colKey) continue;
+      if (!onlyEmpty || !nextMax[colKey]) {
+        nextMax[colKey] = a.max_marks;
+      }
+      for (const [stuId, sc] of Object.entries(a.scores_by_student)) {
+        const cur: Record<string, string> = { ...(nextEntries[stuId] ?? {}) };
+        if (!onlyEmpty || !String(cur[colKey] ?? "").trim()) {
+          cur[colKey] = String(sc);
+          nextEntries[stuId] = cur;
+        }
+      }
+    }
+
+    return {
+      ...baseDraft,
+      entries_json: nextEntries,
+      meta_json: { ...baseDraft.meta_json, max_marks: nextMax },
+    };
+  }
+
   function handleAutofillResultFromErp() {
     if (!workspace || !draft) return;
     const list = workspace.erp_autofill.assessments;
     if (list.length === 0) {
-      setError("No recorded ERP assessments found yet for this subject.");
+      setError("No recorded UT / Term marks found yet in Record Register or Exams.");
       return;
     }
-    const nextEntries = {
-      ...(draft.entries_json as Record<string, Record<string, string>>),
-    };
-    const nextMax: Record<string, string> = {
-      ...((draft.meta_json.max_marks as Record<string, string> | undefined) ?? {}),
-    };
-
-    for (const a of list) {
-      const low = a.name.toLowerCase();
-      let colKey: string | null = null;
-      if (low.includes("ut-4") || low.includes("ut 4") || low.includes("unit test 4")) {
-        colKey = "ut4";
-      } else if (low.includes("ut-3") || low.includes("ut 3") || low.includes("unit test 3")) {
-        colKey = "ut3";
-      } else if (low.includes("ut-2") || low.includes("ut 2") || low.includes("unit test 2")) {
-        colKey = "ut2";
-      } else if (low.includes("ut-1") || low.includes("ut 1") || low.includes("unit test 1")) {
-        colKey = "ut1";
-      } else if (
-        low.includes("term 2") ||
-        low.includes("term-2") ||
-        low.includes("2nd sem") ||
-        low.includes("annual") ||
-        low.includes("sa-2")
-      ) {
-        colKey = "term2";
-      } else if (
-        low.includes("term 1") ||
-        low.includes("term-1") ||
-        low.includes("1st sem") ||
-        low.includes("midterm") ||
-        low.includes("sa-1")
-      ) {
-        colKey = "term1";
-      }
-      if (!colKey) continue;
-      nextMax[colKey] = a.max_marks;
-      for (const [stuId, sc] of Object.entries(a.scores_by_student)) {
-        nextEntries[stuId] = { ...(nextEntries[stuId] ?? {}), [colKey]: sc };
-      }
-    }
-
-    setDraft({
-      ...draft,
-      entries_json: nextEntries,
-      meta_json: { ...draft.meta_json, max_marks: nextMax },
-    });
+    setDraft(mergeAssessmentsIntoResultDraft(draft, list, false));
     setDirty(true);
-    setNotice("Auto-filled matched UT / Term assessment scores from ERP Examinations.");
+    setNotice("Synced UT-I, UT-II, Term-I, UT-III, UT-IV & Term-II marks from Record Register & Exams.");
   }
 
   if (loadingList) {
@@ -1056,7 +1112,7 @@ export function SubjectTeacherDiarySection() {
                 {activeView === "result" ? (
                   <Button size="sm" variant="secondary" onClick={handleAutofillResultFromErp}>
                     <Sparkles className="h-3.5 w-3.5" />
-                    <span>Auto-Fill from ERP Exams</span>
+                    <span>Sync UT / Term Marks</span>
                   </Button>
                 ) : null}
                 <Button size="sm" disabled={saving} onClick={() => void handleSaveCurrentPage()}>
