@@ -181,6 +181,7 @@ export function DailyHomeworkSection({
   const [activeCsId, setActiveCsId] = useState<string>("");
   const [draftsByCs, setDraftsByCs] = useState<Record<string, SubjectHomeworkDraft>>({});
   const [sendWhatsapp, setSendWhatsapp] = useState(true);
+  const [overridePhone, setOverridePhone] = useState("");
   const defaultDue = useMemo(() => nextSchoolDayIso(), []);
 
   // Filters
@@ -392,6 +393,8 @@ export function DailyHomeworkSection({
         body: JSON.stringify({
           entries: entriesPayload,
           send_whatsapp: sendWhatsapp,
+          override_phone:
+            roleMode !== "teacher" && overridePhone.trim() ? overridePhone.trim() : null,
         }),
       });
 
@@ -990,8 +993,27 @@ export function DailyHomeworkSection({
                         onChange={(e) => setSendWhatsapp(e.target.checked)}
                         className="h-4 w-4 rounded border-slate-300"
                       />
-                      Combine all filled subjects &amp; send together on WhatsApp via WhatsApp API
+                      Combine all filled subjects &amp; send together to Class Incharge on WhatsApp
                     </label>
+
+                    {roleMode !== "teacher" && sendWhatsapp ? (
+                      <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
+                        <label className="block font-semibold text-slate-700">
+                          Admin Override WhatsApp Number (optional)
+                        </label>
+                        <input
+                          type="text"
+                          value={overridePhone}
+                          onChange={(e) => setOverridePhone(e.target.value)}
+                          placeholder="e.g. 9253087677 (leave blank to send to Class Incharge)"
+                          className="mt-1 h-8 w-full max-w-sm rounded-md border border-slate-300 bg-white px-2.5 text-xs"
+                        />
+                        <p className="mt-1 text-[11px] text-slate-500">
+                          If the Class Incharge is on leave or unreachable, enter any WhatsApp
+                          number here to receive the combined homework message directly.
+                        </p>
+                      </div>
+                    ) : null}
 
                     <div className="flex flex-wrap items-center gap-2 border-t border-slate-200 pt-3">
                       <Button

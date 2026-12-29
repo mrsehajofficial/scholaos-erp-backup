@@ -5486,6 +5486,7 @@ class HomeworkDispatchRequest(BaseModel):
     instructions: str = Field(default="", max_length=4000)
     due_date: date | None = None
     send_whatsapp: bool = True
+    override_phone: str | None = Field(default=None, max_length=64)
 
 
 class HomeworkWhatsAppSettingsUpdate(BaseModel):
@@ -5587,6 +5588,7 @@ async def dispatch_daily_homework(
         instructions=payload.instructions,
         due_date=payload.due_date,
         send_whatsapp=payload.send_whatsapp,
+        override_phone=payload.override_phone,
     )
 
 

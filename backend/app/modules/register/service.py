@@ -1790,6 +1790,91 @@ async def get_school_register_averages(
         if ptm_fb_counts[label] > 0 or label in ptm_options[:3]
     ]
 
+    # Whole-school Notebook & Book Checking summary (from Subject Teacher Diaries)
+    from app.modules.register.models import SubjectTeacherDiarySheet
+
+    nb_rows = (
+        await session.execute(
+            select(
+                SubjectTeacherDiarySheet,
+                Section.name,
+                SchoolClass.name,
+                Subject.name,
+            )
+            .join(ClassSubject, ClassSubject.id == SubjectTeacherDiarySheet.class_subject_id)
+            .join(Section, Section.id == ClassSubject.section_id)
+            .join(SchoolClass, SchoolClass.id == Section.class_id)
+            .join(Subject, Subject.id == ClassSubject.subject_id)
+            .where(
+                SubjectTeacherDiarySheet.school_id == school_id,
+                SubjectTeacherDiarySheet.academic_session_id == acad_session.id,
+                SubjectTeacherDiarySheet.page_type.in_(
+                    ["notebook_book_term1", "notebook_book_term2"]
+                ),
+            )
+            .order_by(
+                SchoolClass.numeric_order.asc(),
+                Section.name.asc(),
+                Subject.name.asc(),
+            )
+        )
+    ).all()
+
+    nb_checked = 0
+    nb_not_checked = 0
+    nb_incomplete = 0
+    nb_absent = 0
+    nb_sheet_rows: list[dict[str, Any]] = []
+
+    for sh, sec_name, cls_name, subj_name in nb_rows:
+        entries = sh.entries_json if isinstance(sh.entries_json, dict) else {}
+        s_chk = 0
+        s_nchk = 0
+        s_inc = 0
+        s_ab = 0
+        for st_obj in entries.values():
+            if not isinstance(st_obj, dict):
+                continue
+            for col_val in st_obj.values():
+                if not isinstance(col_val, dict):
+                    continue
+                for sub_k in ("b", "nb"):
+                    sym = str(col_val.get(sub_k) or "").strip()
+                    if sym == "✓":
+                        s_chk += 1
+                    elif sym == "✗":
+                        s_nchk += 1
+                    elif sym == "—":
+                        s_inc += 1
+                    elif sym == "Ab":
+                        s_ab += 1
+        s_denom = s_chk + s_nchk + s_inc
+        if s_denom > 0 or s_ab > 0:
+            nb_checked += s_chk
+            nb_not_checked += s_nchk
+            nb_incomplete += s_inc
+            nb_absent += s_ab
+            nb_sheet_rows.append(
+                {
+                    "section_label": f"{cls_name} - {sec_name}",
+                    "subject_name": subj_name,
+                    "term": "Term-I" if sh.page_type == "notebook_book_term1" else "Term-II",
+                    "checked": s_chk,
+                    "not_checked": s_nchk,
+                    "incomplete": s_inc,
+                    "absent": s_ab,
+                    "checked_pct": round((s_chk / s_denom) * 100.0, 1) if s_denom > 0 else 0.0,
+                    "not_checked_pct": (
+                        round((s_nchk / s_denom) * 100.0, 1) if s_denom > 0 else 0.0
+                    ),
+                    "incomplete_pct": (
+                        round((s_inc / s_denom) * 100.0, 1) if s_denom > 0 else 0.0
+                    ),
+                }
+            )
+
+    nb_denom = nb_checked + nb_not_checked + nb_incomplete
+
     return {
         "session_name": acad_session.name,
         "categories": categories,
@@ -1821,6 +1906,22 @@ async def get_school_register_averages(
             "available_sheets": ptm_available_sheets,
             "feedback_breakdown": ptm_fb_breakdown,
             "classes": ptm_classes,
+        },
+        "notebook_checking": {
+            "sheets_filled": len(nb_sheet_rows),
+            "total_checked_items": nb_denom,
+            "checked": nb_checked,
+            "not_checked": nb_not_checked,
+            "incomplete": nb_incomplete,
+            "absent": nb_absent,
+            "checked_pct": round((nb_checked / nb_denom) * 100.0, 1) if nb_denom > 0 else 0.0,
+            "not_checked_pct": (
+                round((nb_not_checked / nb_denom) * 100.0, 1) if nb_denom > 0 else 0.0
+            ),
+            "incomplete_pct": (
+                round((nb_incomplete / nb_denom) * 100.0, 1) if nb_denom > 0 else 0.0
+            ),
+            "rows": nb_sheet_rows,
         },
     }
 

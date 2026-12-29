@@ -1232,6 +1232,7 @@ async def post_homework_and_dispatch_whatsapp(
     instructions: str = "",
     due_date: date | None = None,
     send_whatsapp: bool = True,
+    override_phone: str | None = None,
 ) -> dict[str, Any]:
     """Save per-subject homework entries in ERP and send ONE combined WhatsApp msg per section."""
     normalized_entries: list[dict[str, Any]] = []
@@ -1497,9 +1498,19 @@ async def post_homework_and_dispatch_whatsapp(
                     + (f" ({e['instructions']})" if e.get("instructions") else "")
                     for e in full_entries
                 )
+                is_admin_sender = bool(
+                    principal.user.is_platform_admin
+                    or principal.user.primary_role in {"super_admin", "school_admin", "principal"}
+                )
+                custom_phones = (
+                    extract_all_whatsapp_phones(override_phone, cc)
+                    if is_admin_sender and (override_phone or "").strip()
+                    else []
+                )
+                target_phones = custom_phones or incharge_phones
                 batch_res = await send_whatsapp_template_batch(
                     cfg,
-                    incharge_phones,
+                    target_phones,
                     template_name=str(
                         cfg.get("tpl_incharge_homework") or "erp_daily_homework_incharge"
                     ),

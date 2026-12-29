@@ -639,11 +639,38 @@ export interface PtmSummary {
   classes: PtmClassRow[];
 }
 
+export interface NotebookCheckingClassRow {
+  section_label: string;
+  subject_name: string;
+  term: string;
+  checked: number;
+  not_checked: number;
+  incomplete: number;
+  absent: number;
+  checked_pct: number;
+  not_checked_pct: number;
+  incomplete_pct: number;
+}
+
+export interface NotebookCheckingSummary {
+  sheets_filled: number;
+  total_checked_items: number;
+  checked: number;
+  not_checked: number;
+  incomplete: number;
+  absent: number;
+  checked_pct: number;
+  not_checked_pct: number;
+  incomplete_pct: number;
+  rows: NotebookCheckingClassRow[];
+}
+
 export interface SchoolAveragesResponse {
   session_name: string;
   categories: SchoolAverageCategory[];
   happy_calling?: HappyCallingSummary;
   ptm?: PtmSummary;
+  notebook_checking?: NotebookCheckingSummary;
 }
 
 export async function getSchoolRegisterAverages(params?: {

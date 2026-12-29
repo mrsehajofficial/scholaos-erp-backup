@@ -487,6 +487,120 @@ export function SchoolAveragesCard() {
           )}
         </div>
       ) : null}
+
+      {/* Whole-School Notebook & Book Checking Report */}
+      {data.notebook_checking ? (
+        <div className="space-y-3 border-t border-slate-200 pt-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h4 className="text-sm font-bold text-slate-900">
+                Notebook &amp; Book Checking — Whole School Report
+              </h4>
+              <p className="text-xs text-slate-500">
+                Combined checking percentage across all Subject Teacher Diaries (
+                {data.notebook_checking.sheets_filled} sheet(s) •{" "}
+                {data.notebook_checking.total_checked_items} entries)
+              </p>
+            </div>
+            <Badge tone={data.notebook_checking.total_checked_items > 0 ? "green" : "neutral"}>
+              {data.notebook_checking.checked_pct.toFixed(1)}% Checked
+            </Badge>
+          </div>
+
+          {data.notebook_checking.total_checked_items === 0 ? (
+            <p className="rounded-lg border border-dashed border-slate-200 py-4 text-center text-xs text-slate-500">
+              No Notebook &amp; Book Checking entries saved yet.
+            </p>
+          ) : (
+            <>
+              <div className="grid gap-2.5 sm:grid-cols-3">
+                {[
+                  {
+                    label: "Checked (✓)",
+                    count: data.notebook_checking.checked,
+                    pct: data.notebook_checking.checked_pct,
+                    bar: "bg-emerald-600",
+                    text: "text-emerald-800",
+                  },
+                  {
+                    label: "Not Checked (✗)",
+                    count: data.notebook_checking.not_checked,
+                    pct: data.notebook_checking.not_checked_pct,
+                    bar: "bg-rose-500",
+                    text: "text-rose-800",
+                  },
+                  {
+                    label: "Incomplete (—)",
+                    count: data.notebook_checking.incomplete,
+                    pct: data.notebook_checking.incomplete_pct,
+                    bar: "bg-slate-500",
+                    text: "text-slate-700",
+                  },
+                ].map((item) => (
+                  <div
+                    key={item.label}
+                    className="rounded-xl border border-slate-200 bg-slate-50/60 p-3"
+                  >
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-bold text-slate-800">{item.label}</span>
+                      <span className={`font-extrabold tabular-nums ${item.text}`}>
+                        {item.pct.toFixed(1)}%
+                      </span>
+                    </div>
+                    <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-slate-200">
+                      <div
+                        className={`h-full rounded-full ${item.bar}`}
+                        style={{ width: `${Math.min(100, Math.max(0, item.pct))}%` }}
+                      />
+                    </div>
+                    <p className="mt-1 text-[11px] text-slate-500">
+                      {item.count} of {data.notebook_checking?.total_checked_items} checks
+                    </p>
+                  </div>
+                ))}
+              </div>
+
+              <div className="overflow-x-auto rounded-lg border border-slate-200">
+                <table className="w-full border-collapse text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-slate-200 bg-slate-100 text-[11px] font-bold uppercase text-slate-600">
+                      <th className="px-3 py-2">Class &amp; Section</th>
+                      <th className="px-3 py-2">Subject</th>
+                      <th className="px-3 py-2">Term</th>
+                      <th className="px-3 py-2 text-center text-emerald-700">Checked %</th>
+                      <th className="px-3 py-2 text-center text-rose-700">Not Checked %</th>
+                      <th className="px-3 py-2 text-right text-slate-700">Incomplete %</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 bg-white">
+                    {data.notebook_checking.rows.map((row, i) => (
+                      <tr
+                        key={`${row.section_label}-${row.subject_name}-${row.term}-${i}`}
+                        className="hover:bg-slate-50"
+                      >
+                        <td className="px-3 py-2 font-semibold text-slate-900">
+                          {row.section_label}
+                        </td>
+                        <td className="px-3 py-2 text-slate-700">{row.subject_name}</td>
+                        <td className="px-3 py-2 text-slate-600">{row.term}</td>
+                        <td className="px-3 py-2 text-center font-semibold text-emerald-700 tabular-nums">
+                          {row.checked_pct.toFixed(1)}%
+                        </td>
+                        <td className="px-3 py-2 text-center font-semibold text-rose-700 tabular-nums">
+                          {row.not_checked_pct.toFixed(1)}%
+                        </td>
+                        <td className="px-3 py-2 text-right font-semibold text-slate-600 tabular-nums">
+                          {row.incomplete_pct.toFixed(1)}%
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+        </div>
+      ) : null}
     </Card>
   );
 }
