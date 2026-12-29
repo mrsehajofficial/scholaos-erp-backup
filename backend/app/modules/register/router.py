@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import date
 from typing import Any
 
 from fastapi import APIRouter, Depends, File, Query, Request, UploadFile, status
@@ -587,6 +588,41 @@ async def download_printing_request_pdf(
 
     path, filename = await get_printing_pdf_file(session, principal, entry_id)
     return FileResponse(path, media_type="application/pdf", filename=filename)
+
+
+@router.get("/ldp/dispatch-status")
+async def get_ldp_duty_dispatch_status(
+    target_date: date | None = Query(default=None),
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Class-level LDP Duty Roster WhatsApp dispatch status report."""
+    from app.modules.register.ldp_dispatch_service import get_ldp_dispatch_status
+
+    return await get_ldp_dispatch_status(session, principal, target_date=target_date)
+
+
+@router.post("/ldp/dispatch-send")
+async def post_ldp_duty_dispatch_send(
+    request: Request,
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Send LDP Duty Roster WhatsApp message for a class-section & mark it Sent."""
+    from app.modules.register.ldp_dispatch_service import send_ldp_duty_whatsapp
+
+    body = await request.json()
+    sec_id = uuid.UUID(str(body.get("section_id")))
+    raw_date = body.get("target_date")
+    t_date = date.fromisoformat(str(raw_date)) if raw_date else None
+    override_phone = str(body.get("override_phone") or "").strip() or None
+    return await send_ldp_duty_whatsapp(
+        session,
+        principal,
+        section_id=sec_id,
+        target_date=t_date,
+        override_phone=override_phone,
+    )
 
 
 # ==============================================================================

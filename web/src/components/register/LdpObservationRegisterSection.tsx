@@ -18,6 +18,7 @@ import {
   Wand2,
 } from "lucide-react";
 import React, { useCallback, useEffect, useId, useMemo, useState } from "react";
+import { LdpDutyDispatchPanel } from "@/components/register/LdpDutyDispatchPanel";
 import { Alert, Badge, Button, Card, Input } from "@/components/ui/primitives";
 import { printLdpDutyRosterPdf } from "@/lib/ldp-duty-print";
 import {
@@ -931,6 +932,7 @@ export function LdpObservationRegisterSection() {
 
   return (
     <div className="min-w-0 max-w-full space-y-4">
+      <LdpDutyDispatchPanel />
       {/* Datalists for fast student & task autocomplete */}
       <datalist id={datalistId}>
         <option value="All" />
