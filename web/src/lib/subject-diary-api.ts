@@ -34,7 +34,7 @@ export const SUBJECT_DIARY_INDEX_PAGES: SubjectDiaryIndexMeta[] = [
     title: "Class Wise Syllabus",
     shortTitle: "Syllabus",
     pageRange: "3–8",
-    description: "Month-wise chapter distribution (April to February/March) & verification sign",
+    description: "Month-wise chapter distribution (April to March) & verification sign",
   },
   {
     id: "notebook_book_term1",

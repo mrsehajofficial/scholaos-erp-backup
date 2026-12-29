@@ -1270,34 +1270,43 @@ export function LdpObservationRegisterSection() {
                     <th className="w-[228px] border-r-2 border-b border-slate-800 bg-slate-50 px-3 py-2 text-left align-middle text-xs font-extrabold normal-case tracking-normal text-slate-900 sm:sticky sm:left-0 sm:z-10">
                       Duties / Date
                     </th>
-                    {dutyColumns.map((col, idx) => (
-                      <th
-                        key={col.id}
-                        className="w-[168px] border-r border-b border-slate-800 bg-slate-50 p-1.5 text-center align-top normal-case tracking-normal"
-                      >
-                        <div className="flex flex-col items-stretch gap-1.5">
-                          <input
-                            type="text"
-                            size={1}
-                            value={col.date}
-                            disabled={!canEdit}
-                            onChange={(e) => handleUpdateDutyColumn(col.id, "date", e.target.value)}
-                            placeholder="dd/mm"
-                            aria-label={`Date column ${idx + 1}`}
-                            className="block h-7 w-full min-w-0 rounded border border-slate-300 bg-white px-2 text-center text-xs font-bold text-blue-900 placeholder:font-normal placeholder:text-slate-400 focus:border-blue-600 focus:outline-none"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => handleOpenObservationFromColumn(col, idx)}
-                            className="inline-flex h-6 w-full cursor-pointer items-center justify-center gap-1 rounded border border-blue-200 bg-blue-50 px-2 text-[11px] font-bold text-blue-700 transition hover:border-blue-300 hover:bg-blue-100 print:hidden"
-                            title="Open 15-Mark LDP Observation sheet for this date & subject"
-                          >
-                            <span>Observe</span>
-                            <ArrowRight className="h-3 w-3 shrink-0" />
-                          </button>
-                        </div>
-                      </th>
-                    ))}
+                    {dutyColumns.map((col, idx) => {
+                      const rawDt = (col.date || "").trim();
+                      const toIso = (val: string) => {
+                        if (/^\d{4}-\d{2}-\d{2}$/.test(val)) return val;
+                        const m = val.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+                        if (m) {
+                          return `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`;
+                        }
+                        return "";
+                      };
+                      return (
+                        <th
+                          key={col.id}
+                          className="w-[168px] border-r border-b border-slate-800 bg-slate-50 p-1.5 text-center align-top normal-case tracking-normal"
+                        >
+                          <div className="flex flex-col items-stretch gap-1.5">
+                            <input
+                              type="date"
+                              value={toIso(rawDt)}
+                              disabled={!canEdit}
+                              onChange={(e) => handleUpdateDutyColumn(col.id, "date", e.target.value)}
+                              aria-label={`Date column ${idx + 1}`}
+                              className="block h-7 w-full min-w-0 rounded border border-slate-300 bg-white px-1.5 text-center text-[11px] font-bold text-blue-900 focus:border-blue-600 focus:outline-none"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => handleOpenObservationFromColumn(col, idx)}
+                              className="inline-flex h-6 w-full cursor-pointer items-center justify-center gap-1 rounded border border-blue-200 bg-blue-50 px-2 text-[11px] font-bold text-blue-700 transition hover:border-blue-300 hover:bg-blue-100 print:hidden"
+                              title="Open 15-Mark LDP Observation sheet for this date & subject"
+                            >
+                              <span>Observe</span>
+                              <ArrowRight className="h-3 w-3 shrink-0" />
+                            </button>
+                          </div>
+                        </th>
+                      );
+                    })}
                   </tr>
                   {/* Row 3: Teacher On Duty (required — at least 1 teacher per day) */}
                   <tr className="bg-indigo-50/70">
