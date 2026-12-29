@@ -19,7 +19,7 @@ from __future__ import annotations
 import copy
 import re
 import uuid
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -59,7 +59,7 @@ def _clean_name(raw: str | None) -> str:
 
 
 def _default_due_date(target_day: date) -> date:
-    return target_day + timedelta(days=2 if target_day.weekday() == 5 else 1)
+    return target_day
 
 
 def _get_day_bucket(settings_row: Any, day_iso: str) -> dict[str, Any]:
