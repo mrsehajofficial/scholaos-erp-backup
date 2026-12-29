@@ -458,13 +458,21 @@ async def upsert_ldp_sheet(
 
     if page_type == "observation":
         obs_rows = (payload.entries_json or {}).get("rows") or []
-        present_remarks_count = sum(
-            1
-            for r in obs_rows
-            if isinstance(r, dict)
-            and not r.get("is_absent")
-            and str(r.get("remark") or "").strip()
-        )
+        def _counts_as_present_remark(r: object) -> bool:
+            if not isinstance(r, dict):
+                return False
+            remark = str(r.get("remark") or "").strip()
+            if not remark:
+                return False
+            if not r.get("is_absent"):
+                return True
+            has_repl = bool(
+                str(r.get("replacement_student_id") or "").strip()
+                or str(r.get("replacement_name") or "").strip()
+            )
+            return has_repl and remark.lower() != "absent for assigned duty"
+
+        present_remarks_count = sum(1 for r in obs_rows if _counts_as_present_remark(r))
         if present_remarks_count < 4:
             raise AppError(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,

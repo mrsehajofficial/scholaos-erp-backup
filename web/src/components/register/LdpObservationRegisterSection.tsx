@@ -802,9 +802,15 @@ export function LdpObservationRegisterSection() {
         });
         setSaveNotice(`Saved Monthly LDP Duty Roster (${dutyMonthLabel}).`);
       } else {
-        const presentRemarks = obsRows.filter(
-          (r) => !r.is_absent && Boolean((r.remark ?? "").trim()),
-        ).length;
+        const presentRemarks = obsRows.filter((r) => {
+          const rm = (r.remark ?? "").trim();
+          if (!rm) return false;
+          if (!r.is_absent) return true;
+          const hasRepl = Boolean(
+            (r.replacement_student_id ?? "").trim() || (r.replacement_name ?? "").trim(),
+          );
+          return hasRepl && rm.toLowerCase() !== "absent for assigned duty";
+        }).length;
         if (presentRemarks < 4) {
           setActionError(
             `Please enter at least 4 remarks for present students before submitting the LDP observation mark sheet (currently ${presentRemarks}/4 filled).`,
@@ -1733,9 +1739,15 @@ export function LdpObservationRegisterSection() {
                 Scroll horizontally to view all criteria, remarks, and call buttons.
               </span>
               {(() => {
-                const count = obsRows.filter(
-                  (r) => !r.is_absent && Boolean((r.remark ?? "").trim()),
-                ).length;
+                const count = obsRows.filter((r) => {
+                  const rm = (r.remark ?? "").trim();
+                  if (!rm) return false;
+                  if (!r.is_absent) return true;
+                  const hasRepl = Boolean(
+                    (r.replacement_student_id ?? "").trim() || (r.replacement_name ?? "").trim(),
+                  );
+                  return hasRepl && rm.toLowerCase() !== "absent for assigned duty";
+                }).length;
                 const missingTasks = STAGE_OBSERVATION_TASKS.filter(
                   (t) => !obsRows.some((r) => r.task.trim().toLowerCase() === t.toLowerCase()),
                 );
