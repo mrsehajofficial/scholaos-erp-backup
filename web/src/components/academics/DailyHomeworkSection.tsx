@@ -676,24 +676,14 @@ export function DailyHomeworkSection({
         </Alert>
       ) : null}
 
-      {roleMode !== "student" ? (
-        <HomeworkInchargeWorkflowPanel targetDate={targetDate} roleMode={roleMode} />
+      {roleMode === "teacher" ? (
+        <HomeworkInchargeWorkflowPanel targetDate={targetDate} roleMode="teacher" />
       ) : null}
 
-      {data ? (
+      {data && roleMode !== "teacher" ? (
         <>
-          {roleMode === "teacher" && data.summary.missing_count > 0 ? (
-            <Alert
-              title={
-                data.is_past_cutoff
-                  ? `OVERDUE PAST ${data.daily_cutoff_label} CUTOFF — ${data.summary.missing_count} Subject(s) Missing Homework`
-                  : `Daily Reminder — ${data.summary.missing_count} Assigned Subject(s) Pending Before ${data.daily_cutoff_label}`
-              }
-            >
-              {data.is_past_cutoff
-                ? "Today's homework cutoff has passed. Select each pending subject below one by one, write its homework, and send them combined to students."
-                : `Fill each of your ${data.summary.missing_count} pending subject(s) one by one before ${data.daily_cutoff_label} — ERP combines them into one WhatsApp message on send.`}
-            </Alert>
+          {roleMode === "admin" ? (
+            <HomeworkInchargeWorkflowPanel targetDate={targetDate} roleMode="admin" />
           ) : null}
 
           {roleMode === "admin" && data.is_past_cutoff && data.summary.missing_count > 0 ? (
