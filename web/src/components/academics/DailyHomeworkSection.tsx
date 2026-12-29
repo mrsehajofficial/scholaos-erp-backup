@@ -1214,8 +1214,46 @@ ${sec.items
                           ) : null}
                         </div>
                       </td>
-                      <td className="max-w-xs truncate px-3 py-2.5 text-slate-600">
-                        {s.today_entries[0] ? s.today_entries[0].title : "— Not sent —"}
+                      <td className="min-w-[260px] max-w-md px-3 py-2.5 align-top text-slate-700">
+                        {s.today_entries.length > 0 ? (
+                          <div className="space-y-2">
+                            {s.today_entries.map((entry) => {
+                              const titleTxt = (entry.title ?? "").trim();
+                              const instrTxt = (entry.instructions ?? "").trim();
+                              const showSeparateTitle =
+                                titleTxt &&
+                                instrTxt &&
+                                !instrTxt.toLowerCase().startsWith(titleTxt.toLowerCase());
+                              const sentTime = entry.created_at
+                                ? new Date(entry.created_at).toLocaleTimeString("en-IN", {
+                                    hour: "2-digit",
+                                    minute: "2-digit",
+                                  })
+                                : "";
+                              return (
+                                <div
+                                  key={entry.id}
+                                  className="rounded-md border border-emerald-200 bg-emerald-50/50 px-2.5 py-1.5 text-[11px] leading-snug"
+                                >
+                                  {showSeparateTitle ? (
+                                    <p className="font-bold text-slate-900">{titleTxt}</p>
+                                  ) : null}
+                                  <p className="whitespace-pre-wrap break-words text-slate-800">
+                                    {instrTxt || titleTxt || "—"}
+                                  </p>
+                                  <p className="mt-1 text-[10px] font-medium text-slate-500">
+                                    {sentTime ? `Sent ${sentTime}` : "Sent"}
+                                    {entry.due_date ? ` • Due ${entry.due_date}` : ""}
+                                  </p>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        ) : (
+                          <span className="text-[11px] font-medium text-slate-400">
+                            — Not sent —
+                          </span>
+                        )}
                       </td>
                       <td className="px-3 py-2.5 text-right">
                         {!s.sent_today ? (
