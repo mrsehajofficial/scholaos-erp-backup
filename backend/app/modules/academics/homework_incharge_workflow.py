@@ -271,6 +271,20 @@ async def get_homework_workflow_state(
     incharge_sections: list[dict[str, Any]] = []
     admin_classes: list[dict[str, Any]] = []
 
+    # Also recognize any combined HW WhatsApp dispatch already logged for this day
+    logged_sent_by_section: dict[str, str] = {}
+    for lg in cfg.get("dispatch_logs") or []:
+        if not isinstance(lg, dict):
+            continue
+        if lg.get("kind") not in {"class_incharge_combined", "student_homework"}:
+            continue
+        ts = str(lg.get("timestamp") or "")
+        if not ts.startswith(day_iso):
+            continue
+        lbl = str(lg.get("section_label") or "").strip().lower()
+        if lbl and lbl not in logged_sent_by_section:
+            logged_sent_by_section[lbl] = ts
+
     for sec_id, sec_allocs in sorted(
         allocs_by_section.items(), key=lambda kv: kv[1][0]["section_label"]
     ):
@@ -298,9 +312,10 @@ async def get_homework_workflow_state(
             )
         total_sub = len(subjects_out)
         all_collected = total_sub > 0 and collected_cnt == total_sub
-        sent = bool(disp.get("sent"))
-        is_missed = is_past_deadline and not sent
         sec_label = sec_allocs[0]["section_label"]
+        logged_ts = logged_sent_by_section.get(sec_label.strip().lower())
+        sent = bool(disp.get("sent")) or bool(logged_ts)
+        is_missed = is_past_deadline and not sent
 
         row_data = {
             "section_id": sec_id,
@@ -312,7 +327,7 @@ async def get_homework_workflow_state(
             "collected_count": collected_cnt,
             "all_collected": all_collected,
             "sent": sent,
-            "sent_at": disp.get("sent_at"),
+            "sent_at": disp.get("sent_at") or logged_ts,
             "sent_by_name": disp.get("sent_by_name", ""),
             "sent_to_phone": disp.get("sent_to_phone", ""),
             "whatsapp_status": disp.get("whatsapp_status", ""),
