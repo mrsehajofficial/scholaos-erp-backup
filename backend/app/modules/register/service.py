@@ -1575,8 +1575,11 @@ async def get_school_register_averages(
         for row_obj in obs_list:
             if not isinstance(row_obj, dict):
                 continue
-            if row_obj.get("is_absent"):
-                # Still score replacement if present? Only primary non-absent here
+            has_replacement = bool(
+                str(row_obj.get("replacement_student_id") or "").strip()
+                or str(row_obj.get("replacement_name") or "").strip()
+            )
+            if row_obj.get("is_absent") and not has_replacement:
                 continue
             r_sum = 0.0
             has_num = False
