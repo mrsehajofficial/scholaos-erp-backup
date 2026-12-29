@@ -6,13 +6,17 @@ import {
   Award,
   BarChart3,
   BookMarked,
+  CheckCircle2,
   CheckSquare,
+  Clock3,
   CreditCard,
   Download,
   Edit3,
   HeartHandshake,
+  MessageSquareWarning,
   Phone,
   Plus,
+  ShieldCheck,
   Trash2,
   User as UserIcon,
   Users,
@@ -56,6 +60,14 @@ import { apiRequest } from "@/lib/api-client";
 import { getStudentLdpRecords } from "@/lib/ldp-register-api";
 import { getStudentRegisterRecords } from "@/lib/register-api";
 import {
+  CONSENT_MODE_LABELS,
+  type ComplaintConsentMode,
+  type ComplaintEventRecord,
+  type ComplaintListResponse,
+  listComplaints,
+} from "@/lib/complaint-api";
+import { complaintElapsedMs, formatElapsed } from "@/lib/elapsed";
+import {
   printCompleteStudentReportBook,
   type ExhaustiveStudentDbDump,
 } from "@/lib/student-report-book-print";
@@ -73,11 +85,21 @@ const BEHAVIOUR_CATEGORIES = [
 type SectionViewTab =
   | "personal"
   | "registers"
+  | "complaints"
   | "performance"
   | "graphs"
   | "attendance"
   | "behaviour"
   | "finance";
+
+const COMPLAINT_EVENT_LABELS: Record<ComplaintEventRecord["event_type"], string> = {
+  registered: "Registered",
+  assigned: "Assigned",
+  updated: "Details updated",
+  note: "Follow-up note",
+  closed: "Closed with parent's permission",
+  reopened: "Reopened",
+};
 
 function FieldRow({ label, value }: { label: string; value: React.ReactNode }) {
   return (
@@ -99,6 +121,7 @@ export function Student360ProfilePage({ studentId }: { studentId: string }) {
       : "dashboard";
 
   const [profile, setProfile] = useState<Student360Profile | null>(null);
+  const [complaintsData, setComplaintsData] = useState<ComplaintListResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -166,8 +189,12 @@ export function Student360ProfilePage({ studentId }: { studentId: string }) {
     setLoading(true);
     setError(null);
     try {
-      const prof = await getStudentProfile(studentId);
+      const [prof, compl] = await Promise.all([
+        getStudentProfile(studentId),
+        listComplaints({ student_id: studentId, include_events: true }).catch(() => null),
+      ]);
       setProfile(prof);
+      setComplaintsData(compl);
       syncEditForm(prof);
 
       if (prof.can_edit_profile) {
@@ -347,6 +374,7 @@ export function Student360ProfilePage({ studentId }: { studentId: string }) {
   }));
 
   const showRegisters = activeSection === "registers";
+  const showComplaints = activeSection === "complaints";
   const showPersonal = activeSection === "personal";
   const showBehaviour = activeSection === "behaviour";
   const showPerformance = activeSection === "performance";
@@ -834,12 +862,34 @@ export function Student360ProfilePage({ studentId }: { studentId: string }) {
         />
       </div>
 
+      {/* Pending Complaint Alert Banner */}
+      {(complaintsData?.summary.pending ?? 0) > 0 ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-950">
+          <div className="flex items-center gap-2 font-semibold">
+            <MessageSquareWarning className="h-4 w-4 shrink-0 text-amber-700" />
+            <span>
+              {complaintsData?.summary.pending} pending complaint
+              {(complaintsData?.summary.pending ?? 0) === 1 ? "" : "s"} registered for{" "}
+              {st.full_name} ({complaintsData?.summary.total} total on record).
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActiveSection("complaints")}
+            className="cursor-pointer rounded-md border border-amber-400 bg-white px-2.5 py-1 text-[11px] font-bold text-amber-900 hover:bg-amber-100"
+          >
+            View Complaint Report →
+          </button>
+        </div>
+      ) : null}
+
       {/* Domain Navigation Bar */}
       <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-slate-200 bg-white p-1.5">
         {(
           [
             { id: "personal", label: "Personal & Family", icon: Users },
             { id: "registers", label: "Registers", icon: BookMarked },
+            { id: "complaints", label: "Complaints", icon: MessageSquareWarning },
             { id: "behaviour", label: "Behaviour & Conduct", icon: HeartHandshake },
             { id: "performance", label: "Academic Performance", icon: Award },
             { id: "graphs", label: "Performance Graphs", icon: BarChart3 },
@@ -851,6 +901,8 @@ export function Student360ProfilePage({ studentId }: { studentId: string }) {
         ).map((tab) => {
           const Icon = tab.icon;
           const active = activeSection === tab.id;
+          const complTotal = complaintsData?.summary.total ?? 0;
+          const complPending = complaintsData?.summary.pending ?? 0;
           return (
             <button
               key={tab.id}
@@ -864,6 +916,19 @@ export function Student360ProfilePage({ studentId }: { studentId: string }) {
             >
               <Icon className="h-3.5 w-3.5" />
               <span>{tab.label}</span>
+              {tab.id === "complaints" && complTotal > 0 ? (
+                <span
+                  className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none ${
+                    active
+                      ? "bg-white/25 text-white"
+                      : complPending > 0
+                        ? "bg-red-600 text-white"
+                        : "bg-slate-200 text-slate-700"
+                  }`}
+                >
+                  {complPending > 0 ? `${complPending} open` : complTotal}
+                </span>
+              ) : null}
             </button>
           );
         })}
@@ -1019,6 +1084,208 @@ export function Student360ProfilePage({ studentId }: { studentId: string }) {
               </div>
             ) : null}
           </Card>
+        </div>
+      ) : null}
+
+      {/* DEDICATED STUDENT COMPLAINTS & FULL REPORT HISTORY */}
+      {showComplaints ? (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-extrabold text-slate-900">
+                Complaint Record &amp; History — {st.full_name}
+              </h2>
+              <p className="text-xs text-slate-500">
+                Every complaint registered for this student, resolution report, parent confirmation,
+                and permanent activity timeline.
+              </p>
+            </div>
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() =>
+                router.push(`/workspace/${roleCfg.routeSlug}?tab=complaint_register`)
+              }
+            >
+              <MessageSquareWarning className="mr-1.5 h-3.5 w-3.5" />
+              Open Complaint Register
+            </Button>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-4">
+            <StatCard label="Total Complaints" value={complaintsData?.summary.total ?? 0} />
+            <StatCard
+              label="Pending"
+              value={complaintsData?.summary.pending ?? 0}
+              hint="Waiting for Admin to close"
+            />
+            <StatCard
+              label="Closed"
+              value={complaintsData?.summary.closed ?? 0}
+              hint="Parent confirmed"
+            />
+            <StatCard
+              label="Reopened"
+              value={complaintsData?.summary.reopened ?? 0}
+              hint="Closed then raised again"
+            />
+          </div>
+
+          {(complaintsData?.complaints.length ?? 0) === 0 ? (
+            <Card className="py-10 text-center text-xs text-slate-500">
+              No complaints registered for {st.full_name}.
+            </Card>
+          ) : (
+            <div className="space-y-3">
+              {complaintsData?.complaints.map((c) => {
+                const nowMs = Date.now();
+                const dFmt = (iso?: string | null) => {
+                  if (!iso) return "—";
+                  const [y, m, d] = iso.slice(0, 10).split("-");
+                  return y && m && d ? `${d}/${m}/${y}` : iso;
+                };
+                const tsFmt = (iso?: string | null) => {
+                  if (!iso) return "—";
+                  const dt = new Date(iso);
+                  return Number.isNaN(dt.getTime()) ? iso : dt.toLocaleString("en-IN");
+                };
+                return (
+                  <Card
+                    key={c.id}
+                    className={`space-y-3 border ${
+                      c.status === "pending" ? "border-amber-300 bg-amber-50/20" : "border-slate-200"
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                          Complaint #{c.complaint_no} • {dFmt(c.complaint_date)}
+                        </p>
+                        <p className="mt-0.5 text-sm font-extrabold text-slate-900">
+                          {c.student_name}
+                          {c.class_label ? (
+                            <span className="ml-2 text-xs font-medium text-slate-500">
+                              Class {c.class_label}
+                            </span>
+                          ) : null}
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge tone={c.status === "pending" ? "amber" : "green"}>
+                          {c.status === "pending" ? "Pending" : "Closed"}
+                        </Badge>
+                        {c.reopen_count > 0 ? (
+                          <Badge tone="red">Reopened ×{c.reopen_count}</Badge>
+                        ) : null}
+                      </div>
+                    </div>
+
+                    <div className="grid gap-3 sm:grid-cols-3">
+                      <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 text-xs sm:col-span-2">
+                        <p className="mb-1 text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                          Complaint Details
+                        </p>
+                        <p className="whitespace-pre-wrap text-slate-800">{c.complaint_details}</p>
+                      </div>
+                      <div className="space-y-1 rounded-lg border border-slate-200 bg-slate-50/70 p-3 text-xs">
+                        <p>
+                          <span className="text-slate-500">Received by:</span>{" "}
+                          <strong>{c.received_by_name || c.raised_by_name || "—"}</strong>
+                        </p>
+                        {c.raised_by_name && c.raised_by_name !== c.received_by_name ? (
+                          <p>
+                            <span className="text-slate-500">Entered by:</span>{" "}
+                            <strong>{c.raised_by_name}</strong>
+                          </p>
+                        ) : null}
+                        <p>
+                          <span className="text-slate-500">Assigned to:</span>{" "}
+                          <strong>{c.assigned_to_name || "Not assigned"}</strong>
+                        </p>
+                        <p>
+                          <span className="text-slate-500">Deadline:</span>{" "}
+                          <strong>{c.deadline_date ? dFmt(c.deadline_date) : "Not set"}</strong>
+                          {c.resolved_on_time ? (
+                            <span className="ml-1.5 rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">
+                              On time
+                            </span>
+                          ) : null}
+                        </p>
+                        <p className="flex items-center gap-1 text-slate-600">
+                          <Clock3 className="h-3.5 w-3.5" />
+                          {c.status === "pending"
+                            ? `Open for ${formatElapsed(complaintElapsedMs(c, nowMs))}`
+                            : `Solved in ${formatElapsed(complaintElapsedMs(c, nowMs))}`}
+                        </p>
+                      </div>
+                    </div>
+
+                    {c.status === "closed" ? (
+                      <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-3 text-xs">
+                        <p className="flex items-center gap-1.5 font-bold text-emerald-800">
+                          <CheckCircle2 className="h-4 w-4" />
+                          Resolved on {dFmt(c.resolution_date)} — closed by {c.closed_by_name || "Admin"}
+                        </p>
+                        <p className="mt-1 whitespace-pre-wrap text-slate-800">{c.resolution}</p>
+                        {c.parent_consent_given ? (
+                          <p className="mt-1 flex items-center gap-1 text-emerald-800">
+                            <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+                            <span>
+                              Parent confirmation: <strong>{c.parent_consent_by}</strong>
+                              {c.parent_consent_mode
+                                ? ` (${CONSENT_MODE_LABELS[c.parent_consent_mode as ComplaintConsentMode]})`
+                                : ""}
+                              {c.parent_consent_note ? ` — ${c.parent_consent_note}` : ""}
+                            </span>
+                          </p>
+                        ) : null}
+                        {c.remarks ? (
+                          <p className="mt-1 text-slate-600">Remarks: {c.remarks}</p>
+                        ) : null}
+                      </div>
+                    ) : null}
+
+                    {(c.events?.length ?? 0) > 0 ? (
+                      <div>
+                        <p className="mb-2 text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                          Activity History ({c.events?.length})
+                        </p>
+                        <ul>
+                          {c.events?.map((ev) => (
+                            <li
+                              key={ev.id}
+                              className="relative border-l-2 border-slate-200 pb-3 pl-4 last:pb-0"
+                            >
+                              <span
+                                className={`absolute -left-[5px] top-1 h-2 w-2 rounded-full ${
+                                  ev.event_type === "closed"
+                                    ? "bg-emerald-600"
+                                    : ev.event_type === "reopened"
+                                      ? "bg-rose-600"
+                                      : "bg-blue-600"
+                                }`}
+                              />
+                              <p className="text-xs font-bold text-slate-900">
+                                {COMPLAINT_EVENT_LABELS[ev.event_type]}
+                                <span className="ml-2 font-medium text-slate-500">
+                                  {ev.actor_name} • {tsFmt(ev.created_at)}
+                                </span>
+                              </p>
+                              {ev.note ? (
+                                <p className="mt-0.5 whitespace-pre-wrap text-xs text-slate-700">
+                                  {ev.note}
+                                </p>
+                              ) : null}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ) : null}
+                  </Card>
+                );
+              })}
+            </div>
+          )}
         </div>
       ) : null}
 

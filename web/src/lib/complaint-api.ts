@@ -74,10 +74,19 @@ export interface ComplaintLookups {
   staff: Array<{ user_id: string; name: string; role: string }>;
 }
 
-export function listComplaints(params: { status?: ComplaintStatus; q?: string } = {}) {
+export function listComplaints(
+  params: {
+    status?: ComplaintStatus;
+    q?: string;
+    student_id?: string;
+    include_events?: boolean;
+  } = {},
+) {
   const sp = new URLSearchParams();
   if (params.status) sp.set("status", params.status);
   if (params.q) sp.set("q", params.q);
+  if (params.student_id) sp.set("student_id", params.student_id);
+  if (params.include_events) sp.set("include_events", "true");
   const qs = sp.toString();
   return apiRequest<ComplaintListResponse>(`/register/complaints${qs ? `?${qs}` : ""}`);
 }

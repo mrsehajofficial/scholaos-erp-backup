@@ -259,11 +259,15 @@ async def list_complaints(
     *,
     status_filter: str | None = None,
     q: str | None = None,
+    student_id: uuid.UUID | None = None,
+    include_events: bool = False,
 ) -> dict[str, Any]:
     school_id = _require_staff(principal)
     admin = is_complaint_admin(principal)
     base = select(Complaint).where(Complaint.school_id == school_id)
-    if not _can_view_all(principal):
+    if student_id is not None:
+        base = base.where(Complaint.student_id == student_id)
+    elif not _can_view_all(principal):
         base = base.where(
             or_(
                 Complaint.raised_by_user_id == principal.user.id,
@@ -300,7 +304,10 @@ async def list_complaints(
             ).lower()
             if needle not in hay:
                 continue
-        out.append(_serialize(r, viewer_id=principal.user.id, admin=admin))
+        item = _serialize(r, viewer_id=principal.user.id, admin=admin)
+        if include_events:
+            item["events"] = await _events_for(session, r)
+        out.append(item)
     return {
         "complaints": out,
         "summary": summary,

@@ -398,11 +398,20 @@ async def get_single_student_ldp_records(
 async def get_complaint_register(
     status_filter: str | None = Query(default=None, alias="status"),
     q: str | None = Query(default=None, max_length=120),
+    student_id: uuid.UUID | None = Query(default=None),
+    include_events: bool = Query(default=False),
     principal: AuthPrincipal = Depends(get_current_principal),
     session: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
-    """List complaints (Admin/Principal: all; teachers: the ones they raised or are assigned)."""
-    return await list_complaints(session, principal, status_filter=status_filter, q=q)
+    """List complaints (Admin/Principal: all; teachers: own or by student_id)."""
+    return await list_complaints(
+        session,
+        principal,
+        status_filter=status_filter,
+        q=q,
+        student_id=student_id,
+        include_events=include_events,
+    )
 
 
 @router.get("/complaints/lookups")
