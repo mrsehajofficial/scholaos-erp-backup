@@ -14,6 +14,7 @@ export function SchoolDashboard({
     new Date().toISOString().slice(0, 10),
   );
   const [data, setData] = useState<SchoolDashboardData | null>(null);
+  const [activeTab, setActiveTab] = useState<"overview" | "students_averages">("overview");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -53,11 +54,36 @@ export function SchoolDashboard({
         </div>
       </div>
 
+      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-3">
+        <button
+          type="button"
+          onClick={() => setActiveTab("overview")}
+          className={`cursor-pointer rounded-lg border px-3.5 py-2 text-xs font-bold transition ${
+            activeTab === "overview"
+              ? "border-blue-600 bg-blue-600 text-white"
+              : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+          }`}
+        >
+          Overview
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab("students_averages")}
+          className={`cursor-pointer rounded-lg border px-3.5 py-2 text-xs font-bold transition ${
+            activeTab === "students_averages"
+              ? "border-blue-600 bg-blue-600 text-white"
+              : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+          }`}
+        >
+          Students, Admissions &amp; Whole-School Averages
+        </button>
+      </div>
+
       {error ? <Alert title="Dashboard unavailable">{error}</Alert> : null}
 
       {loading && !data ? (
         <p className="text-sm text-slate-500">Loading live school metrics...</p>
-      ) : data ? (
+      ) : data && activeTab === "overview" ? (
         <>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <Card className="space-y-1">
@@ -149,30 +175,6 @@ export function SchoolDashboard({
 
             <Card className="space-y-3">
               <div className="flex items-center justify-between">
-                <h3 className="text-sm font-bold">Recent Admissions</h3>
-                <Badge>{data.recent_admissions.length}</Badge>
-              </div>
-              {data.recent_admissions.length === 0 ? (
-                <p className="text-xs text-slate-500">No students admitted yet.</p>
-              ) : (
-                <ul className="divide-y divide-slate-100 text-xs">
-                  {data.recent_admissions.map((s) => (
-                    <li key={s.id} className="flex items-center justify-between py-2">
-                      <div>
-                        <p className="font-semibold">{s.full_name}</p>
-                        <p className="text-slate-500">
-                          {s.admission_no} • Admitted {s.admission_date}
-                        </p>
-                      </div>
-                      <Badge>{s.status}</Badge>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </Card>
-
-            <Card className="space-y-3">
-              <div className="flex items-center justify-between">
                 <h3 className="text-sm font-bold">Upcoming &amp; Pending Examinations</h3>
                 <Badge>{data.counts.pending_marks_submissions} pending</Badge>
               </div>
@@ -220,8 +222,51 @@ export function SchoolDashboard({
               )}
             </Card>
           </div>
-          <SchoolAveragesCard />
         </>
+      ) : data && activeTab === "students_averages" ? (
+        <div className="space-y-5">
+          <Card className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-bold">Students &amp; Recent Admissions</h3>
+                <p className="text-xs text-slate-500">
+                  Total active students: <strong>{data.counts.students}</strong>
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <Badge>{data.recent_admissions.length} recent</Badge>
+                {onNavigateTab ? (
+                  <button
+                    type="button"
+                    onClick={() => onNavigateTab("students")}
+                    className="cursor-pointer rounded-md border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
+                  >
+                    Open Student Directory →
+                  </button>
+                ) : null}
+              </div>
+            </div>
+            {data.recent_admissions.length === 0 ? (
+              <p className="text-xs text-slate-500">No students admitted yet.</p>
+            ) : (
+              <ul className="divide-y divide-slate-100 text-xs">
+                {data.recent_admissions.map((s) => (
+                  <li key={s.id} className="flex items-center justify-between py-2">
+                    <div>
+                      <p className="font-semibold">{s.full_name}</p>
+                      <p className="text-slate-500">
+                        {s.admission_no} • Admitted {s.admission_date}
+                      </p>
+                    </div>
+                    <Badge>{s.status}</Badge>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+
+          <SchoolAveragesCard />
+        </div>
       ) : null}
     </div>
   );
