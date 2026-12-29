@@ -9,6 +9,10 @@ import {
 
 export function SchoolAveragesCard() {
   const [data, setData] = useState<SchoolAveragesResponse | null>(null);
+  const [reportView, setReportView] = useState<
+    "all" | "tasks" | "happy_calling" | "ptm" | "notebook_checking"
+  >("tasks");
+  const [classFilter, setClassFilter] = useState<string>("all");
   const [activeKey, setActiveKey] = useState<string>("ldp_performance");
   const [hcSheetKey, setHcSheetKey] = useState<string>("all");
   const [ptmSheetKey, setPtmSheetKey] = useState<string>("all");
@@ -73,29 +77,77 @@ export function SchoolAveragesCard() {
   const activeCategory =
     data.categories.find((c) => c.key === activeKey) ?? data.categories[0] ?? null;
 
+  const allSectionLabels = Array.from(
+    new Set([
+      ...(data.categories.flatMap((c) => c.classes.map((r) => r.section_label))),
+      ...(data.happy_calling?.classes.map((r) => r.section_label) ?? []),
+      ...(data.ptm?.classes.map((r) => r.section_label) ?? []),
+      ...(data.notebook_checking?.rows.map((r) => r.section_label) ?? []),
+    ]),
+  ).sort();
+
+  const matchesClass = (lbl: string) => classFilter === "all" || lbl === classFilter;
+  const showTasks = reportView === "all" || reportView === "tasks";
+  const showHc = reportView === "all" || reportView === "happy_calling";
+  const showPtm = reportView === "all" || reportView === "ptm";
+  const showNb = reportView === "all" || reportView === "notebook_checking";
+
   return (
     <Card className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h3 className="text-base font-bold text-slate-900">
-            School-Wide Task &amp; Exam Averages
+            School-Wide Task, Call, PTM &amp; Checking Reports
           </h3>
           <p className="text-xs text-slate-500">
-            Individual class averages + combined whole-school average across LDP Skills, Reading,
-            Exams &amp; Foundation ({data.session_name})
+            Select a report table and optional class/section filter ({data.session_name})
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => void load()}
-          className="cursor-pointer rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-        >
-          Refresh
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            aria-label="Select report table"
+            value={reportView}
+            onChange={(e) =>
+              setReportView(
+                e.target.value as "all" | "tasks" | "happy_calling" | "ptm" | "notebook_checking",
+              )
+            }
+            className="h-8 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-bold text-slate-800"
+          >
+            <option value="tasks">Task &amp; Exam Averages (LDP / Exams)</option>
+            <option value="happy_calling">Happy Calling Report</option>
+            <option value="ptm">PTM Record Report</option>
+            <option value="notebook_checking">Notebook &amp; Book Checking</option>
+            <option value="all">Show All Tables Together</option>
+          </select>
+
+          <select
+            aria-label="Filter by class and section"
+            value={classFilter}
+            onChange={(e) => setClassFilter(e.target.value)}
+            className="h-8 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-800"
+          >
+            <option value="all">All Classes &amp; Sections</option>
+            {allSectionLabels.map((lbl) => (
+              <option key={lbl} value={lbl}>
+                {lbl}
+              </option>
+            ))}
+          </select>
+
+          <button
+            type="button"
+            onClick={() => void load()}
+            className="h-8 cursor-pointer rounded-md border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            Refresh
+          </button>
+        </div>
       </div>
 
       {/* Category Summary Tiles (Whole School Avg per Task) */}
-      <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+      {showTasks ? (
+        <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
         {data.categories.map((cat) => {
           const isActive = cat.key === activeCategory?.key;
           return (
@@ -124,11 +176,12 @@ export function SchoolAveragesCard() {
             </button>
           );
         })}
-      </div>
+        </div>
+      ) : null}
 
       {/* Per-Class Breakdown + Combined Whole-School Average Row */}
-      {activeCategory ? (
-        activeCategory.classes.length === 0 ? (
+      {showTasks && activeCategory ? (
+        activeCategory.classes.filter((r) => matchesClass(r.section_label)).length === 0 ? (
           <p className="rounded-lg border border-dashed border-slate-200 py-5 text-center text-xs text-slate-500">
             No {activeCategory.title} entries have been saved by teachers yet.
           </p>
@@ -145,7 +198,9 @@ export function SchoolAveragesCard() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 bg-white">
-                {activeCategory.classes.map((row, i) => (
+                {activeCategory.classes
+                  .filter((r) => matchesClass(r.section_label))
+                  .map((row, i) => (
                   <tr key={`${row.section_id}-${row.sheet_title}-${i}`} className="hover:bg-slate-50">
                     <td className="px-3 py-2 font-semibold text-slate-900">{row.section_label}</td>
                     <td className="px-3 py-2 text-slate-600">{row.sheet_title}</td>
@@ -195,7 +250,7 @@ export function SchoolAveragesCard() {
       ) : null}
 
       {/* Whole-School Happy Calling Report */}
-      {data.happy_calling ? (
+      {showHc && data.happy_calling ? (
         <div className="space-y-3 border-t border-slate-200 pt-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -287,7 +342,9 @@ export function SchoolAveragesCard() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 bg-white">
-                    {data.happy_calling.classes.map((row, i) => (
+                    {data.happy_calling.classes
+                      .filter((r) => matchesClass(r.section_label))
+                      .map((row, i) => (
                       <tr
                         key={`${row.section_id}-${row.sheet_title}-${i}`}
                         className="hover:bg-slate-50"
@@ -320,7 +377,7 @@ export function SchoolAveragesCard() {
       ) : null}
 
       {/* Whole-School PTM Record Report (Present/Absent % + Feedback %) */}
-      {data.ptm ? (
+      {showPtm && data.ptm ? (
         <div className="space-y-3 border-t border-slate-200 pt-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -454,7 +511,9 @@ export function SchoolAveragesCard() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 bg-white">
-                    {data.ptm.classes.map((row, i) => (
+                    {data.ptm.classes
+                      .filter((r) => matchesClass(r.section_label))
+                      .map((row, i) => (
                       <tr
                         key={`${row.section_id}-${row.sheet_title}-${i}`}
                         className="hover:bg-slate-50"
@@ -489,7 +548,7 @@ export function SchoolAveragesCard() {
       ) : null}
 
       {/* Whole-School Notebook & Book Checking Report */}
-      {data.notebook_checking ? (
+      {showNb && data.notebook_checking ? (
         <div className="space-y-3 border-t border-slate-200 pt-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -573,7 +632,9 @@ export function SchoolAveragesCard() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 bg-white">
-                    {data.notebook_checking.rows.map((row, i) => (
+                    {data.notebook_checking.rows
+                      .filter((r) => matchesClass(r.section_label))
+                      .map((row, i) => (
                       <tr
                         key={`${row.section_label}-${row.subject_name}-${row.term}-${i}`}
                         className="hover:bg-slate-50"
