@@ -38,6 +38,7 @@ from app.modules.academics.homework_whatsapp import (
     normalize_whatsapp_phone,
     read_hw_whatsapp_config,
     send_whatsapp_batch,
+    send_whatsapp_template_batch,
 )
 from app.modules.academics.models import Homework, Section, Staff, Teacher
 from app.modules.analytics.teacher_performance import TeacherBehaviourRecord
@@ -581,15 +582,41 @@ async def incharge_send_combined_homework(
             detail="Class Incharge WhatsApp phone number is missing. Add it in Staff first.",
         )
 
+    collected_items = [s for s in sec_row["subjects"] if s["collected"]]
     message = _format_incharge_combined_message(
         school_name=school_name,
         target_day=day,
         section_label=sec_row["section_label"],
         incharge_name=inc.get("name", "Class Incharge"),
-        items=[s for s in sec_row["subjects"] if s["collected"]],
+        items=collected_items,
     )
 
-    wa_res = await send_whatsapp_batch(cfg, [target_phone], message)
+    tpl_name = str(cfg.get("tpl_incharge_homework") or "erp_daily_homework_incharge_v2")
+    tpl_lang = str(cfg.get("tpl_language") or "en")
+    date_label = day.strftime("%d %b %Y")
+    slot_texts: list[str] = []
+    for it in collected_items:
+        subj = str(it.get("subject_name") or "Subject").strip()
+        val = "No homework today" if it.get("no_homework") else str(it.get("text") or "").strip()
+        slot_texts.append(f"{subj} - {val}")
+    max_slots = 12
+    if len(slot_texts) > max_slots:
+        overflow = " | ".join(slot_texts[max_slots - 1 :])
+        slot_texts = [*slot_texts[: max_slots - 1], overflow]
+    while len(slot_texts) < max_slots:
+        slot_texts.append("-")
+    tpl_params = [f"{date_label} ({sec_row['section_label']})", *slot_texts]
+
+    wa_res = await send_whatsapp_template_batch(
+        cfg,
+        [target_phone],
+        template_name=tpl_name,
+        body_params=tpl_params,
+        language_code=tpl_lang,
+        fallback_text=message,
+    )
+    if int(wa_res.get("sent_count") or 0) == 0 and str(wa_res.get("status") or "") == "failed":
+        wa_res = await send_whatsapp_batch(cfg, [target_phone], message)
     wa_status = str(wa_res.get("status") or ("sent" if wa_res.get("sent_count") else "queued"))
 
     _append_dispatch_log(
