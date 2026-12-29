@@ -183,7 +183,13 @@ export function LdpObservationRegisterSection() {
   const [dutyCells, setDutyCells] = useState<Record<string, Record<string, string>>>(() =>
     buildDefaultDutyCells(buildDefaultDutyColumns(MAX_LDP_DUTY_COLUMNS)),
   );
-  const [newMonthPreset, setNewMonthPreset] = useState<string>("July");
+  const [newMonthPreset, setNewMonthPreset] = useState<string>(() => {
+    const names = [
+      "January", "February", "March", "April", "May", "June",
+      "July", "August", "September", "October", "November", "December",
+    ];
+    return names[new Date().getMonth()] ?? "April";
+  });
 
   // --- Sheet Type 2: Dated 15-Mark LDP Observation state ---
   const todayIso = useMemo(() => new Date().toISOString().slice(0, 10), []);
@@ -293,7 +299,13 @@ export function LdpObservationRegisterSection() {
       try {
         const ws = await getLdpSectionWorkspace(secId);
         setWorkspace(ws);
-        hydrateDutySheet(ws.duty_sheets[0], "April / May");
+        hydrateDutySheet(
+          ws.duty_sheets[0],
+          [
+            "January", "February", "March", "April", "May", "June",
+            "July", "August", "September", "October", "November", "December",
+          ][new Date().getMonth()] ?? "April",
+        );
         hydrateObservationSheet(ws.observation_sheets[0], ws.section.incharge_name, todayIso);
       } catch (err) {
         setWorkspaceError(
@@ -719,7 +731,13 @@ export function LdpObservationRegisterSection() {
       const refreshed = await getLdpSectionWorkspace(secId);
       setWorkspace(refreshed);
       if (activeTab === "duty_roster") {
-        hydrateDutySheet(refreshed.duty_sheets[0], "April / May");
+        hydrateDutySheet(
+          refreshed.duty_sheets[0],
+          [
+            "January", "February", "March", "April", "May", "June",
+            "July", "August", "September", "October", "November", "December",
+          ][new Date().getMonth()] ?? "April",
+        );
       } else {
         hydrateObservationSheet(
           refreshed.observation_sheets[0],
