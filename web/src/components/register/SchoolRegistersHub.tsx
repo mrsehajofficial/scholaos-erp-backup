@@ -3,13 +3,11 @@
 import {
   BookMarked,
   BookOpenCheck,
-  MessageSquareWarning,
   Printer,
   Sparkles,
 } from "lucide-react";
 import React, { useEffect, useState } from "react";
 import { ClassRecordRegisterSection } from "@/components/register/ClassRecordRegisterSection";
-import { ComplaintRegisterSection } from "@/components/register/ComplaintRegisterSection";
 import { LdpObservationRegisterSection } from "@/components/register/LdpObservationRegisterSection";
 import { PrintingRegisterSection } from "@/components/register/PrintingRegisterSection";
 import { SubjectTeacherDiarySection } from "@/components/register/SubjectTeacherDiarySection";
@@ -20,7 +18,6 @@ export type SchoolRegisterBookId =
   | "record_register"
   | "subject_teacher_diary"
   | "ldp_observation"
-  | "complaint_register"
   | "printing_register";
 
 const SCHOOL_REGISTER_BOOKS: Array<{
@@ -54,14 +51,6 @@ const SCHOOL_REGISTER_BOOKS: Array<{
     subtitle: "Monthly 19-Duty Allotment Roster & 15-Mark Stage Observation Register",
     ready: true,
     icon: Sparkles,
-  },
-  {
-    id: "complaint_register",
-    title: "Complaint Register",
-    mobileTitle: "Complaints",
-    subtitle: "Staff register complaints; only the Admin closes them with the parent's permission",
-    ready: true,
-    icon: MessageSquareWarning,
   },
   {
     id: "printing_register",
@@ -109,8 +98,8 @@ export function SchoolRegistersHub() {
         </select>
       </div>
 
-      {/* Tablet & Desktop: 5-Register Selector Cards */}
-      <div className="hidden gap-3 sm:grid sm:grid-cols-2 lg:grid-cols-5 print:hidden">
+      {/* Tablet & Desktop: 4-Register Selector Cards */}
+      <div className="hidden gap-3 sm:grid sm:grid-cols-2 lg:grid-cols-4 print:hidden">
         {SCHOOL_REGISTER_BOOKS.map((book) => {
           const Icon = book.icon;
           const isSelected = book.id === activeBook;
@@ -157,8 +146,6 @@ export function SchoolRegistersHub() {
         <ClassRecordRegisterSection initialPageId={initialPageId} />
       ) : activeBook === "subject_teacher_diary" ? (
         <SubjectTeacherDiarySection />
-      ) : activeBook === "complaint_register" ? (
-        <ComplaintRegisterSection />
       ) : activeBook === "printing_register" ? (
         <PrintingRegisterSection />
       ) : (

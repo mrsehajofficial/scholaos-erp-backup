@@ -127,6 +127,9 @@ export function ComplaintRegisterSection() {
   function applyUpdated(updated: ComplaintRecord, message: string) {
     setSelected(updated);
     setNotice(message);
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new Event("scholaos-complaints-changed"));
+    }
     void load();
   }
 
@@ -181,6 +184,7 @@ export function ComplaintRegisterSection() {
 
       {showForm ? (
         <RegisterForm
+          isAdmin={isAdmin}
           staff={lookups.staff}
           onCancel={() => setShowForm(false)}
           onCreated={(c) => {
@@ -189,6 +193,9 @@ export function ComplaintRegisterSection() {
               `Complaint #${c.complaint_no} registered. It is Pending until the Administrator closes it.`,
             );
             setSelected(c);
+            if (typeof window !== "undefined") {
+              window.dispatchEvent(new Event("scholaos-complaints-changed"));
+            }
             void load();
           }}
           onError={setError}
@@ -357,11 +364,13 @@ export function ComplaintRegisterSection() {
 }
 
 function RegisterForm({
+  isAdmin,
   staff,
   onCancel,
   onCreated,
   onError,
 }: {
+  isAdmin: boolean;
   staff: ComplaintLookups["staff"];
   onCancel: () => void;
   onCreated: (c: ComplaintRecord) => void;
@@ -406,7 +415,7 @@ function RegisterForm({
         student_name: picked ? undefined : manualName.trim(),
         class_label: picked ? undefined : manualClass.trim(),
         complaint_details: details.trim(),
-        assigned_to_user_id: assignee || null,
+        assigned_to_user_id: isAdmin && assignee ? assignee : null,
         received_by_user_id: receiver && receiver !== "__other" ? receiver : null,
         received_by_name: receiver === "__other" ? receiverOther.trim() : undefined,
       });
@@ -538,18 +547,22 @@ function RegisterForm({
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2">
-        <Select
-          label="Assign To (optional)"
-          value={assignee}
-          onChange={(e) => setAssignee(e.target.value)}
-        >
-          <option value="">Not assigned yet</option>
-          {staff.map((s) => (
-            <option key={s.user_id} value={s.user_id}>
-              {s.name}
-            </option>
-          ))}
-        </Select>
+        {isAdmin ? (
+          <Select
+            label="Assign To (optional)"
+            value={assignee}
+            onChange={(e) => setAssignee(e.target.value)}
+          >
+            <option value="">Not assigned yet</option>
+            {staff.map((s) => (
+              <option key={s.user_id} value={s.user_id}>
+                {s.name}
+              </option>
+            ))}
+          </Select>
+        ) : (
+          <div />
+        )}
         <div className="flex items-end justify-end gap-2">
           <Button variant="secondary" onClick={onCancel}>
             Cancel

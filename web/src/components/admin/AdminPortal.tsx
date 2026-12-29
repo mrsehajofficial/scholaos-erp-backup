@@ -7,6 +7,7 @@ import { StudentBehaviourSection } from "@/components/academics/StudentBehaviour
 import { SyllabusTrackingSection } from "@/components/academics/SyllabusTrackingSection";
 import { StudentDirectory } from "@/components/academics/student-directory";
 import { SchoolRegistersHub } from "@/components/register/SchoolRegistersHub";
+import { ComplaintRegisterSection } from "@/components/register/ComplaintRegisterSection";
 import { AdminApprovalsSection } from "@/components/admin/AdminApprovalsSection";
 import { AdminDashboard } from "@/components/admin/AdminDashboard";
 import { AIAssistantWorkspace } from "@/components/ai/AIAssistantWorkspace";
@@ -105,6 +106,8 @@ export function AdminPortal({
       case "registers":
     case "record_register":
       return <SchoolRegistersHub />;
+    case "complaint_register":
+      return <ComplaintRegisterSection />;
     case "ai_assistant":
       return <AIAssistantWorkspace roleExperience="admin" />;
     case "security_forensics":

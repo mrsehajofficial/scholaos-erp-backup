@@ -22,6 +22,7 @@ import {
   ListChecks,
   LogOut,
   Menu,
+  MessageSquareWarning,
   PanelLeftClose,
   PanelLeftOpen,
   Send,
@@ -41,6 +42,7 @@ import { GlobalAIAssistantDrawer } from "@/components/ai/GlobalAIAssistantDrawer
 import { SubscriptionBanner } from "@/components/billing/SubscriptionBanner";
 import { useAuth } from "@/lib/auth-context";
 import { getApprovalsSummary } from "@/lib/approvals-api";
+import { listComplaints } from "@/lib/complaint-api";
 import { type PlatformSchool, listPlatformSchools } from "@/lib/phase2-api";
 import {
   SCHOOLS_LIST_CHANGED_EVENT,
@@ -68,6 +70,7 @@ const NAV_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   academics: BookOpen,
   homework: Send,
   registers: BookMarked,
+  complaint_register: MessageSquareWarning,
   syllabus: ListChecks,
   attendance: CheckSquare,
   student_attendance: ClipboardCheck,
@@ -114,6 +117,7 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
   const [unreadCount, setUnreadCount] = useState(0);
   const [criticalUnreadCount, setCriticalUnreadCount] = useState(0);
   const [pendingApprovals, setPendingApprovals] = useState(0);
+  const [pendingComplaints, setPendingComplaints] = useState(0);
   const [newToast, setNewToast] = useState<string | null>(null);
   const [newToastCategory, setNewToastCategory] = useState<string | null>(null);
   const [aiOpen, setAiOpen] = useState(false);
@@ -215,14 +219,16 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
     let lastLatestId: string | null | undefined;
     const poll = async () => {
       try {
-        const [s, appr] = await Promise.all([
+        const [s, appr, compl] = await Promise.all([
           getUnreadSummary(),
           canApprove ? getApprovalsSummary().catch(() => null) : Promise.resolve(null),
+          listComplaints({ status: "pending" }).catch(() => null),
         ]);
         if (cancelled) return;
         setUnreadCount(s.unread);
         setCriticalUnreadCount(s.critical_unread ?? 0);
         if (appr) setPendingApprovals(appr.pending_count);
+        if (compl) setPendingComplaints(compl.summary.pending);
         // Show a toast only when a NEW unread item arrives after first load.
         if (lastLatestId !== undefined && s.latest_id && s.latest_id !== lastLatestId) {
           setNewToast(s.latest_title ?? "New notification");
@@ -240,12 +246,14 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
     const onChange = () => void poll();
     window.addEventListener("scholaos-notifications-changed", onChange);
     window.addEventListener("scholaos-approvals-changed", onChange);
+    window.addEventListener("scholaos-complaints-changed", onChange);
     window.addEventListener("focus", onChange);
     return () => {
       cancelled = true;
       window.clearInterval(id);
       window.removeEventListener("scholaos-notifications-changed", onChange);
       window.removeEventListener("scholaos-approvals-changed", onChange);
+      window.removeEventListener("scholaos-complaints-changed", onChange);
       window.removeEventListener("focus", onChange);
     };
   }, [user, isSuperAdmin, canApprove, selectedSchoolId]);
@@ -413,7 +421,8 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
                     >
                       <Icon className="h-[18px] w-[18px] shrink-0" />
                       {(item.id === "notifications" && unreadCount > 0) ||
-                      (item.id === "approvals" && pendingApprovals > 0) ? (
+                      (item.id === "approvals" && pendingApprovals > 0) ||
+                      (item.id === "complaint_register" && pendingComplaints > 0) ? (
                         <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-red-600" />
                       ) : null}
                     </button>
@@ -451,6 +460,11 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
                     {item.id === "approvals" && pendingApprovals > 0 ? (
                       <span className="ml-auto rounded-full bg-red-600 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-white">
                         {pendingApprovals > 99 ? "99+" : pendingApprovals}
+                      </span>
+                    ) : null}
+                    {item.id === "complaint_register" && pendingComplaints > 0 ? (
+                      <span className="ml-auto rounded-full bg-red-600 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-white">
+                        {pendingComplaints > 99 ? "99+" : pendingComplaints}
                       </span>
                     ) : null}
                   </button>
