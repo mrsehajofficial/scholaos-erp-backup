@@ -429,6 +429,45 @@ export function LdpObservationRegisterSection() {
   };
 
   const handleUpdateDutyCell = (duty: string, colId: string, value: string) => {
+    const incomingParts = value
+      .split(",")
+      .map((p) => p.trim())
+      .filter((p) => {
+        const low = p.toLowerCase();
+        return Boolean(p) && low !== "all" && low !== "teacher" && !low.startsWith("teacher:");
+      });
+
+    // Check duplicate inside same paired cell (e.g. Student 1 == Student 2)
+    const seenInCell = new Set<string>();
+    for (const p of incomingParts) {
+      const low = p.toLowerCase();
+      if (seenInCell.has(low)) {
+        setActionError(`${p} is already selected in ${duty} on this day.`);
+        return;
+      }
+      seenInCell.add(low);
+    }
+
+    // Check duplicate across other duty rows in the same day (column)
+    for (const row of LDP_DUTY_ROWS) {
+      if (row.duty === duty) continue;
+      const otherRaw = (dutyCells[row.duty]?.[colId] ?? "").trim();
+      if (!otherRaw) continue;
+      const otherParts = otherRaw
+        .split(",")
+        .map((p) => p.trim().toLowerCase())
+        .filter((low) => Boolean(low) && low !== "all" && low !== "teacher" && !low.startsWith("teacher:"));
+      for (const p of incomingParts) {
+        if (otherParts.includes(p.toLowerCase())) {
+          setActionError(
+            `${p} is already assigned to "${row.duty}" on this day. A student cannot repeat on the same day.`,
+          );
+          return;
+        }
+      }
+    }
+
+    setActionError(null);
     setDutyCells((prev) => ({
       ...prev,
       [duty]: {
@@ -513,16 +552,36 @@ export function LdpObservationRegisterSection() {
       return;
     }
 
-    const transferredRows: LdpObservationRow[] = STAGE_OBSERVATION_TASKS.map((duty, idx) => {
+    const transferredRows: LdpObservationRow[] = [];
+    let rowIdx = 1;
+    for (const duty of STAGE_OBSERVATION_TASKS) {
       const assignedName = (dutyCells[duty]?.[col.id] ?? "").trim();
-      const { roll_no, student_id } = resolveStudentMetaFromCell(assignedName);
-      return {
-        ...makeEmptyObservationRow(idx + 1, duty),
-        roll_no: roll_no || String(idx + 1),
-        student_id,
-        name: assignedName,
-      };
-    });
+      if (duty === "Conversation" && assignedName.includes(",")) {
+        const pair = assignedName
+          .split(",")
+          .map((p) => p.trim())
+          .filter(Boolean);
+        pair.forEach((person, pIdx) => {
+          const { roll_no, student_id } = resolveStudentMetaFromCell(person);
+          transferredRows.push({
+            ...makeEmptyObservationRow(rowIdx, `Conversation (${pIdx + 1})`),
+            roll_no: roll_no || String(rowIdx),
+            student_id,
+            name: person,
+          });
+          rowIdx += 1;
+        });
+      } else {
+        const { roll_no, student_id } = resolveStudentMetaFromCell(assignedName);
+        transferredRows.push({
+          ...makeEmptyObservationRow(rowIdx, duty),
+          roll_no: roll_no || String(rowIdx),
+          student_id,
+          name: assignedName,
+        });
+        rowIdx += 1;
+      }
+    }
 
     setActiveObsKey(key);
     setObsIsoDate("");
@@ -649,6 +708,56 @@ export function LdpObservationRegisterSection() {
           const labels = missingTeacherCols.map((c) => c.date.trim()).join(", ");
           setActionError(
             `Assign at least one Teacher On Duty for every dated column before saving (missing teacher on: ${labels}).`,
+          );
+          setSaving(false);
+          return;
+        }
+
+        // Require at least one Teacher assigned inside an LDP task row for every dated column
+        const missingTaskTeacherCols = dutyColumns.filter((c) => {
+          if (!c.date.trim()) return false;
+          return !LDP_DUTY_ROWS.some((r) => {
+            const v = (dutyCells[r.duty]?.[c.id] ?? "").trim();
+            return v
+              .split(",")
+              .map((p) => p.trim())
+              .some((p) => p === "Teacher" || p.startsWith("Teacher:"));
+          });
+        });
+        if (missingTaskTeacherCols.length > 0) {
+          const labels = missingTaskTeacherCols.map((c) => c.date.trim()).join(", ");
+          setActionError(
+            `Select "Teacher" in at least one LDP task row for every dated column before saving (missing on: ${labels}).`,
+          );
+          setSaving(false);
+          return;
+        }
+
+        // Block duplicate students within the same day (column)
+        const dupErrors: string[] = [];
+        for (const c of dutyColumns) {
+          if (!c.date.trim()) continue;
+          const seen = new Set<string>();
+          const dups: string[] = [];
+          for (const r of LDP_DUTY_ROWS) {
+            const raw = (dutyCells[r.duty]?.[c.id] ?? "").trim();
+            if (!raw) continue;
+            for (const part of raw.split(",").map((p) => p.trim()).filter(Boolean)) {
+              const low = part.toLowerCase();
+              if (low === "all" || low === "teacher" || low.startsWith("teacher:")) continue;
+              if (seen.has(low) && !dups.includes(part)) {
+                dups.push(part);
+              }
+              seen.add(low);
+            }
+          }
+          if (dups.length > 0) {
+            dupErrors.push(`${c.date.trim()} (${dups.join(", ")})`);
+          }
+        }
+        if (dupErrors.length > 0) {
+          setActionError(
+            `A student cannot be repeated on the same day. Remove duplicates in: ${dupErrors.join("; ")}.`,
           );
           setSaving(false);
           return;
@@ -1762,19 +1871,16 @@ export function LdpObservationRegisterSection() {
                           </div>
                         </td>
 
-                        <td className="border border-slate-300 p-1">
-                          <input
-                            type="text"
-                            size={1}
-                            list={taskDatalistId}
-                            value={row.task}
-                            title={row.task || undefined}
-                            disabled={!canEdit}
-                            onChange={(e) => handleUpdateObsRow(row.id, "task", e.target.value)}
-                            placeholder="LDP Task..."
-                            aria-label={`Row ${idx + 1} LDP Task`}
-                            className="hide-datalist-arrow block w-full min-w-0 truncate bg-transparent px-2 py-1 text-xs font-semibold text-slate-800 focus:bg-blue-50 focus:text-clip focus:outline-none"
-                          />
+                        <td className="border border-slate-300 bg-slate-50/70 px-2.5 py-1.5">
+                          <div className="flex items-center gap-1.5">
+                            <Lock className="h-3 w-3 shrink-0 text-slate-400 print:hidden" />
+                            <span
+                              title={row.task || undefined}
+                              className="truncate text-xs font-bold text-slate-800"
+                            >
+                              {row.task || "—"}
+                            </span>
+                          </div>
                         </td>
 
                         {row.is_absent
