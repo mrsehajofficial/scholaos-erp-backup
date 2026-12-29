@@ -1831,19 +1831,11 @@ export function LdpObservationRegisterSection() {
                     return (
                       <React.Fragment key={row.id}>
                       <tr className={row.is_absent ? "bg-rose-50/40" : "hover:bg-blue-50/30"}>
-                        <td className={`sticky left-0 z-10 border border-slate-300 p-1 ${row.is_absent ? "bg-rose-50" : "bg-white"}`}>
-                          <input
-                            type="text"
-                            size={1}
-                            value={row.roll_no}
-                            disabled={!canEdit}
-                            onChange={(e) =>
-                              handleUpdateObsRow(row.id, "roll_no", e.target.value)
-                            }
-                            placeholder={String(idx + 1)}
-                            aria-label={`Row ${idx + 1} Roll No`}
-                            className="block w-full min-w-0 bg-transparent px-1 py-1 text-center text-xs font-semibold text-slate-800 focus:bg-blue-50 focus:outline-none"
-                          />
+                        <td className={`sticky left-0 z-10 border border-slate-300 px-1 py-1.5 text-center text-xs font-semibold text-slate-800 ${row.is_absent ? "bg-rose-50" : "bg-white"}`}>
+                          {row.roll_no?.trim() ||
+                            (primaryStudent?.roll_number != null
+                              ? String(primaryStudent.roll_number)
+                              : String(idx + 1))}
                         </td>
 
                         <td className={`sticky left-[58px] z-10 border border-slate-300 p-1.5 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.06)] ${row.is_absent ? "bg-rose-50" : "bg-white"}`}>
