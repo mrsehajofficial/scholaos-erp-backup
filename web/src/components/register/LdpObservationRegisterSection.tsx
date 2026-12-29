@@ -721,7 +721,7 @@ export function LdpObservationRegisterSection() {
             return v
               .split(",")
               .map((p) => p.trim())
-              .some((p) => p === "Teacher" || p.startsWith("Teacher:"));
+              .some((p) => p.startsWith("Teacher:") && p.slice("Teacher:".length).trim().length > 0);
           });
         });
         if (missingTaskTeacherCols.length > 0) {
