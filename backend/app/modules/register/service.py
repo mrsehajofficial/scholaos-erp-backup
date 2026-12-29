@@ -1407,12 +1407,13 @@ async def get_school_register_averages(
     acad_session = await resolve_active_session(session, school_id)
 
     category_defs = [
-        ("ldp_performance", "LDP Skills"),
+        ("ldp_performance", "LDP Skills (19)"),
         ("reading_assessment", "Reading & Handwriting"),
         ("exam_results", "Result - Term 1"),
         ("exam_results_term2", "Result - Term 2"),
         ("foundation_assessment", "Oral / Foundation"),
         ("lesson_summary", "Lesson Summary"),
+        ("work_discipline", "Work & Discipline"),
     ]
     cat_keys = [k for k, _ in category_defs]
 
@@ -1442,6 +1443,33 @@ async def get_school_register_averages(
 
         if sh.page_type == "ldp_performance":
             calc = _compute_ldp_skill_avg(entries)
+        elif sh.page_type == "work_discipline":
+            # Yes=1, Half=0.5, No=0 across all checked items in each student's cells dict
+            wd_sum = 0.0
+            wd_cnt = 0
+            wd_max = 0.0
+            for st_obj in entries.values():
+                if not isinstance(st_obj, dict):
+                    continue
+                cells = st_obj.get("cells")
+                if not isinstance(cells, dict):
+                    continue
+                st_score = 0.0
+                st_items = 0
+                for v in cells.values():
+                    if v == "yes":
+                        st_score += 1.0
+                        st_items += 1
+                    elif v == "half":
+                        st_score += 0.5
+                        st_items += 1
+                    elif v == "no":
+                        st_items += 1
+                if st_items > 0:
+                    wd_sum += st_score
+                    wd_cnt += 1
+                    wd_max = max(wd_max, float(st_items))
+            calc = (wd_sum, wd_cnt, wd_max) if wd_cnt > 0 and wd_max > 0 else None
         else:
             calc = _compute_marks_sheet_avg(columns, entries, meta)
 
@@ -1506,6 +1534,181 @@ async def get_school_register_averages(
                 "classes": cls_items,
             }
         )
+
+    # Whole-school LDP Observation (15 Marks) sheets
+    from app.modules.register.models import LdpRegisterSheet
+
+    ldp_obs_rows = (
+        await session.execute(
+            select(LdpRegisterSheet, Section.name, SchoolClass.name)
+            .join(Section, Section.id == LdpRegisterSheet.section_id)
+            .join(SchoolClass, SchoolClass.id == Section.class_id)
+            .where(
+                LdpRegisterSheet.school_id == school_id,
+                LdpRegisterSheet.academic_session_id == acad_session.id,
+                LdpRegisterSheet.page_type == "observation",
+            )
+            .order_by(
+                LdpRegisterSheet.sheet_date.desc().nulls_last(),
+                SchoolClass.numeric_order.asc(),
+                Section.name.asc(),
+            )
+        )
+    ).all()
+
+    ldp_rubric_keys = (
+        "entry_on_stage",
+        "intro",
+        "topical_statement",
+        "body_of_talk",
+        "stage_presence",
+        "eloquence",
+        "delivery",
+    )
+    obs_classes: list[dict[str, Any]] = []
+    for osh, sec_name, cls_name in ldp_obs_rows:
+        entries = osh.entries_json if isinstance(osh.entries_json, dict) else {}
+        obs_list = entries.get("rows") if isinstance(entries.get("rows"), list) else []
+        meta = osh.meta_json if isinstance(osh.meta_json, dict) else {}
+        total_sum = 0.0
+        n_scored = 0
+        for row_obj in obs_list:
+            if not isinstance(row_obj, dict):
+                continue
+            if row_obj.get("is_absent"):
+                # Still score replacement if present? Only primary non-absent here
+                continue
+            r_sum = 0.0
+            has_num = False
+            for rk in ldp_rubric_keys:
+                raw = str(row_obj.get(rk) or "").strip()
+                if not raw:
+                    continue
+                try:
+                    r_sum += float(raw)
+                    has_num = True
+                except ValueError:
+                    continue
+            if has_num:
+                total_sum += r_sum
+                n_scored += 1
+        if n_scored > 0:
+            avg_sc = total_sum / n_scored
+            obs_classes.append(
+                {
+                    "section_id": str(osh.section_id),
+                    "section_label": f"{cls_name} - {sec_name}",
+                    "sheet_title": str(
+                        meta.get("date_label")
+                        or (osh.sheet_date.isoformat() if osh.sheet_date else osh.title)
+                    ),
+                    "avg_score": round(avg_sc, 2),
+                    "max_score": 15.0,
+                    "avg_pct": round((avg_sc / 15.0) * 100.0, 1),
+                    "students_marked": n_scored,
+                }
+            )
+
+    if obs_classes:
+        obs_avg_pct = sum(c["avg_pct"] for c in obs_classes) / len(obs_classes)
+        obs_total_n = sum(c["students_marked"] for c in obs_classes)
+        obs_weighted_pct = (
+            sum(c["avg_pct"] * c["students_marked"] for c in obs_classes) / obs_total_n
+            if obs_total_n > 0
+            else obs_avg_pct
+        )
+        obs_avg_score = sum(c["avg_score"] for c in obs_classes) / len(obs_classes)
+    else:
+        obs_avg_pct = None
+        obs_weighted_pct = None
+        obs_total_n = 0
+        obs_avg_score = None
+
+    categories.append(
+        {
+            "key": "ldp_observation",
+            "title": "LDP Observation (15)",
+            "classes_filled": len(obs_classes),
+            "total_students_marked": obs_total_n,
+            "whole_school_avg_pct": round(obs_avg_pct, 1) if obs_avg_pct is not None else None,
+            "weighted_student_avg_pct": round(obs_weighted_pct, 1)
+            if obs_weighted_pct is not None
+            else None,
+            "whole_school_avg_score": round(obs_avg_score, 2)
+            if obs_avg_score is not None
+            else None,
+            "max_score": 15,
+            "classes": obs_classes,
+        }
+    )
+
+    # Whole-school Bookset Check summary
+    bk_rows = (
+        await session.execute(
+            select(ClassRegisterSheet, Section.name, SchoolClass.name)
+            .join(Section, Section.id == ClassRegisterSheet.section_id)
+            .join(SchoolClass, SchoolClass.id == Section.class_id)
+            .where(
+                ClassRegisterSheet.school_id == school_id,
+                ClassRegisterSheet.academic_session_id == acad_session.id,
+                ClassRegisterSheet.page_type == "bookset",
+            )
+            .order_by(SchoolClass.numeric_order.asc(), Section.name.asc())
+        )
+    ).all()
+    bk_classes: list[dict[str, Any]] = []
+    for bsh, sec_name, cls_name in bk_rows:
+        entries = bsh.entries_json if isinstance(bsh.entries_json, dict) else {}
+        b_yes = 0
+        b_total = 0
+        st_cnt = 0
+        for st_obj in entries.values():
+            if not isinstance(st_obj, dict):
+                continue
+            cells = st_obj.get("cells")
+            if not isinstance(cells, dict):
+                continue
+            any_marked = False
+            for v in cells.values():
+                if v in ("yes", "no", "pending"):
+                    b_total += 1
+                    any_marked = True
+                    if v == "yes":
+                        b_yes += 1
+            if any_marked:
+                st_cnt += 1
+        if b_total > 0:
+            pct = (b_yes / b_total) * 100.0
+            bk_classes.append(
+                {
+                    "section_id": str(bsh.section_id),
+                    "section_label": f"{cls_name} - {sec_name}",
+                    "sheet_title": bsh.title or bsh.sheet_key,
+                    "avg_score": float(b_yes),
+                    "max_score": float(b_total),
+                    "avg_pct": round(pct, 1),
+                    "students_marked": st_cnt,
+                }
+            )
+    if bk_classes:
+        bk_avg_pct = sum(c["avg_pct"] for c in bk_classes) / len(bk_classes)
+        bk_st_n = sum(c["students_marked"] for c in bk_classes)
+    else:
+        bk_avg_pct = None
+        bk_st_n = 0
+    categories.append(
+        {
+            "key": "bookset",
+            "title": "Bookset Check",
+            "classes_filled": len(bk_classes),
+            "total_students_marked": bk_st_n,
+            "whole_school_avg_pct": round(bk_avg_pct, 1) if bk_avg_pct is not None else None,
+            "weighted_student_avg_pct": round(bk_avg_pct, 1) if bk_avg_pct is not None else None,
+            "whole_school_avg_score": None,
+            "max_score": None,
+            "classes": bk_classes,
+        }
+    )
 
     # Whole-school Happy Calling breakdown (Satisfied, All OK, Call Not Picked, etc.)
     hc_options = [

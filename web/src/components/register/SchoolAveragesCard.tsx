@@ -114,7 +114,7 @@ export function SchoolAveragesCard() {
             }
             className="h-8 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-bold text-slate-800"
           >
-            <option value="tasks">Task &amp; Exam Averages (LDP / Exams)</option>
+            <option value="tasks">All Task &amp; Exam Averages (LDP / Obs / Exams / Bookset)</option>
             <option value="happy_calling">Happy Calling Report</option>
             <option value="ptm">PTM Record Report</option>
             <option value="notebook_checking">Notebook &amp; Book Checking</option>
