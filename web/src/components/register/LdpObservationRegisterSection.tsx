@@ -170,7 +170,13 @@ export function LdpObservationRegisterSection() {
 
   // --- Sheet Type 1: Monthly Duty Roster state ---
   const [activeDutyKey, setActiveDutyKey] = useState<string>("april-may");
-  const [dutyMonthLabel, setDutyMonthLabel] = useState<string>("April / May");
+  const [dutyMonthLabel, setDutyMonthLabel] = useState<string>(() => {
+    const names = [
+      "January", "February", "March", "April", "May", "June",
+      "July", "August", "September", "October", "November", "December",
+    ];
+    return names[new Date().getMonth()] ?? "April";
+  });
   const [dutyColumns, setDutyColumns] = useState<LdpDutyColumn[]>(() =>
     buildDefaultDutyColumns(MAX_LDP_DUTY_COLUMNS),
   );
@@ -194,7 +200,7 @@ export function LdpObservationRegisterSection() {
   const [principalSign, setPrincipalSign] = useState<string>("");
   const [newObsDateInput, setNewObsDateInput] = useState<string>(todayIso);
 
-  const hydrateDutySheet = useCallback((sheet: LdpSavedSheet | undefined, fallbackMonth = "April / May") => {
+  const hydrateDutySheet = useCallback((sheet: LdpSavedSheet | undefined, fallbackMonth = "December") => {
     if (!sheet) {
       const cols = buildDefaultDutyColumns(MAX_LDP_DUTY_COLUMNS);
       setActiveDutyKey(slugifyLdpSheetKey(fallbackMonth));
@@ -989,7 +995,11 @@ export function LdpObservationRegisterSection() {
                 <select
                   aria-label="Select Month Preset"
                   value={newMonthPreset}
-                  onChange={(e) => setNewMonthPreset(e.target.value)}
+                  onChange={(e) => {
+                    const m = e.target.value;
+                    setNewMonthPreset(m);
+                    setDutyMonthLabel(m);
+                  }}
                   className="rounded-lg border border-slate-300 bg-white py-1 pr-7 pl-2 text-xs font-semibold text-slate-800"
                 >
                   {LDP_MONTH_PRESETS.map((m) => (
@@ -1082,7 +1092,7 @@ export function LdpObservationRegisterSection() {
                   value={dutyMonthLabel}
                   disabled={!canEdit}
                   onChange={(e) => setDutyMonthLabel(e.target.value)}
-                  placeholder="April / May"
+                  placeholder="Select month"
                   className="w-40 border-b border-dashed border-slate-600 bg-transparent px-1 py-0.5 text-sm font-bold text-blue-900 focus:border-blue-600 focus:outline-none"
                 />
               </div>

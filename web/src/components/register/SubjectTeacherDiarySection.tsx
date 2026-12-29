@@ -1333,8 +1333,8 @@ export function SubjectTeacherDiarySection() {
                 <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-600">
                   <span>
                     Tap cell: <strong className="text-emerald-700">✓</strong> Checked •{" "}
+                    <strong className="text-rose-700">✗</strong> Not Checked •{" "}
                     <strong className="text-slate-700">—</strong> Incomplete •{" "}
-                    <strong className="text-rose-700">✗</strong> Not Done •{" "}
                     <strong className="text-amber-700">Ab</strong> Absent
                   </span>
                   {canEdit ? (
@@ -1540,6 +1540,100 @@ export function SubjectTeacherDiarySection() {
                       );
                     })}
                   </tbody>
+                  {(() => {
+                    const nbCols = (draft.columns_json as NbColumnDef[]) ?? [];
+                    const nbEntries = draft.entries_json as Record<
+                      string,
+                      Record<string, { b?: string; nb?: string }>
+                    >;
+                    const stats = nbCols.flatMap((col) =>
+                      (["b", "nb"] as const).map((subKey) => {
+                        let checked = 0;
+                        let notChecked = 0;
+                        let incomplete = 0;
+                        let absent = 0;
+                        let total = 0;
+                        for (const st of filteredStudents) {
+                          const sym = nbEntries[st.student_id]?.[col.id]?.[subKey] ?? "";
+                          if (!sym) continue;
+                          total += 1;
+                          if (sym === "✓") checked += 1;
+                          else if (sym === "✗") notChecked += 1;
+                          else if (sym === "—") incomplete += 1;
+                          else if (sym === "Ab") absent += 1;
+                        }
+                        const denom = total - absent;
+                        return {
+                          key: `${col.id}_${subKey}`,
+                          checked,
+                          notChecked,
+                          incomplete,
+                          absent,
+                          checkedPct: denom > 0 ? Math.round((checked / denom) * 100) : null,
+                          notCheckedPct: denom > 0 ? Math.round((notChecked / denom) * 100) : null,
+                          incompletePct: denom > 0 ? Math.round((incomplete / denom) * 100) : null,
+                        };
+                      }),
+                    );
+                    return (
+                      <tfoot>
+                        <tr className="border-t-2 border-slate-800 bg-emerald-50/70 text-[10px] font-bold text-emerald-900">
+                          <td colSpan={2} className="border border-slate-800 px-2.5 py-1 text-right">
+                            Checked (✓)
+                          </td>
+                          {stats.map((s) => (
+                            <td
+                              key={`${s.key}-chk`}
+                              className="border border-slate-800 px-1 py-1 text-center tabular-nums"
+                            >
+                              {s.checked}
+                              {s.checkedPct !== null ? (
+                                <span className="block text-[9px] text-emerald-700">
+                                  {s.checkedPct}%
+                                </span>
+                              ) : null}
+                            </td>
+                          ))}
+                        </tr>
+                        <tr className="bg-rose-50/70 text-[10px] font-bold text-rose-900">
+                          <td colSpan={2} className="border border-slate-800 px-2.5 py-1 text-right">
+                            Not Checked (✗)
+                          </td>
+                          {stats.map((s) => (
+                            <td
+                              key={`${s.key}-nchk`}
+                              className="border border-slate-800 px-1 py-1 text-center tabular-nums"
+                            >
+                              {s.notChecked}
+                              {s.notCheckedPct !== null ? (
+                                <span className="block text-[9px] text-rose-700">
+                                  {s.notCheckedPct}%
+                                </span>
+                              ) : null}
+                            </td>
+                          ))}
+                        </tr>
+                        <tr className="bg-slate-100 text-[10px] font-bold text-slate-800">
+                          <td colSpan={2} className="border border-slate-800 px-2.5 py-1 text-right">
+                            Incomplete (—)
+                          </td>
+                          {stats.map((s) => (
+                            <td
+                              key={`${s.key}-inc`}
+                              className="border border-slate-800 px-1 py-1 text-center tabular-nums"
+                            >
+                              {s.incomplete}
+                              {s.incompletePct !== null ? (
+                                <span className="block text-[9px] text-slate-600">
+                                  {s.incompletePct}%
+                                </span>
+                              ) : null}
+                            </td>
+                          ))}
+                        </tr>
+                      </tfoot>
+                    );
+                  })()}
                 </table>
               </div>
             </div>

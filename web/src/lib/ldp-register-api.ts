@@ -34,7 +34,9 @@ export const LDP_DUTY_ROWS: LdpDutyRowMeta[] = [
 export const LDP_SUBJECT_CYCLE = ["Eng.", "Sci.", "Maths", "S.St."] as const;
 
 export const LDP_MONTH_PRESETS = [
-  "April / May",
+  "April",
+  "May",
+  "June",
   "July",
   "August",
   "September",
@@ -42,7 +44,8 @@ export const LDP_MONTH_PRESETS = [
   "November",
   "December",
   "January",
-  "February / March",
+  "February",
+  "March",
 ] as const;
 
 export type LdpRubricKey =
