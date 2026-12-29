@@ -148,7 +148,7 @@ function nextSchoolDayIso(): string {
 }
 
 function isDraftComplete(d: SubjectHomeworkDraft | undefined): boolean {
-  return Boolean(d && d.title.trim().length >= 2 && d.instructions.trim().length >= 1);
+  return Boolean(d && d.instructions.trim().length >= 2);
 }
 
 const LOG_KIND_LABEL: Record<string, string> = {
@@ -328,7 +328,7 @@ export function DailyHomeworkSection({
     setError(null);
     if (!isDraftComplete(activeDraft)) {
       setError(
-        `Enter both Topic and Homework Instructions for ${activeSubject?.subject_name ?? "this subject"} before moving to the next subject.`,
+        `Enter Homework for ${activeSubject?.subject_name ?? "this subject"} before moving to the next subject.`,
       );
       return;
     }
@@ -347,7 +347,7 @@ export function DailyHomeworkSection({
 
     if (readySubjects.length === 0) {
       setError(
-        "Fill Topic and Homework Instructions for at least one subject before sending.",
+        "Fill Homework for at least one subject before sending.",
       );
       return;
     }
@@ -369,10 +369,11 @@ export function DailyHomeworkSection({
     try {
       const entriesPayload = readySubjects.map((s) => {
         const d = draftsByCs[s.class_subject_id];
+        const hwText = d.instructions.trim();
         return {
           class_subject_id: s.class_subject_id,
-          title: d.title.trim(),
-          instructions: d.instructions.trim(),
+          title: hwText.slice(0, 200),
+          instructions: hwText,
           due_date: d.dueDate || defaultDue,
         };
       });
@@ -901,9 +902,9 @@ export function DailyHomeworkSection({
                         <Badge tone={isDraftComplete(activeDraft) ? "green" : "amber"}>
                           {isDraftComplete(activeDraft)
                             ? "This Subject Ready ✓"
-                            : "Fill Topic & Instructions"}
+                            : "Enter Homework"}
                         </Badge>
-                        {activeDraft.title || activeDraft.instructions ? (
+                        {activeDraft.instructions ? (
                           <Button
                             type="button"
                             size="sm"
@@ -918,11 +919,24 @@ export function DailyHomeworkSection({
 
                     <div className="grid gap-3 sm:grid-cols-3">
                       <div className="sm:col-span-2">
-                        <Input
-                          label={`${activeSubject.subject_name} — Homework Topic / Chapter Title`}
-                          value={activeDraft.title}
-                          onChange={(e) => updateActiveDraft({ title: e.target.value })}
-                          placeholder={`e.g. ${activeSubject.subject_name} Chapter 4 — Exercise 4.2`}
+                        <label
+                          htmlFor="hw-single-input"
+                          className="mb-1 block text-xs font-semibold text-slate-700"
+                        >
+                          {activeSubject.subject_name} — Homework
+                        </label>
+                        <textarea
+                          id="hw-single-input"
+                          rows={4}
+                          value={activeDraft.instructions}
+                          onChange={(e) =>
+                            updateActiveDraft({
+                              instructions: e.target.value,
+                              title: e.target.value.slice(0, 200),
+                            })
+                          }
+                          placeholder={`Write today's ${activeSubject.subject_name} homework for ${activeSubject.section_label} (e.g. Ch-4 Ex 4.2 Q1–Q5)...`}
+                          className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
                         />
                       </div>
                       <div>
@@ -933,23 +947,6 @@ export function DailyHomeworkSection({
                           onChange={(e) => updateActiveDraft({ dueDate: e.target.value })}
                         />
                       </div>
-                    </div>
-
-                    <div>
-                      <label
-                        htmlFor="hw-instructions"
-                        className="mb-1 block text-xs font-semibold text-slate-700"
-                      >
-                        {activeSubject.subject_name} — Homework Instructions / Details
-                      </label>
-                      <textarea
-                        id="hw-instructions"
-                        rows={4}
-                        value={activeDraft.instructions}
-                        onChange={(e) => updateActiveDraft({ instructions: e.target.value })}
-                        placeholder={`Write today's ${activeSubject.subject_name} homework details for ${activeSubject.section_label}...`}
-                        className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
-                      />
                     </div>
 
                     {nextUnfilledSubject &&
@@ -1057,9 +1054,8 @@ export function DailyHomeworkSection({
 *Subject:* ${sec.items[0]?.subjectName ?? "Subject"}
 *Teacher:* ${sec.teacherName}
 
-*Topic:* ${sec.items[0]?.draft.title.trim() || "(Enter homework topic)"}
-*Homework Details:*
-${sec.items[0]?.draft.instructions.trim() || "(Enter homework instructions)"}
+*Homework:*
+${sec.items[0]?.draft.instructions.trim() || "(Enter homework)"}
 
 *Submission Due Date:* ${sec.items[0]?.draft.dueDate || defaultDue}`
                         : `📚 *${schoolDisplayName} — Daily Homework*
@@ -1071,7 +1067,7 @@ ${sec.items[0]?.draft.instructions.trim() || "(Enter homework instructions)"}
 ${sec.items
   .map(
     (it, idx) =>
-      `*${idx + 1}. ${it.subjectName}* — ${it.draft.title.trim() || "(Topic)"}\n${it.draft.instructions.trim() || "(Instructions)"}\n_Due Date: ${it.draft.dueDate || defaultDue}_`,
+      `*${idx + 1}. ${it.subjectName}*\n${it.draft.instructions.trim() || "(Enter homework)"}\n_Due Date: ${it.draft.dueDate || defaultDue}_`,
   )
   .join("\n\n")}`}
                     </div>
