@@ -26,6 +26,7 @@ from typing import Any
 from fastapi import status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.attributes import flag_modified
 
 from app.core.exceptions import AppError
 from app.modules.academics.homework_whatsapp import (
@@ -82,6 +83,7 @@ def _save_day_bucket(settings_row: Any, day_iso: str, bucket: dict[str, Any]) ->
             wf_all.pop(old_k, None)
     nd[WORKFLOW_KEY] = wf_all
     settings_row.notification_defaults = nd
+    flag_modified(settings_row, "notification_defaults")
 
 
 def _is_item_filled(item: dict[str, Any] | None) -> bool:
