@@ -5654,15 +5654,34 @@ async def post_homework_workflow_save_and_submit(
     )
 
 
+async def _require_homework_manage_or_admin(
+    principal: AuthPrincipal, session: AsyncSession
+) -> None:
+    if principal.user.is_platform_admin or principal.user.primary_role in {
+        "super_admin",
+        "school_admin",
+        "principal",
+    }:
+        return
+    access = await compute_effective_access(session, principal.user)
+    if not access.has_permission("homework.manage"):
+        raise AppError(
+            status_code=status.HTTP_403_FORBIDDEN,
+            title="Permission Denied",
+            detail="Missing required permission: homework.manage.",
+            error_type="https://scholaos.dev/errors/permission-denied",
+        )
+
+
 @router.post("/homework/workflow/incharge-send")
 async def post_homework_workflow_incharge_send(
     payload: HomeworkWorkflowInchargeSendRequest,
-    auth: tuple[AuthPrincipal, EffectiveAccess] = Depends(require_permission("homework.manage")),
+    principal: AuthPrincipal = Depends(get_current_principal),
     session: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     from app.modules.academics.homework_incharge_workflow import incharge_send_combined_homework
 
-    principal, _ = auth
+    await _require_homework_manage_or_admin(principal, session)
     school_id = _require_school(principal)
     return await incharge_send_combined_homework(
         session,
@@ -5678,12 +5697,12 @@ async def post_homework_workflow_incharge_send(
 @router.post("/homework/workflow/check-penalties")
 async def post_homework_workflow_check_penalties(
     payload: HomeworkWorkflowPenaltiesRequest,
-    auth: tuple[AuthPrincipal, EffectiveAccess] = Depends(require_permission("homework.manage")),
+    principal: AuthPrincipal = Depends(get_current_principal),
     session: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     from app.modules.academics.homework_incharge_workflow import apply_missed_homework_penalties
 
-    principal, _ = auth
+    await _require_homework_manage_or_admin(principal, session)
     school_id = _require_school(principal)
     return await apply_missed_homework_penalties(
         session, principal, school_id, target_date=payload.target_date
@@ -5693,12 +5712,12 @@ async def post_homework_workflow_check_penalties(
 @router.post("/homework/dispatch", status_code=status.HTTP_201_CREATED)
 async def dispatch_daily_homework(
     payload: HomeworkDispatchRequest,
-    auth: tuple[AuthPrincipal, EffectiveAccess] = Depends(require_permission("homework.manage")),
+    principal: AuthPrincipal = Depends(get_current_principal),
     session: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     from app.modules.academics.homework_whatsapp import post_homework_and_dispatch_whatsapp
 
-    principal, _ = auth
+    await _require_homework_manage_or_admin(principal, session)
     school_id = _require_school(principal)
     entry_dicts = (
         [
