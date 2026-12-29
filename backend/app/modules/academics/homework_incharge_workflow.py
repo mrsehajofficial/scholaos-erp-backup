@@ -538,7 +538,8 @@ async def save_and_submit_teacher_homework_batch(
     school = (
         await session.execute(select(School).where(School.id == school_id))
     ).scalar_one_or_none()
-    day = target_date or get_school_now(school.timezone if school else "Asia/Kolkata").date()
+    school_today = get_school_now(school.timezone if school else "Asia/Kolkata").date()
+    day = target_date or school_today
     day_iso = day.isoformat()
 
     all_allocs = await _load_active_class_subjects_for_school(session, school_id)
@@ -558,11 +559,20 @@ async def save_and_submit_teacher_homework_batch(
         no_hw = bool(it.get("no_homework"))
         clean_text = "" if no_hw else str(it.get("text") or "").strip()[:4000]
         due_val = it.get("due_date")
-        due_str = (
-            due_val.isoformat()
+        due_dt = (
+            due_val
             if isinstance(due_val, date)
-            else str(due_val or _default_due_date(day).isoformat())
+            else date.fromisoformat(str(due_val))
+            if due_val
+            else _default_due_date(day)
         )
+        if due_dt < school_today:
+            raise AppError(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                title="Invalid Due Date",
+                detail="Homework due date cannot be earlier than today's date.",
+            )
+        due_str = due_dt.isoformat()
         t_items[cs_id] = {
             "text": clean_text,
             "no_homework": no_hw,

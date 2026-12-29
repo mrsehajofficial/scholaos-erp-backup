@@ -371,13 +371,16 @@ export function HomeworkInchargeWorkflowPanel({
                   <div className="flex items-center justify-start gap-2">
                     <input
                       type="date"
+                      min={new Date().toISOString().slice(0, 10)}
                       value={d.due_date}
-                      onChange={(e) =>
+                      onChange={(e) => {
+                        const today = new Date().toISOString().slice(0, 10);
+                        const nextVal = e.target.value && e.target.value < today ? today : e.target.value;
                         setLocalDrafts((prev) => ({
                           ...prev,
-                          [item.class_subject_id]: { ...d, due_date: e.target.value },
-                        }))
-                      }
+                          [item.class_subject_id]: { ...d, due_date: nextVal },
+                        }));
+                      }}
                       className="h-8 rounded-md border border-slate-300 bg-white px-2 text-[11px]"
                     />
                   </div>
