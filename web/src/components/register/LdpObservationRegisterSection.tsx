@@ -2027,8 +2027,33 @@ export function LdpObservationRegisterSection() {
                                 className="block h-7 w-full min-w-0 rounded border border-blue-300 bg-white px-1.5 text-xs font-semibold text-slate-900 focus:border-blue-600 focus:outline-none"
                               >
                                 <option value="">Select replacement student...</option>
-                                {(workspace?.students ?? [])
-                                  .filter((st) => st.student_id !== row.student_id)
+                                {(() => {
+                                  const usedIds = new Set<string>();
+                                  const usedNames = new Set<string>();
+                                  for (const other of obsRows) {
+                                    if (other.student_id) usedIds.add(other.student_id);
+                                    if (other.name?.trim()) {
+                                      usedNames.add(other.name.trim().toLowerCase());
+                                    }
+                                    if (other.id !== row.id) {
+                                      if (other.replacement_student_id) {
+                                        usedIds.add(other.replacement_student_id);
+                                      }
+                                      if (other.replacement_name?.trim()) {
+                                        usedNames.add(other.replacement_name.trim().toLowerCase());
+                                      }
+                                    }
+                                  }
+                                  return (workspace?.students ?? []).filter((st) => {
+                                    if (st.student_id === row.replacement_student_id) return true;
+                                    if (st.student_id === row.student_id) return false;
+                                    if (usedIds.has(st.student_id)) return false;
+                                    if (usedNames.has(st.display_name.trim().toLowerCase())) {
+                                      return false;
+                                    }
+                                    return true;
+                                  });
+                                })()
                                   .map((st) => (
                                     <option key={st.student_id} value={st.student_id}>
                                       {st.display_name}
