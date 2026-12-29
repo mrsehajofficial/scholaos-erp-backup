@@ -143,9 +143,7 @@ interface SubjectHomeworkDraft {
 }
 
 function nextSchoolDayIso(): string {
-  const d = new Date();
-  d.setDate(d.getDate() + (d.getDay() === 6 ? 2 : 1));
-  return d.toISOString().slice(0, 10);
+  return new Date().toISOString().slice(0, 10);
 }
 
 function isDraftComplete(d: SubjectHomeworkDraft | undefined): boolean {
@@ -1029,29 +1027,18 @@ export function DailyHomeworkSection({
                       To {sec.sectionLabel} ({sec.whatsappCount} WhatsApp #s):
                     </div>
                     <div className="whitespace-pre-line rounded-xl border border-emerald-200 bg-white p-3.5 font-sans text-xs leading-relaxed text-slate-800 shadow-xs">
-                      {sec.items.length <= 1
-                        ? `📚 *${schoolDisplayName} — Daily Homework*
-*Date:* ${targetDate || "Today"}
-*Class & Section:* ${sec.sectionLabel}
-*Subject:* ${sec.items[0]?.subjectName ?? "Subject"}
-*Teacher:* ${sec.teacherName}
+                      {`${schoolDisplayName} — Today Homework (${targetDate || defaultDue} • ${sec.sectionLabel})
 
-*Homework:*
-${sec.items[0]?.draft.instructions.trim() || "(Enter homework)"}
-
-*Submission Due Date:* ${sec.items[0]?.draft.dueDate || defaultDue}`
-                        : `📚 *${schoolDisplayName} — Daily Homework*
-*Date:* ${targetDate || "Today"}
-*Class & Section:* ${sec.sectionLabel}
-*Teacher:* ${sec.teacherName}
-*Subjects Included:* ${sec.items.length}
+Please find today's subject-wise homework assigned for your class below:
 
 ${sec.items
   .map(
     (it, idx) =>
-      `*${idx + 1}. ${it.subjectName}*\n${it.draft.instructions.trim() || "(Enter homework)"}\n_Due Date: ${it.draft.dueDate || defaultDue}_`,
+      `${idx + 1}. ${it.subjectName} - ${it.draft.instructions.trim() || "(Enter homework)"}`,
   )
-  .join("\n\n")}`}
+  .join("\n")}
+
+Kindly ensure your ward completes all assigned work and brings the required books and notebooks tomorrow.`}
                     </div>
                   </div>
                 ))}
