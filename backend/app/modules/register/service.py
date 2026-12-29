@@ -1536,20 +1536,20 @@ async def get_school_register_averages(
         )
 
     # Whole-school LDP Observation (15 Marks) sheets
-    from app.modules.register.models import LdpRegisterSheet
+    from app.modules.register.models import LdpObservationSheet
 
     ldp_obs_rows = (
         await session.execute(
-            select(LdpRegisterSheet, Section.name, SchoolClass.name)
-            .join(Section, Section.id == LdpRegisterSheet.section_id)
+            select(LdpObservationSheet, Section.name, SchoolClass.name)
+            .join(Section, Section.id == LdpObservationSheet.section_id)
             .join(SchoolClass, SchoolClass.id == Section.class_id)
             .where(
-                LdpRegisterSheet.school_id == school_id,
-                LdpRegisterSheet.academic_session_id == acad_session.id,
-                LdpRegisterSheet.page_type == "observation",
+                LdpObservationSheet.school_id == school_id,
+                LdpObservationSheet.academic_session_id == acad_session.id,
+                LdpObservationSheet.page_type == "observation",
             )
             .order_by(
-                LdpRegisterSheet.sheet_date.desc().nulls_last(),
+                LdpObservationSheet.sheet_date.desc().nulls_last(),
                 SchoolClass.numeric_order.asc(),
                 Section.name.asc(),
             )
