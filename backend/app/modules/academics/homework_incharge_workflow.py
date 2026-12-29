@@ -797,18 +797,19 @@ async def incharge_send_combined_homework(
     wa_status = str(wa_res.get("status") or ("sent" if wa_res.get("sent_count") else "queued"))
 
     _append_dispatch_log(
-        settings_row,
+        cfg,
         kind="class_incharge_combined",
         section_label=sec_row["section_label"],
         subject_name=f"{sec_row['collected_count']}/{sec_row['total_subjects']} Subjects",
         teacher_name=inc.get("name", "Class Incharge"),
-        sent_count=int(wa_res.get("sent_count") or 0),
-        failed_count=int(wa_res.get("failed_count") or 0),
-        queued_count=int(wa_res.get("queued_count") or 0),
-        status=wa_status,
-        detail=str(wa_res.get("detail") or ""),
+        batch_res=wa_res,
         preview_text=message,
     )
+
+    nd_hw = dict(settings_row.notification_defaults or {})
+    nd_hw["homework_whatsapp"] = cfg
+    settings_row.notification_defaults = nd_hw
+    flag_modified(settings_row, "notification_defaults")
 
     bucket = _get_day_bucket(settings_row, day_iso)
     bucket["incharge_dispatches"][str(section_id)] = {
@@ -827,7 +828,7 @@ async def incharge_send_combined_homework(
     updated["last_dispatch"] = {
         "status": wa_status,
         "to_phone": target_phone,
-        "detail": wa_res.get("detail", ""),
+        "detail": wa_res.get("last_detail", ""),
     }
     return updated
 
