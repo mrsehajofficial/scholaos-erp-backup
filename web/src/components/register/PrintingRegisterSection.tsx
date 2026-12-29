@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import React, { useCallback, useEffect, useState } from "react";
 import { Alert, Badge, Button, Card, Input } from "@/components/ui/primitives";
-import { apiRequest } from "@/lib/api-client";
+import { apiRequest, getCsrfToken } from "@/lib/api-client";
 
 interface PrintingEntry {
   id: string;
@@ -35,6 +35,10 @@ interface PrintingEntry {
   printed_at?: string | null;
   handed_over_by?: string | null;
   handed_over_at?: string | null;
+  pdf_filename?: string | null;
+  pdf_size_bytes?: number | null;
+  pdf_has_file?: boolean | null;
+  pdf_deleted_at?: string | null;
 }
 
 interface PrintingRegisterResponse {
@@ -100,6 +104,7 @@ export function PrintingRegisterSection() {
   const [copiesText, setCopiesText] = useState("");
   const [totalCopies, setTotalCopies] = useState("");
   const [notes, setNotes] = useState("");
+  const [pdfFile, setPdfFile] = useState<File | null>(null);
 
   const loadRegister = useCallback(async () => {
     setLoading(true);
@@ -135,7 +140,7 @@ export function PrintingRegisterSection() {
     try {
       const parsedTotal =
         totalCopies.trim() !== "" ? Number(totalCopies) : parseAutoTotalCopies(copiesText);
-      await apiRequest("/register/printing", {
+      const created = await apiRequest<{ id: string }>("/register/printing", {
         method: "POST",
         body: JSON.stringify({
           request_date: requestDate,
@@ -149,13 +154,28 @@ export function PrintingRegisterSection() {
           notes: notes.trim(),
         }),
       });
+      let pdfMsg = "";
+      if (pdfFile && created?.id) {
+        const fd = new FormData();
+        fd.append("file", pdfFile);
+        const upRes = await fetch(`/api/v1/register/printing/${created.id}/file`, {
+          method: "POST",
+          credentials: "include",
+          headers: { "X-CSRF-Token": getCsrfToken() ?? "" },
+          body: fd,
+        });
+        if (!upRes.ok) {
+          pdfMsg = " (Note: PDF upload failed — please re-upload from the row.)";
+        } else {
+          pdfMsg = " PDF attached directly (auto-deleted after handover).";
+        }
+      }
       setMaterialDetails("");
       setCopiesText("");
       setTotalCopies("");
       setNotes("");
-      setNotice(
-        "Printing request saved permanently! A WhatsApp reminder has been sent to the teacher not to forget sending the PDF.",
-      );
+      setPdfFile(null);
+      setNotice(`Printing request saved permanently!${pdfMsg}`);
       await loadRegister();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to save printing request.");
@@ -406,8 +426,25 @@ export function PrintingRegisterSection() {
               label="Extra Note / Follow-up Info (Optional)"
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              placeholder="e.g. Double-sided, Page 8 only, PDF sent on WhatsApp..."
+              placeholder="e.g. Double-sided, Page 8 only..."
             />
+          </div>
+
+          <div className="sm:col-span-2">
+            <label className="mb-1 block text-xs font-semibold text-slate-700">
+              Attach PDF Directly (Optional, max 15 MB — auto-deleted on Handover)
+            </label>
+            <input
+              type="file"
+              accept=".pdf,application/pdf"
+              onChange={(e) => setPdfFile(e.target.files?.[0] ?? null)}
+              className="block w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-700 file:mr-3 file:rounded-md file:border-0 file:bg-blue-50 file:px-2.5 file:py-1 file:text-xs file:font-semibold file:text-blue-700 hover:file:bg-blue-100"
+            />
+            {pdfFile ? (
+              <p className="mt-1 text-[11px] font-medium text-emerald-700">
+                Selected: {pdfFile.name} ({Math.max(1, Math.round(pdfFile.size / 1024))} KB)
+              </p>
+            ) : null}
           </div>
 
           <div className="flex items-end">
@@ -545,6 +582,21 @@ export function PrintingRegisterSection() {
                       </td>
                       <td className="max-w-xs px-2.5 py-2.5">
                         <div className="font-medium text-slate-900">{entry.material_details}</div>
+                        {entry.pdf_has_file ? (
+                          <a
+                            href={`/api/v1/register/printing/${entry.id}/file`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="mt-1 inline-flex items-center gap-1 rounded border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700 hover:bg-blue-100 print:hidden"
+                          >
+                            <Download className="h-3 w-3" />
+                            <span>{entry.pdf_filename || "Download PDF"}</span>
+                          </a>
+                        ) : entry.pdf_deleted_at ? (
+                          <div className="mt-1 text-[10px] font-medium text-slate-400">
+                            PDF auto-deleted after handover ({entry.pdf_filename || "file"})
+                          </div>
+                        ) : null}
                         {entry.notes ? (
                           <div className="mt-0.5 text-[11px] italic text-slate-500">
                             {entry.notes}

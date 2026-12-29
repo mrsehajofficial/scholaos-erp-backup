@@ -7,8 +7,11 @@ transition (pending -> printed -> handed_over) is permanently recorded with acto
 
 from __future__ import annotations
 
+import contextlib
+import os
 import uuid
 from datetime import UTC, date, datetime
+from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import status
@@ -259,6 +262,100 @@ async def create_printing_request(
     return {**record, "whatsapp_reminder_status": wa_reminder_status}
 
 
+PRINTING_UPLOAD_DIR = Path(os.getenv("PRINTING_UPLOAD_DIR", "/tmp/scholaos_printing_pdfs"))
+MAX_PDF_BYTES = 15 * 1024 * 1024
+
+
+def _entry_pdf_path(school_id: uuid.UUID, entry_id: str) -> Path:
+    safe_id = "".join(ch for ch in entry_id if ch.isalnum() or ch in {"-", "_"})
+    return PRINTING_UPLOAD_DIR / str(school_id) / f"{safe_id}.pdf"
+
+
+async def upload_printing_pdf(
+    session: AsyncSession,
+    principal: AuthPrincipal,
+    entry_id: str,
+    *,
+    filename: str,
+    content: bytes,
+) -> dict[str, Any]:
+    school_id = _require_staff(principal)
+    if not content or len(content) > MAX_PDF_BYTES:
+        raise AppError(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            title="Invalid PDF Size",
+            detail="PDF file must be non-empty and at most 15 MB.",
+        )
+    if not content.startswith(b"%PDF-"):
+        raise AppError(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            title="Invalid File Type",
+            detail="Only valid PDF (.pdf) files are allowed.",
+        )
+
+    settings_row = await _ensure_settings(session, school_id)
+    entries = _read_entries(settings_row)
+    target = next((e for e in entries if str(e.get("id")) == entry_id), None)
+    if target is None:
+        raise AppError(
+            status_code=status.HTTP_404_NOT_FOUND,
+            title="Entry Not Found",
+            detail="Printing register entry was not found.",
+        )
+    if target.get("status") == "handed_over":
+        raise AppError(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            title="Already Handed Over",
+            detail="Cannot upload a PDF to a request already marked Handed Over.",
+        )
+
+    dest = _entry_pdf_path(school_id, entry_id)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_bytes(content)
+
+    safe_name = os.path.basename(filename or "document.pdf")[:160]
+    if not safe_name.lower().endswith(".pdf"):
+        safe_name = f"{safe_name}.pdf"
+
+    target["pdf_filename"] = safe_name
+    target["pdf_size_bytes"] = len(content)
+    target["pdf_uploaded_at"] = datetime.now(UTC).isoformat()
+    target["pdf_deleted_at"] = None
+    target["pdf_has_file"] = True
+
+    nd = dict(settings_row.notification_defaults or {})
+    nd["printing_register_entries"] = entries
+    settings_row.notification_defaults = nd
+    flag_modified(settings_row, "notification_defaults")
+    await session.flush()
+    return target
+
+
+async def get_printing_pdf_file(
+    session: AsyncSession,
+    principal: AuthPrincipal,
+    entry_id: str,
+) -> tuple[Path, str]:
+    school_id = _require_staff(principal)
+    settings_row = await _ensure_settings(session, school_id)
+    entries = _read_entries(settings_row)
+    target = next((e for e in entries if str(e.get("id")) == entry_id), None)
+    if target is None:
+        raise AppError(
+            status_code=status.HTTP_404_NOT_FOUND,
+            title="Entry Not Found",
+            detail="Printing register entry was not found.",
+        )
+    path = _entry_pdf_path(school_id, entry_id)
+    if not path.exists():
+        raise AppError(
+            status_code=status.HTTP_404_NOT_FOUND,
+            title="PDF Not Available",
+            detail="No PDF is attached or it was auto-deleted after handover.",
+        )
+    return path, str(target.get("pdf_filename") or "document.pdf")
+
+
 async def update_printing_request_status(
     session: AsyncSession,
     principal: AuthPrincipal,
@@ -312,6 +409,13 @@ async def update_printing_request_status(
             target["printed_at"] = now_iso
         target["handed_over_by"] = principal.user.full_name
         target["handed_over_at"] = now_iso
+        # Auto-delete uploaded PDF from disk once handed over to keep VPS storage clean
+        pdf_path = _entry_pdf_path(school_id, entry_id)
+        if pdf_path.exists():
+            with contextlib.suppress(OSError):
+                pdf_path.unlink()
+            target["pdf_deleted_at"] = now_iso
+            target["pdf_has_file"] = False
 
     nd = dict(settings_row.notification_defaults or {})
     nd["printing_register_entries"] = entries

@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
-from fastapi import APIRouter, Depends, Query, Request, status
+from fastapi import APIRouter, Depends, File, Query, Request, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
@@ -550,6 +550,43 @@ async def change_printing_request_status(
     result = await update_printing_request_status(session, principal, entry_id, parsed)
     await session.commit()
     return result
+
+
+@router.post("/printing/{entry_id}/file")
+async def upload_printing_request_pdf(
+    entry_id: str,
+    file: UploadFile = File(...),
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Upload a PDF directly for a printing request (auto-deleted on handover)."""
+    from app.modules.register.printing_service import upload_printing_pdf
+
+    raw = await file.read()
+    result = await upload_printing_pdf(
+        session,
+        principal,
+        entry_id,
+        filename=file.filename or "document.pdf",
+        content=raw,
+    )
+    await session.commit()
+    return result
+
+
+@router.get("/printing/{entry_id}/file")
+async def download_printing_request_pdf(
+    entry_id: str,
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+):
+    """Download/view the attached PDF for a printing request."""
+    from fastapi.responses import FileResponse
+
+    from app.modules.register.printing_service import get_printing_pdf_file
+
+    path, filename = await get_printing_pdf_file(session, principal, entry_id)
+    return FileResponse(path, media_type="application/pdf", filename=filename)
 
 
 # ==============================================================================
