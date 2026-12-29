@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/primitives";
 import { apiRequest } from "@/lib/api-client";
 import { notifyNotificationsChanged } from "@/lib/phase7-api";
+import { HomeworkInchargeWorkflowPanel } from "@/components/academics/HomeworkInchargeWorkflowPanel";
 
 export interface HomeworkTodayEntry {
   id: string;
@@ -673,6 +674,10 @@ export function DailyHomeworkSection({
         <Alert title="Daily Homework & WhatsApp" tone="success">
           {notice}
         </Alert>
+      ) : null}
+
+      {roleMode !== "student" ? (
+        <HomeworkInchargeWorkflowPanel targetDate={targetDate} roleMode={roleMode} />
       ) : null}
 
       {data ? (

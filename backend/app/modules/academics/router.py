@@ -5555,6 +5555,115 @@ async def get_homework_daily_tracker(
     return await get_daily_homework_dashboard(session, principal, school_id, target_date)
 
 
+class HomeworkWorkflowDraftRequest(BaseModel):
+    target_date: date | None = None
+    class_subject_id: uuid.UUID
+    text: str = Field(default="", max_length=4000)
+    no_homework: bool = False
+    due_date: date | None = None
+
+
+class HomeworkWorkflowSubmitAllRequest(BaseModel):
+    target_date: date | None = None
+
+
+class HomeworkWorkflowInchargeSendRequest(BaseModel):
+    target_date: date | None = None
+    section_id: uuid.UUID
+    override_phone: str | None = Field(default=None, max_length=64)
+    override_incomplete: bool = False
+
+
+class HomeworkWorkflowPenaltiesRequest(BaseModel):
+    target_date: date | None = None
+
+
+@router.get("/homework/workflow")
+async def get_homework_incharge_workflow(
+    target_date: date | None = Query(default=None),
+    auth: tuple[AuthPrincipal, EffectiveAccess] = Depends(require_permission("homework.view")),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    from app.modules.academics.homework_incharge_workflow import get_homework_workflow_state
+
+    principal, _ = auth
+    school_id = _require_school(principal)
+    return await get_homework_workflow_state(session, principal, school_id, target_date)
+
+
+@router.post("/homework/workflow/save-draft")
+async def post_homework_workflow_draft(
+    payload: HomeworkWorkflowDraftRequest,
+    auth: tuple[AuthPrincipal, EffectiveAccess] = Depends(require_permission("homework.manage")),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    from app.modules.academics.homework_incharge_workflow import save_teacher_homework_draft
+
+    principal, _ = auth
+    school_id = _require_school(principal)
+    return await save_teacher_homework_draft(
+        session,
+        principal,
+        school_id,
+        target_date=payload.target_date,
+        class_subject_id=payload.class_subject_id,
+        text=payload.text,
+        no_homework=payload.no_homework,
+        due_date=payload.due_date,
+    )
+
+
+@router.post("/homework/workflow/submit-all")
+async def post_homework_workflow_submit_all(
+    payload: HomeworkWorkflowSubmitAllRequest,
+    auth: tuple[AuthPrincipal, EffectiveAccess] = Depends(require_permission("homework.manage")),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    from app.modules.academics.homework_incharge_workflow import submit_all_teacher_homework
+
+    principal, _ = auth
+    school_id = _require_school(principal)
+    return await submit_all_teacher_homework(
+        session, principal, school_id, target_date=payload.target_date
+    )
+
+
+@router.post("/homework/workflow/incharge-send")
+async def post_homework_workflow_incharge_send(
+    payload: HomeworkWorkflowInchargeSendRequest,
+    auth: tuple[AuthPrincipal, EffectiveAccess] = Depends(require_permission("homework.manage")),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    from app.modules.academics.homework_incharge_workflow import incharge_send_combined_homework
+
+    principal, _ = auth
+    school_id = _require_school(principal)
+    return await incharge_send_combined_homework(
+        session,
+        principal,
+        school_id,
+        section_id=payload.section_id,
+        target_date=payload.target_date,
+        override_phone=payload.override_phone,
+        override_incomplete=payload.override_incomplete,
+    )
+
+
+@router.post("/homework/workflow/check-penalties")
+async def post_homework_workflow_check_penalties(
+    payload: HomeworkWorkflowPenaltiesRequest,
+    auth: tuple[AuthPrincipal, EffectiveAccess] = Depends(require_permission("homework.manage")),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    from app.modules.academics.homework_incharge_workflow import apply_missed_homework_penalties
+
+    principal, _ = auth
+    school_id = _require_school(principal)
+    return await apply_missed_homework_penalties(
+        session, principal, school_id, target_date=payload.target_date
+    )
+
+
 @router.post("/homework/dispatch", status_code=status.HTTP_201_CREATED)
 async def dispatch_daily_homework(
     payload: HomeworkDispatchRequest,
