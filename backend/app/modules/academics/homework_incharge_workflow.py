@@ -517,6 +517,129 @@ async def submit_all_teacher_homework(
     return state
 
 
+async def save_and_submit_teacher_homework_batch(
+    session: AsyncSession,
+    principal: AuthPrincipal,
+    school_id: uuid.UUID,
+    *,
+    target_date: date | None,
+    items: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Save ALL teacher drafts in one click; submit to Incharges if every subject is filled."""
+    teacher_obj, staff_obj = await _load_teacher_for_user(session, school_id, principal.user.id)
+    if teacher_obj is None:
+        raise AppError(
+            status_code=status.HTTP_403_FORBIDDEN,
+            title="Teacher Account Required",
+            detail="Only assigned teachers can save homework.",
+        )
+
+    settings_row = await _ensure_school_settings(session, school_id)
+    school = (
+        await session.execute(select(School).where(School.id == school_id))
+    ).scalar_one_or_none()
+    day = target_date or get_school_now(school.timezone if school else "Asia/Kolkata").date()
+    day_iso = day.isoformat()
+
+    all_allocs = await _load_active_class_subjects_for_school(session, school_id)
+    my_allocs = [a for a in all_allocs if a["teacher_id"] == teacher_obj.id]
+    my_alloc_ids = {str(a["class_subject_id"]) for a in my_allocs}
+
+    bucket = _get_day_bucket(settings_row, day_iso)
+    tkey = str(principal.user.id)
+    t_rec = dict(bucket["teacher_drafts"].get(tkey) or {})
+    t_items = dict(t_rec.get("items") or {})
+    now_iso = datetime.now(UTC).isoformat()
+
+    for it in items:
+        cs_id = str(it.get("class_subject_id") or "")
+        if cs_id not in my_alloc_ids:
+            continue
+        no_hw = bool(it.get("no_homework"))
+        clean_text = "" if no_hw else str(it.get("text") or "").strip()[:4000]
+        due_val = it.get("due_date")
+        due_str = (
+            due_val.isoformat()
+            if isinstance(due_val, date)
+            else str(due_val or _default_due_date(day).isoformat())
+        )
+        t_items[cs_id] = {
+            "text": clean_text,
+            "no_homework": no_hw,
+            "due_date": due_str,
+            "updated_at": now_iso,
+        }
+
+    t_rec["teacher_name"] = (
+        _clean_name(staff_obj.full_name) if staff_obj else principal.user.full_name
+    )
+    t_rec["items"] = t_items
+
+    missing = [
+        f"{a['section_label']} • {a['subject_name']}"
+        for a in my_allocs
+        if not _is_item_filled(t_items.get(str(a["class_subject_id"])))
+    ]
+
+    notified = 0
+    if my_allocs and not missing:
+        t_rec["submitted"] = True
+        t_rec["submitted_at"] = now_iso
+        bucket["teacher_drafts"][tkey] = t_rec
+        _save_day_bucket(settings_row, day_iso, bucket)
+
+        by_section: dict[uuid.UUID, list[tuple[dict[str, Any], dict[str, Any]]]] = {}
+        for a in my_allocs:
+            saved_it = t_items[str(a["class_subject_id"])]
+            by_section.setdefault(a["section_id"], []).append((a, saved_it))
+            if not saved_it.get("no_homework") and str(saved_it.get("text") or "").strip():
+                hw_text = str(saved_it["text"]).strip()
+                due_str = str(saved_it.get("due_date") or _default_due_date(day).isoformat())
+                session.add(
+                    Homework(
+                        school_id=school_id,
+                        class_subject_id=a["class_subject_id"],
+                        title=hw_text[:200],
+                        instructions=hw_text,
+                        due_date=date.fromisoformat(due_str),
+                        created_by_user_id=principal.user.id,
+                    )
+                )
+
+        for sec_id, pairs in by_section.items():
+            inc = await _get_section_class_incharge(session, school_id, sec_id)
+            uid = inc.get("user_id")
+            if not uid:
+                continue
+            sec_label = pairs[0][0]["section_label"]
+            subj_list = ", ".join(p[0]["subject_name"] for p in pairs)
+            session.add(
+                Notification(
+                    school_id=school_id,
+                    recipient_user_id=uid,
+                    channel="in_app",
+                    category="homework",
+                    title=f"Homework Ready — {sec_label}",
+                    body=(
+                        f"{t_rec['teacher_name']} submitted homework for {subj_list} ({day_iso}). "
+                        "Open Homework → Class Incharge Collection to combine and send once all "
+                        "subjects are collected."
+                    ),
+                )
+            )
+            notified += 1
+    else:
+        t_rec["submitted"] = False
+        bucket["teacher_drafts"][tkey] = t_rec
+        _save_day_bucket(settings_row, day_iso, bucket)
+
+    await session.commit()
+    state = await get_homework_workflow_state(session, principal, school_id, day)
+    state["notified_incharges"] = notified
+    state["missing_subjects"] = missing
+    return state
+
+
 async def incharge_send_combined_homework(
     session: AsyncSession,
     principal: AuthPrincipal,

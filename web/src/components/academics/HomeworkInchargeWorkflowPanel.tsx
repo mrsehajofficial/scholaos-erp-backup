@@ -140,57 +140,48 @@ export function HomeworkInchargeWorkflowPanel({
 
   if (roleMode === "student") return null;
 
-  async function saveDraft(item: TeacherPacketItem) {
-    const d = localDrafts[item.class_subject_id] ?? {
-      text: item.text,
-      no_homework: item.no_homework,
-      due_date: item.due_date,
-    };
-    setBusyKey(`draft_${item.class_subject_id}`);
+  async function saveAllHomework() {
+    if (!state?.teacher_packet) return;
+    setBusyKey("save_all");
     setError(null);
     setNotice(null);
     try {
-      const wf = await apiRequest<WorkflowState>("/academics/homework/workflow/save-draft", {
-        method: "POST",
-        body: JSON.stringify({
-          target_date: targetDate || undefined,
+      const itemsPayload = state.teacher_packet.items.map((item) => {
+        const d = localDrafts[item.class_subject_id] ?? {
+          text: item.text,
+          no_homework: item.no_homework,
+          due_date: item.due_date,
+        };
+        return {
           class_subject_id: item.class_subject_id,
           text: d.text,
           no_homework: d.no_homework,
           due_date: d.due_date || undefined,
+        };
+      });
+      const wf = await apiRequest<
+        WorkflowState & { notified_incharges?: number; missing_subjects?: string[] }
+      >("/academics/homework/workflow/save-and-submit", {
+        method: "POST",
+        body: JSON.stringify({
+          target_date: targetDate || undefined,
+          items: itemsPayload,
         }),
       });
       setState(wf);
       syncDrafts(wf);
-      setNotice(
-        `Saved draft for ${item.section_label} • ${item.subject_name} (${wf.teacher_packet?.filled_count ?? 0}/${wf.teacher_packet?.total_count ?? 0} filled).`,
-      );
+      if (wf.teacher_packet?.submitted) {
+        setNotice(
+          `All ${wf.teacher_packet.total_count} classes & subjects saved and sent to ${wf.notified_incharges ?? 0} Class Incharge(s) ✓`,
+        );
+      } else {
+        const rem = wf.missing_subjects ?? [];
+        setNotice(
+          `Saved ${wf.teacher_packet?.filled_count ?? 0}/${wf.teacher_packet?.total_count ?? 0} drafts. Fill remaining (${rem.length}) to send to Class Incharges: ${rem.join(", ")}`,
+        );
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to save draft.");
-    } finally {
-      setBusyKey(null);
-    }
-  }
-
-  async function submitAllToIncharges() {
-    setBusyKey("submit_all");
-    setError(null);
-    setNotice(null);
-    try {
-      const wf = await apiRequest<WorkflowState & { notified_incharges?: number }>(
-        "/academics/homework/workflow/submit-all",
-        {
-          method: "POST",
-          body: JSON.stringify({ target_date: targetDate || undefined }),
-        },
-      );
-      setState(wf);
-      syncDrafts(wf);
-      setNotice(
-        `Submitted all classes & subjects ✓ Delivered to ${wf.notified_incharges ?? 0} Class Incharge(s).`,
-      );
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not submit all subjects.");
+      setError(err instanceof Error ? err.message : "Failed to save homework.");
     } finally {
       setBusyKey(null);
     }
@@ -266,38 +257,46 @@ export function HomeworkInchargeWorkflowPanel({
       ) : null}
 
       {/* TEACHER: All-or-Nothing Subject Homework Packet */}
-      {roleMode === "teacher" && pkt && pkt.total_count > 0 ? (
+      {roleMode === "teacher" && pkt && pkt.total_count > 0 ? (() => {
+        const localFilledCount = pkt.items.filter((it) => {
+          const d = localDrafts[it.class_subject_id];
+          if (!d) return it.filled;
+          return d.no_homework || d.text.trim().length >= 2;
+        }).length;
+        const localAllFilled = localFilledCount === pkt.total_count;
+        return (
         <Card className="space-y-3 border-blue-200">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
               <h3 className="text-sm font-extrabold text-slate-900">
-                1. My Classes &amp; Subjects — Save Drafts &amp; Submit All
+                1. My Classes &amp; Subjects
               </h3>
               <p className="mt-0.5 text-xs text-slate-600">
-                Save homework for <strong>every class &amp; subject</strong> you teach. Nothing is
-                sent to any Class Incharge until you complete all{" "}
-                <strong>{pkt.total_count}</strong> and click{" "}
-                <strong>Submit All to Class Incharges</strong>.
+                Fill homework for <strong>every class &amp; subject</strong> you teach, then click{" "}
+                <strong>Save</strong> once. Nothing is sent to any Class Incharge until all{" "}
+                <strong>{pkt.total_count}</strong> are filled.
               </p>
             </div>
             <div className="flex items-center gap-2">
-              <Badge tone={pkt.submitted ? "green" : pkt.all_filled ? "blue" : "amber"}>
+              <Badge tone={pkt.submitted ? "green" : localAllFilled ? "blue" : "amber"}>
                 {pkt.submitted
                   ? `Submitted ✓ (${fmtTime(pkt.submitted_at)})`
-                  : `${pkt.filled_count} / ${pkt.total_count} Saved`}
+                  : `${localFilledCount} / ${pkt.total_count} Filled`}
               </Badge>
               <Button
                 size="sm"
-                disabled={!pkt.all_filled || busyKey !== null}
-                onClick={() => void submitAllToIncharges()}
+                disabled={busyKey !== null}
+                onClick={() => void saveAllHomework()}
               >
                 <Send className="h-3.5 w-3.5" />
                 <span>
-                  {busyKey === "submit_all"
-                    ? "Submitting..."
-                    : pkt.submitted
-                      ? "Re-Submit All to Incharges"
-                      : `Submit All (${pkt.filled_count}/${pkt.total_count})`}
+                  {busyKey === "save_all"
+                    ? "Saving..."
+                    : localAllFilled
+                      ? pkt.submitted
+                        ? "Save & Re-Submit All"
+                        : "Save & Submit All"
+                      : `Save (${localFilledCount}/${pkt.total_count})`}
                 </span>
               </Button>
             </div>
@@ -310,12 +309,12 @@ export function HomeworkInchargeWorkflowPanel({
                 no_homework: item.no_homework,
                 due_date: item.due_date,
               };
-              const isSaving = busyKey === `draft_${item.class_subject_id}`;
+              const isLocalFilled = d.no_homework || d.text.trim().length >= 2;
               return (
                 <div
                   key={item.class_subject_id}
                   className={`space-y-2 rounded-lg border p-3 ${
-                    item.filled
+                    isLocalFilled
                       ? "border-emerald-200 bg-emerald-50/30"
                       : "border-slate-200 bg-white"
                   }`}
@@ -329,12 +328,14 @@ export function HomeworkInchargeWorkflowPanel({
                         Incharge: {item.incharge_name}
                       </p>
                     </div>
-                    <Badge tone={item.filled ? "green" : "amber"}>
-                      {item.no_homework
+                    <Badge tone={isLocalFilled ? "green" : "amber"}>
+                      {d.no_homework
                         ? "No HW ✓"
                         : item.filled
                           ? "Saved ✓"
-                          : "Pending"}
+                          : isLocalFilled
+                            ? "Ready"
+                            : "Pending"}
                     </Badge>
                   </div>
 
@@ -367,7 +368,7 @@ export function HomeworkInchargeWorkflowPanel({
                     />
                   ) : null}
 
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center justify-start gap-2">
                     <input
                       type="date"
                       value={d.due_date}
@@ -379,21 +380,14 @@ export function HomeworkInchargeWorkflowPanel({
                       }
                       className="h-8 rounded-md border border-slate-300 bg-white px-2 text-[11px]"
                     />
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      disabled={busyKey !== null}
-                      onClick={() => void saveDraft(item)}
-                    >
-                      {isSaving ? "Saving..." : "Save Draft"}
-                    </Button>
                   </div>
                 </div>
               );
             })}
           </div>
         </Card>
-      ) : null}
+        );
+      })() : null}
 
       {/* CLASS INCHARGE: Collected Subjects & Combine + Send to My WhatsApp */}
       {roleMode === "teacher" && state.incharge_sections.length > 0 ? (

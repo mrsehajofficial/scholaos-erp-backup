@@ -5567,6 +5567,11 @@ class HomeworkWorkflowSubmitAllRequest(BaseModel):
     target_date: date | None = None
 
 
+class HomeworkWorkflowBatchRequest(BaseModel):
+    target_date: date | None = None
+    items: list[HomeworkWorkflowDraftRequest] = Field(default_factory=list, max_length=50)
+
+
 class HomeworkWorkflowInchargeSendRequest(BaseModel):
     target_date: date | None = None
     section_id: uuid.UUID
@@ -5625,6 +5630,27 @@ async def post_homework_workflow_submit_all(
     school_id = _require_school(principal)
     return await submit_all_teacher_homework(
         session, principal, school_id, target_date=payload.target_date
+    )
+
+
+@router.post("/homework/workflow/save-and-submit")
+async def post_homework_workflow_save_and_submit(
+    payload: HomeworkWorkflowBatchRequest,
+    auth: tuple[AuthPrincipal, EffectiveAccess] = Depends(require_permission("homework.manage")),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    from app.modules.academics.homework_incharge_workflow import (
+        save_and_submit_teacher_homework_batch,
+    )
+
+    principal, _ = auth
+    school_id = _require_school(principal)
+    return await save_and_submit_teacher_homework_batch(
+        session,
+        principal,
+        school_id,
+        target_date=payload.target_date,
+        items=[it.model_dump() for it in payload.items],
     )
 
 
