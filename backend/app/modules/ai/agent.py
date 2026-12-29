@@ -168,6 +168,9 @@ _TOOL_PROTOCOL_INSTRUCTIONS = "\n".join(
         "write a clear Markdown answer using Indian Rupees (`₹`), clean Markdown tables for "
         "multi-row results, and exact figures from the database.",
         "7. NEVER mention Google Accounts, signing in to save chat history, or external AI tips.",
+        "8. STRICT FORMAT RULE: Emit tool calls ONLY as single-line JSON inside "
+        "`<tool_call>...</tool_call>`. NEVER emit `<function=...>` or `<parameter=...>` XML "
+        "tags, and NEVER show raw `<tool_call>` or SQL tags in your final answer.",
     ]
 )
 
@@ -741,16 +744,79 @@ def _strip_and_extract_follow_ups(raw_text: str) -> tuple[str, list[dict[str, st
     return cleaned, follow_ups[:3]
 
 
+_XML_FUNC_RE = re.compile(
+    r"<function\s*=\s*([a-zA-Z0-9_]+)\s*>(.*?)</function>",
+    re.DOTALL | re.IGNORECASE,
+)
+_XML_PARAM_RE = re.compile(
+    r"<parameter\s*=\s*([a-zA-Z0-9_]+)\s*>(.*?)</parameter>",
+    re.DOTALL | re.IGNORECASE,
+)
+
+
 def _extract_tool_calls(text_out: str) -> list[dict[str, Any]]:
     calls: list[dict[str, Any]] = []
     for match in _TOOL_CALL_RE.finditer(text_out):
-        raw_json = match.group(1).strip()
+        raw_body = match.group(1).strip()
+        # 1) Standard JSON tool call ({"tool": ...} or OpenAI {"name": ..., "arguments": ...})
         try:
-            obj = json.loads(raw_json)
-            if isinstance(obj, dict) and "tool" in obj:
-                calls.append(obj)
+            obj = json.loads(raw_body)
+            if isinstance(obj, dict):
+                if "tool" in obj:
+                    calls.append(obj)
+                    continue
+                if "name" in obj and isinstance(obj.get("arguments"), dict):
+                    calls.append({"tool": obj["name"], **obj["arguments"]})
+                    continue
+                if "name" in obj and isinstance(obj.get("arguments"), str):
+                    try:
+                        args = json.loads(obj["arguments"])
+                        if isinstance(args, dict):
+                            calls.append({"tool": obj["name"], **args})
+                            continue
+                    except json.JSONDecodeError:
+                        pass
         except json.JSONDecodeError:
-            continue
+            pass
+
+        # 2) XML tool call emitted by models like lfm3 / Qwen / Llama:
+        # <tool_call><function=execute_readonly_sql><parameter=sql>...</parameter></function>
+        for fm in _XML_FUNC_RE.finditer(raw_body):
+            fn_name = fm.group(1).strip()
+            fn_body = fm.group(2)
+            params: dict[str, Any] = {"tool": fn_name}
+            for pm in _XML_PARAM_RE.finditer(fn_body):
+                p_key = pm.group(1).strip()
+                p_val = pm.group(2).strip()
+                if p_key == "limit":
+                    try:
+                        params[p_key] = int(p_val)
+                    except ValueError:
+                        params[p_key] = 8
+                else:
+                    params[p_key] = p_val
+            if len(params) > 1:
+                calls.append(params)
+
+    # 3) Fallback: bare <function=...>...</function> without outer <tool_call>
+    if not calls:
+        for fm in _XML_FUNC_RE.finditer(text_out):
+            fn_name = fm.group(1).strip()
+            fn_body = fm.group(2)
+            params = {"tool": fn_name}
+            for pm in _XML_PARAM_RE.finditer(fn_body):
+                p_key = pm.group(1).strip()
+                p_val = pm.group(2).strip()
+                if p_key == "limit":
+                    try:
+                        params[p_key] = int(p_val)
+                    except ValueError:
+                        params[p_key] = 8
+                else:
+                    params[p_key] = p_val
+            if len(params) > 1:
+                calls.append(params)
+
     return calls[:3]
 
 
