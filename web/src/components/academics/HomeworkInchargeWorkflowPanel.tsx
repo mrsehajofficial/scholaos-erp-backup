@@ -264,6 +264,7 @@ export function HomeworkInchargeWorkflowPanel({
           return d.no_homework || d.text.trim().length >= 2;
         }).length;
         const localAllFilled = localFilledCount === pkt.total_count;
+        const isLocked = pkt.submitted;
         return (
         <Card className="space-y-3 border-blue-200">
           <div className="flex flex-wrap items-start justify-between gap-2">
@@ -272,35 +273,48 @@ export function HomeworkInchargeWorkflowPanel({
                 1. My Classes &amp; Subjects
               </h3>
               <p className="mt-0.5 text-xs text-slate-600">
-                Fill homework for <strong>every class &amp; subject</strong> you teach, then click{" "}
-                <strong>Save</strong> once. Nothing is sent to any Class Incharge until all{" "}
-                <strong>{pkt.total_count}</strong> are filled.
+                {isLocked
+                  ? "Today's homework has been submitted and locked for the day."
+                  : (
+                    <>
+                      Fill homework for <strong>every class &amp; subject</strong> you teach, then
+                      click <strong>Save</strong> once. Nothing is sent to any Class Incharge until
+                      all <strong>{pkt.total_count}</strong> are filled.
+                    </>
+                  )}
               </p>
             </div>
             <div className="flex items-center gap-2">
-              <Badge tone={pkt.submitted ? "green" : localAllFilled ? "blue" : "amber"}>
-                {pkt.submitted
-                  ? `Submitted ✓ (${fmtTime(pkt.submitted_at)})`
+              <Badge tone={isLocked ? "green" : localAllFilled ? "blue" : "amber"}>
+                {isLocked
+                  ? `Submitted & Locked ✓ (${fmtTime(pkt.submitted_at)})`
                   : `${localFilledCount} / ${pkt.total_count} Filled`}
               </Badge>
               <Button
                 size="sm"
-                disabled={busyKey !== null}
+                disabled={isLocked || busyKey !== null}
                 onClick={() => void saveAllHomework()}
               >
                 <Send className="h-3.5 w-3.5" />
                 <span>
-                  {busyKey === "save_all"
-                    ? "Saving..."
-                    : localAllFilled
-                      ? pkt.submitted
-                        ? "Save & Re-Submit All"
-                        : "Save & Submit All"
-                      : `Save (${localFilledCount}/${pkt.total_count})`}
+                  {isLocked
+                    ? "Locked for Today ✓"
+                    : busyKey === "save_all"
+                      ? "Saving..."
+                      : localAllFilled
+                        ? "Save & Submit All"
+                        : `Save (${localFilledCount}/${pkt.total_count})`}
                 </span>
               </Button>
             </div>
           </div>
+
+          {isLocked ? (
+            <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-900">
+              Homework submitted and locked for today ({state.target_date}). It cannot be edited or
+              re-submitted.
+            </div>
+          ) : null}
 
           <div className="grid gap-3 md:grid-cols-2">
             {pkt.items.map((item) => {
@@ -342,6 +356,7 @@ export function HomeworkInchargeWorkflowPanel({
                   <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-medium text-slate-700">
                     <input
                       type="checkbox"
+                      disabled={isLocked}
                       checked={d.no_homework}
                       onChange={(e) =>
                         setLocalDrafts((prev) => ({
@@ -356,6 +371,7 @@ export function HomeworkInchargeWorkflowPanel({
                   {!d.no_homework ? (
                     <textarea
                       rows={2}
+                      disabled={isLocked}
                       value={d.text}
                       onChange={(e) =>
                         setLocalDrafts((prev) => ({
@@ -364,13 +380,14 @@ export function HomeworkInchargeWorkflowPanel({
                         }))
                       }
                       placeholder={`Write ${item.subject_name} homework for ${item.section_label}...`}
-                      className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs focus:border-blue-600 focus:outline-none"
+                      className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs focus:border-blue-600 focus:outline-none disabled:bg-slate-100 disabled:text-slate-600"
                     />
                   ) : null}
 
                   <div className="flex items-center justify-start gap-2">
                     <input
                       type="date"
+                      disabled={isLocked}
                       min={new Date().toISOString().slice(0, 10)}
                       value={d.due_date}
                       onChange={(e) => {
@@ -381,7 +398,7 @@ export function HomeworkInchargeWorkflowPanel({
                           [item.class_subject_id]: { ...d, due_date: nextVal },
                         }));
                       }}
-                      className="h-8 rounded-md border border-slate-300 bg-white px-2 text-[11px]"
+                      className="h-8 rounded-md border border-slate-300 bg-white px-2 text-[11px] disabled:bg-slate-100 disabled:text-slate-600"
                     />
                   </div>
                 </div>

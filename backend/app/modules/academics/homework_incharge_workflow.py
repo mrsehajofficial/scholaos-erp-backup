@@ -49,6 +49,11 @@ from app.modules.tenancy.models import School
 
 WORKFLOW_KEY = "hw_workflow"
 ADMIN_ROLES = {"super_admin", "school_admin", "principal"}
+EXCLUDED_HW_SUBJECTS = {"diary", "test", "ldp"}
+
+
+def _is_homework_subject(subject_name: str | None) -> bool:
+    return (subject_name or "").strip().lower() not in EXCLUDED_HW_SUBJECTS
 
 
 def _is_admin(principal: AuthPrincipal) -> bool:
@@ -167,7 +172,11 @@ async def get_homework_workflow_state(
     incharge_dispatches: dict[str, Any] = bucket["incharge_dispatches"]
     penalties_applied: dict[str, Any] = bucket["penalties_applied"]
 
-    all_allocs = await _load_active_class_subjects_for_school(session, school_id)
+    all_allocs = [
+        a
+        for a in await _load_active_class_subjects_for_school(session, school_id)
+        if _is_homework_subject(a.get("subject_name"))
+    ]
     is_admin = _is_admin(principal)
     teacher_obj, staff_obj = await _load_teacher_for_user(session, school_id, principal.user.id)
 
@@ -367,7 +376,11 @@ async def save_teacher_homework_draft(
     day = target_date or get_school_now(school.timezone if school else "Asia/Kolkata").date()
     day_iso = day.isoformat()
 
-    all_allocs = await _load_active_class_subjects_for_school(session, school_id)
+    all_allocs = [
+        a
+        for a in await _load_active_class_subjects_for_school(session, school_id)
+        if _is_homework_subject(a.get("subject_name"))
+    ]
     match = next(
         (
             a
@@ -386,6 +399,13 @@ async def save_teacher_homework_draft(
     bucket = _get_day_bucket(settings_row, day_iso)
     tkey = str(principal.user.id)
     t_rec = dict(bucket["teacher_drafts"].get(tkey) or {})
+    if t_rec.get("submitted"):
+        raise AppError(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            error_type="homework_locked",
+            title="Already Submitted & Locked",
+            detail="You have already submitted today's homework. It is locked for the day.",
+        )
     t_items = dict(t_rec.get("items") or {})
     clean_text = "" if no_homework else text.strip()[:4000]
     t_items[str(class_subject_id)] = {
@@ -429,7 +449,11 @@ async def submit_all_teacher_homework(
     day = target_date or get_school_now(school.timezone if school else "Asia/Kolkata").date()
     day_iso = day.isoformat()
 
-    all_allocs = await _load_active_class_subjects_for_school(session, school_id)
+    all_allocs = [
+        a
+        for a in await _load_active_class_subjects_for_school(session, school_id)
+        if _is_homework_subject(a.get("subject_name"))
+    ]
     my_allocs = [a for a in all_allocs if a["teacher_id"] == teacher_obj.id]
     if not my_allocs:
         raise AppError(
@@ -441,6 +465,13 @@ async def submit_all_teacher_homework(
     bucket = _get_day_bucket(settings_row, day_iso)
     tkey = str(principal.user.id)
     t_rec = dict(bucket["teacher_drafts"].get(tkey) or {})
+    if t_rec.get("submitted"):
+        raise AppError(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            error_type="homework_locked",
+            title="Already Submitted & Locked",
+            detail="You have already submitted today's homework. It is locked for the day.",
+        )
     t_items = dict(t_rec.get("items") or {})
 
     missing: list[str] = []
@@ -544,13 +575,24 @@ async def save_and_submit_teacher_homework_batch(
     day = target_date or school_today
     day_iso = day.isoformat()
 
-    all_allocs = await _load_active_class_subjects_for_school(session, school_id)
+    all_allocs = [
+        a
+        for a in await _load_active_class_subjects_for_school(session, school_id)
+        if _is_homework_subject(a.get("subject_name"))
+    ]
     my_allocs = [a for a in all_allocs if a["teacher_id"] == teacher_obj.id]
     my_alloc_ids = {str(a["class_subject_id"]) for a in my_allocs}
 
     bucket = _get_day_bucket(settings_row, day_iso)
     tkey = str(principal.user.id)
     t_rec = dict(bucket["teacher_drafts"].get(tkey) or {})
+    if t_rec.get("submitted"):
+        raise AppError(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            error_type="homework_locked",
+            title="Already Submitted & Locked",
+            detail="You have already submitted today's homework. It is locked for the day.",
+        )
     t_items = dict(t_rec.get("items") or {})
     now_iso = datetime.now(UTC).isoformat()
 
