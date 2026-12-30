@@ -45,7 +45,7 @@ export function listApprovals(
 }
 
 export async function reviewApprovalItem(
-  source: "central" | "syllabus",
+  source: "central" | "syllabus" | "diary_syllabus" | "printing",
   id: string,
   action: "approve" | "reject",
   remark = "",
