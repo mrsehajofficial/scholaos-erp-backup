@@ -593,6 +593,117 @@ async def download_printing_request_pdf(
     return FileResponse(path, media_type=mime_type, filename=filename)
 
 
+@router.get("/question-papers")
+async def list_question_papers_route(
+    status_filter: str | None = Query(default="all", alias="status"),
+    q: str | None = Query(default=None),
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """List question paper assignments, submissions, reviews & late penalties."""
+    from app.modules.register.question_paper_service import list_question_papers
+
+    return await list_question_papers(session, principal, status_filter=status_filter, q=q)
+
+
+@router.post("/question-papers")
+async def create_question_paper_route(
+    request: Request,
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Admin assigns a new question paper with deadline, penalty & notification."""
+    from app.modules.register.question_paper_service import create_question_paper
+
+    body = await request.json()
+    result = await create_question_paper(session, principal, body)
+    await session.commit()
+    return result
+
+
+@router.post("/question-papers/apply-late-penalties")
+async def apply_late_question_paper_penalties_route(
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Apply late penalties once for every overdue unsubmitted question paper."""
+    from app.modules.register.question_paper_service import apply_late_question_paper_penalties
+
+    result = await apply_late_question_paper_penalties(session, principal)
+    await session.commit()
+    return result
+
+
+@router.post("/question-papers/{qp_id}/upload")
+async def upload_question_paper_route(
+    qp_id: str,
+    file: UploadFile = File(...),
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Teacher uploads a question paper file (PDF, DOCX, or Photo)."""
+    from app.modules.register.question_paper_service import upload_question_paper_file
+
+    raw = await file.read()
+    result = await upload_question_paper_file(
+        session,
+        principal,
+        qp_id,
+        filename=file.filename or "question_paper.pdf",
+        content=raw,
+    )
+    await session.commit()
+    return result
+
+
+@router.get("/question-papers/{qp_id}/file")
+async def download_question_paper_file_route(
+    qp_id: str,
+    file_id: str | None = Query(default=None),
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+):
+    """Download/view an uploaded question paper file."""
+    from fastapi.responses import FileResponse
+
+    from app.modules.register.question_paper_service import get_question_paper_file
+
+    path, filename, mime_type = await get_question_paper_file(
+        session, principal, qp_id, file_id=file_id
+    )
+    return FileResponse(path, media_type=mime_type, filename=filename)
+
+
+@router.post("/question-papers/{qp_id}/review")
+async def review_question_paper_route(
+    qp_id: str,
+    request: Request,
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Admin approves (sends straight to Printing Register) or rejects a question paper."""
+    from app.modules.register.question_paper_service import review_question_paper
+
+    body = await request.json()
+    result = await review_question_paper(session, principal, qp_id, body)
+    await session.commit()
+    return result
+
+
+@router.delete("/question-papers/{qp_id}")
+async def delete_question_paper_route(
+    qp_id: str,
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Admin deletes a question paper request and its uploaded files."""
+    from app.modules.register.question_paper_service import delete_question_paper
+
+    result = await delete_question_paper(session, principal, qp_id)
+    await session.commit()
+    return result
+
+
 @router.get("/teacher-ldp-skills")
 async def get_teacher_ldp_skills_route(
     month: str | None = Query(default=None),
