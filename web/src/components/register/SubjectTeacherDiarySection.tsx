@@ -1447,10 +1447,24 @@ export function SubjectTeacherDiarySection() {
 
                   <div className="flex flex-wrap items-center gap-2">
                     {activeApproved ? (
-                      <Badge tone="green">
-                        Approved &amp; Locked ✓{" "}
-                        {termLockedMsg ? `(${termLockedMsg.slice(0, 10)})` : ""}
-                      </Badge>
+                      <>
+                        <Badge tone="green">
+                          Approved &amp; Locked ✓{" "}
+                          {termLockedMsg ? `(${termLockedMsg.slice(0, 10)})` : ""}
+                        </Badge>
+                        {isInspector ? (
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            disabled={saving}
+                            onClick={() =>
+                              void handleSyllabusTermApproval(syllabusTerm, "draft")
+                            }
+                          >
+                            Allow Teacher to Edit
+                          </Button>
+                        ) : null}
+                      </>
                     ) : activePending ? (
                       <>
                         <Badge tone="amber">
