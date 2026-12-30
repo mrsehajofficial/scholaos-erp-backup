@@ -212,7 +212,9 @@ export function SyllabusCheckpointPanel({
             ) : (
               termChapters.map((c) => (
                 <option key={c.topic_id} value={c.topic_id}>
-                  Ch-{c.chapter_number}: {c.title}
+                  {/^ch-\d+/i.test(c.title.trim())
+                    ? c.title.trim()
+                    : `Ch-${c.chapter_number}: ${c.title}`}
                 </option>
               ))
             )}

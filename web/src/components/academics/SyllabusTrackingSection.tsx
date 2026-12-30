@@ -2660,7 +2660,8 @@ export function SyllabusTrackingSection({
                 </Card>
               ) : null}
 
-              {/* Curriculum Chapters & Milestone Verification Table */}
+              {/* Curriculum Chapters & Milestone Verification Table (Admin view only) */}
+              {roleMode === "admin" ? (
               <Card className="space-y-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
@@ -3033,6 +3034,7 @@ export function SyllabusTrackingSection({
                   </div>
                 )}
               </Card>
+              ) : null}
             </>
           ) : null}
         </>
