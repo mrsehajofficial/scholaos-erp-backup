@@ -3,7 +3,7 @@
 import { AlertTriangle, CheckCircle2, MessageCircle, Save } from "lucide-react";
 import React, { useCallback, useEffect, useState } from "react";
 import { Alert, Badge, Button, Card, Input, StatCard } from "@/components/ui/primitives";
-import { apiRequest } from "@/lib/api-client";
+import { ApiError, apiRequest } from "@/lib/api-client";
 
 interface StudentFeeLedgerData {
   student_id: string;
@@ -86,7 +86,13 @@ export function StudentFeeLedgerPanel({ studentId }: { studentId: string }) {
       setLedger(res);
       syncForm(res);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load fee ledger.");
+      if (err instanceof ApiError) {
+        setError(
+          `HTTP ${err.status} (${err.title}): ${err.message || "No details returned by server."}`,
+        );
+      } else {
+        setError(err instanceof Error && err.message ? err.message : "Failed to load fee ledger.");
+      }
     } finally {
       setLoading(false);
     }
