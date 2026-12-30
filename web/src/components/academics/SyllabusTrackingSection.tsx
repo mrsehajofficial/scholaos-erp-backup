@@ -2358,11 +2358,13 @@ export function SyllabusTrackingSection({
                 ) : null}
               </Card>
 
-              <SyllabusCheckpointPanel
-                classId={selectedClass.id}
-                subjectId={selectedSubject.id}
-                subjectLabel={`Class ${selectedClass.name} • ${selectedSubject.name}`}
-              />
+              {selectedSubject ? (
+                <SyllabusCheckpointPanel
+                  classId={selectedClass.id}
+                  subjectId={selectedSubject.id}
+                  subjectLabel={`Class ${selectedClass.name} • ${selectedSubject.name}`}
+                />
+              ) : null}
 
               {/* Add Chapters Panel (Subject Teacher Only; Admin approval required to change/delete) */}
               {roleMode === "teacher" && overview?.can_edit_chapters ? (
