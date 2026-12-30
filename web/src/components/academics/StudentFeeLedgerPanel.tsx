@@ -169,7 +169,20 @@ export function StudentFeeLedgerPanel({ studentId }: { studentId: string }) {
   if (loading && !ledger) {
     return <Card className="p-4 text-xs text-slate-500">Loading student fee ledger...</Card>;
   }
-  if (!ledger) return null;
+  if (!ledger) {
+    return (
+      <Card className="space-y-3 p-4">
+        <Alert title="Student Fee Ledger Failed to Load">
+          {error || "Could not load fee ledger data from server."}
+        </Alert>
+        <div>
+          <Button type="button" size="sm" variant="secondary" onClick={() => void load()}>
+            Retry
+          </Button>
+        </div>
+      </Card>
+    );
+  }
 
   return (
     <Card className="space-y-4">
