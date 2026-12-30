@@ -586,8 +586,8 @@ async def download_printing_request_pdf(
 
     from app.modules.register.printing_service import get_printing_pdf_file
 
-    path, filename = await get_printing_pdf_file(session, principal, entry_id)
-    return FileResponse(path, media_type="application/pdf", filename=filename)
+    path, filename, mime_type = await get_printing_pdf_file(session, principal, entry_id)
+    return FileResponse(path, media_type=mime_type, filename=filename)
 
 
 @router.get("/ldp/dispatch-status")

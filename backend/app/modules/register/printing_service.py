@@ -45,6 +45,7 @@ class PrintingRequestCreatePayload(BaseModel):
     copies_text: str = Field(min_length=1, max_length=80)
     total_copies: int = Field(default=0, ge=0, le=100000)
     notes: str = Field(default="", max_length=400)
+    direct_text: str = Field(default="", max_length=10000)
 
 
 class PrintingRequestStatusPayload(BaseModel):
@@ -186,6 +187,7 @@ async def create_printing_request(
         "copies_text": payload.copies_text.strip(),
         "total_copies": int(payload.total_copies or 0),
         "notes": payload.notes.strip(),
+        "direct_text": payload.direct_text.strip(),
         "status": "pending",
         "created_by_user_id": str(principal.user.id),
         "created_by_name": principal.user.full_name,
@@ -266,9 +268,38 @@ PRINTING_UPLOAD_DIR = Path(os.getenv("PRINTING_UPLOAD_DIR", "/tmp/scholaos_print
 MAX_PDF_BYTES = 15 * 1024 * 1024
 
 
-def _entry_pdf_path(school_id: uuid.UUID, entry_id: str) -> Path:
+ALLOWED_PRINT_FILES: dict[str, str] = {
+    ".pdf": "application/pdf",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".doc": "application/msword",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".png": "image/png",
+    ".webp": "image/webp",
+}
+
+
+def _detect_print_file_type(filename: str, content: bytes) -> tuple[str, str] | None:
+    ext = Path(filename or "").suffix.lower()
+    if content.startswith(b"%PDF-"):
+        return ".pdf", "application/pdf"
+    if content.startswith(b"\xff\xd8\xff"):
+        return ".jpg", "image/jpeg"
+    if content.startswith(b"\x89PNG\r\n\x1a\n"):
+        return ".png", "image/png"
+    if content[:4] == b"RIFF" and content[8:12] == b"WEBP":
+        return ".webp", "image/webp"
+    if content.startswith(b"PK\x03\x04") and ext == ".docx":
+        return ".docx", ALLOWED_PRINT_FILES[".docx"]
+    if content.startswith(b"\xd0\xcf\x11\xe0") and ext == ".doc":
+        return ".doc", ALLOWED_PRINT_FILES[".doc"]
+    return None
+
+
+def _entry_pdf_path(school_id: uuid.UUID, entry_id: str, ext: str = ".pdf") -> Path:
     safe_id = "".join(ch for ch in entry_id if ch.isalnum() or ch in {"-", "_"})
-    return PRINTING_UPLOAD_DIR / str(school_id) / f"{safe_id}.pdf"
+    safe_ext = ext if ext in ALLOWED_PRINT_FILES else ".pdf"
+    return PRINTING_UPLOAD_DIR / str(school_id) / f"{safe_id}{safe_ext}"
 
 
 async def upload_printing_pdf(
@@ -283,15 +314,17 @@ async def upload_printing_pdf(
     if not content or len(content) > MAX_PDF_BYTES:
         raise AppError(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            title="Invalid PDF Size",
-            detail="PDF file must be non-empty and at most 15 MB.",
+            title="Invalid File Size",
+            detail="File must be non-empty and at most 15 MB.",
         )
-    if not content.startswith(b"%PDF-"):
+    detected = _detect_print_file_type(filename, content)
+    if detected is None:
         raise AppError(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             title="Invalid File Type",
-            detail="Only valid PDF (.pdf) files are allowed.",
+            detail="Allowed file types: PDF (.pdf), Word (.doc/.docx), or Photo (.jpg/.png/.webp).",
         )
+    ext, mime_type = detected
 
     settings_row = await _ensure_settings(session, school_id)
     entries = _read_entries(settings_row)
@@ -306,18 +339,28 @@ async def upload_printing_pdf(
         raise AppError(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             title="Already Handed Over",
-            detail="Cannot upload a PDF to a request already marked Handed Over.",
+            detail="Cannot upload a file to a request already marked Handed Over.",
         )
 
-    dest = _entry_pdf_path(school_id, entry_id)
+    # Remove any previous file with a different extension
+    old_ext = str(target.get("pdf_stored_ext") or ".pdf")
+    if old_ext != ext:
+        old_path = _entry_pdf_path(school_id, entry_id, old_ext)
+        if old_path.exists():
+            with contextlib.suppress(OSError):
+                old_path.unlink()
+
+    dest = _entry_pdf_path(school_id, entry_id, ext)
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_bytes(content)
 
-    safe_name = os.path.basename(filename or "document.pdf")[:160]
-    if not safe_name.lower().endswith(".pdf"):
-        safe_name = f"{safe_name}.pdf"
+    safe_name = os.path.basename(filename or f"document{ext}")[:160]
+    if Path(safe_name).suffix.lower() not in ALLOWED_PRINT_FILES:
+        safe_name = f"{safe_name}{ext}"
 
     target["pdf_filename"] = safe_name
+    target["pdf_stored_ext"] = ext
+    target["pdf_mime_type"] = mime_type
     target["pdf_size_bytes"] = len(content)
     target["pdf_uploaded_at"] = datetime.now(UTC).isoformat()
     target["pdf_deleted_at"] = None
@@ -335,7 +378,7 @@ async def get_printing_pdf_file(
     session: AsyncSession,
     principal: AuthPrincipal,
     entry_id: str,
-) -> tuple[Path, str]:
+) -> tuple[Path, str, str]:
     school_id = _require_staff(principal)
     settings_row = await _ensure_settings(session, school_id)
     entries = _read_entries(settings_row)
@@ -346,14 +389,16 @@ async def get_printing_pdf_file(
             title="Entry Not Found",
             detail="Printing register entry was not found.",
         )
-    path = _entry_pdf_path(school_id, entry_id)
+    ext = str(target.get("pdf_stored_ext") or ".pdf")
+    path = _entry_pdf_path(school_id, entry_id, ext)
     if not path.exists():
         raise AppError(
             status_code=status.HTTP_404_NOT_FOUND,
-            title="PDF Not Available",
-            detail="No PDF is attached or it was auto-deleted after handover.",
+            title="File Not Available",
+            detail="No file is attached or it was auto-deleted after handover.",
         )
-    return path, str(target.get("pdf_filename") or "document.pdf")
+    mime = str(target.get("pdf_mime_type") or ALLOWED_PRINT_FILES.get(ext, "application/pdf"))
+    return path, str(target.get("pdf_filename") or f"document{ext}"), mime
 
 
 async def update_printing_request_status(
@@ -409,13 +454,15 @@ async def update_printing_request_status(
             target["printed_at"] = now_iso
         target["handed_over_by"] = principal.user.full_name
         target["handed_over_at"] = now_iso
-        # Auto-delete uploaded PDF from disk once handed over to keep VPS storage clean
-        pdf_path = _entry_pdf_path(school_id, entry_id)
-        if pdf_path.exists():
-            with contextlib.suppress(OSError):
-                pdf_path.unlink()
-            target["pdf_deleted_at"] = now_iso
-            target["pdf_has_file"] = False
+        # Auto-delete uploaded file from disk once handed over to keep VPS storage clean
+        stored_ext = str(target.get("pdf_stored_ext") or ".pdf")
+        for ext_try in {stored_ext, ".pdf"}:
+            file_path = _entry_pdf_path(school_id, entry_id, ext_try)
+            if file_path.exists():
+                with contextlib.suppress(OSError):
+                    file_path.unlink()
+                target["pdf_deleted_at"] = now_iso
+                target["pdf_has_file"] = False
 
     nd = dict(settings_row.notification_defaults or {})
     nd["printing_register_entries"] = entries
