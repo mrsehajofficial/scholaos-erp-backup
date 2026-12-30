@@ -258,6 +258,25 @@ async def submit_syllabus_checkpoint(
     if topic is None:
         raise AppError(status_code=404, title="Not Found", detail="Syllabus chapter not found.")
 
+    missing_items: list[str] = []
+    if not read:
+        missing_items.append("Read")
+    if not test:
+        missing_items.append("Test")
+    if not given_back:
+        missing_items.append("Given Back")
+    if not marks_updating:
+        missing_items.append("Marks Updating")
+    if missing_items:
+        raise AppError(
+            status_code=422,
+            title="All Checkpoints Required",
+            detail=(
+                "Complete every checkpoint before submitting to Admin. "
+                f"Pending: {', '.join(missing_items)}."
+            ),
+        )
+
     if planned_hours is not None and planned_hours >= 1:
         topic.planned_hours = int(planned_hours)
     if custom_start_date is not None:

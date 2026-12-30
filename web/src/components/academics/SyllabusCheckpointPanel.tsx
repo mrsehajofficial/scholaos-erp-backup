@@ -290,16 +290,48 @@ export function SyllabusCheckpointPanel({
 
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="text-xs text-slate-600">
-              {activeChapter.submitted ? (
-                <span className="font-semibold text-emerald-700">
-                  Submitted to Admin by {activeChapter.submitted_by || "Teacher"} (
-                  {activeChapter.schedule_status === "on_time" ? "On Time" : "Late"})
-                </span>
-              ) : (
-                <span>Not submitted to Admin yet.</span>
-              )}
+              {(() => {
+                const nbOk =
+                  activeChapter.notebook_pct !== null && activeChapter.notebook_pct > 0;
+                const missing: string[] = [];
+                if (!nbOk) missing.push("NoteBook Checking");
+                if (!readDone) missing.push("Read");
+                if (!testDone) missing.push("Test");
+                if (!givenBackDone) missing.push("Given Back");
+                if (!marksUpdatedDone) missing.push("Marks Updating");
+                if (activeChapter.submitted) {
+                  return (
+                    <span className="font-semibold text-emerald-700">
+                      Submitted to Admin by {activeChapter.submitted_by || "Teacher"} (
+                      {activeChapter.schedule_status === "on_time" ? "On Time" : "Late"})
+                    </span>
+                  );
+                }
+                if (missing.length > 0) {
+                  return (
+                    <span className="font-medium text-amber-800">
+                      Complete all items before submitting — Pending: {missing.join(", ")}
+                    </span>
+                  );
+                }
+                return (
+                  <span className="font-semibold text-emerald-700">
+                    All checkpoints complete — ready to submit to Admin.
+                  </span>
+                );
+              })()}
             </div>
-            <Button disabled={saving} onClick={() => void handleSubmitToAdmin()}>
+            <Button
+              disabled={
+                saving ||
+                !(activeChapter.notebook_pct !== null && activeChapter.notebook_pct > 0) ||
+                !readDone ||
+                !testDone ||
+                !givenBackDone ||
+                !marksUpdatedDone
+              }
+              onClick={() => void handleSubmitToAdmin()}
+            >
               <Send className="h-3.5 w-3.5" />
               <span>{saving ? "Submitting..." : "Submit to Admin"}</span>
             </Button>
