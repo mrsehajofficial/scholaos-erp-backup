@@ -422,7 +422,7 @@ export function SubjectTeacherDiarySection() {
           extracted.push({
             id: `ch_${term}_${extracted.length + 1}`,
             chapter: line,
-            month: m.slice(0, 4),
+            month: m.slice(0, 3),
           });
         }
       }
@@ -1738,10 +1738,15 @@ export function SubjectTeacherDiarySection() {
                           className="min-w-24 border border-slate-800 px-1.5 py-1 text-center"
                         >
                           <div
-                            title="Locked — synced from Class Wise Syllabus"
+                            title={`${col.chapter} (Locked — synced from Class Wise Syllabus)`}
                             className="flex items-center justify-center px-1 py-0.5 text-center text-xs font-extrabold text-slate-900"
                           >
-                            <span className="line-clamp-2 leading-tight">{col.chapter}</span>
+                            <span className="whitespace-nowrap">
+                              {(() => {
+                                const m = String(col.chapter || "").match(/^(Ch-\d+)/i);
+                                return m ? m[1] : `Ch-${cIdx + 1}`;
+                              })()}
+                            </span>
                           </div>
                           <input
                             type="text"
