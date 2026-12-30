@@ -160,9 +160,12 @@ async def get_student_fee_ledger(
         if inv_rows:
             inv_net = sum(float(i.net_amount or 0) for i in inv_rows)
             inv_paid = sum(float(i.paid_amount or 0) for i in inv_rows)
+            # Only put round-off/overpayment difference into misc_fee, NOT the whole annual fee
+            overpay_misc = round(max(0.0, inv_paid - inv_net), 2)
             half = round(inv_net / 2.0, 2)
             rec = {
-                "misc_fee": round(inv_net, 2),
+                "tuition_fee": round(inv_net, 2),
+                "misc_fee": overpay_misc,
                 "paid_1st": round(min(inv_paid, half), 2),
                 "paid_2nd": round(max(0.0, inv_paid - half), 2),
             }

@@ -50,7 +50,12 @@ class PaymentLedgerUpdate(BaseModel):
 
 
 def is_misc_invoice_line(line: InvoiceLine, misc_head_ids: set[uuid.UUID]) -> bool:
-    return line.fee_head_id in misc_head_ids or "misc" in (line.description or "").lower()
+    desc = (line.description or "").strip().lower()
+    # Excel Sync creates "Annual Fee (Excel Sync)" lines which may share a default MISC fee_head_id.
+    # Never classify the entire Annual Fee line as Miscellaneous.
+    if desc.startswith("annual fee"):
+        return False
+    return line.fee_head_id in misc_head_ids or "misc" in desc
 
 
 async def _get_or_create_fee_head(
