@@ -1,5 +1,6 @@
 "use client";
 
+import { StudentFeeLedgerPanel } from "@/components/academics/StudentFeeLedgerPanel";
 import { downloadFormattedReportPdf, downloadReportCsv } from "@/lib/report-print";
 import { receiptBranding, useSchoolBranding } from "@/lib/school-branding";
 import {
@@ -1712,6 +1713,9 @@ export function AdminReportsSection({
 
               return (
                 <>
+                  <div className="mb-4 print:hidden">
+                    <StudentFeeLedgerPanel studentId={targetInv.student_id} />
+                  </div>
                   <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
                     <Link
                       href={studentProfileHref(targetInv.student_id)}
