@@ -5219,34 +5219,33 @@ async def update_syllabus_status(
         section_id=payload.section_id,
     )
 
-    has_structure_or_timing_edit = (
-        any(
-            v is not None
-            for v in (
-                payload.semester,
-                payload.chapter_number,
-                payload.unit_code,
-                payload.title,
-                payload.description,
-                payload.planned_hours,
-                payload.custom_start_date,
-                payload.custom_end_date,
-            )
+    has_structure_edit = any(
+        v is not None
+        for v in (
+            payload.semester,
+            payload.chapter_number,
+            payload.unit_code,
+            payload.title,
+            payload.description,
         )
+    )
+    has_timing_edit = (
+        payload.planned_hours is not None
+        or payload.custom_start_date is not None
+        or payload.custom_end_date is not None
         or payload.clear_custom_dates
     )
-    if is_t_scoped and has_structure_or_timing_edit:
+    if is_t_scoped and has_structure_edit:
         raise AppError(
             status_code=403,
             title="Admin Permission Required",
             detail=(
-                "Teachers can only mark chapter completion milestones "
-                "(Reading, Book/Notes, Chapter Test, Unit Test); chapter structure "
-                "and timing are managed by Administrators."
+                "Chapter title and structure are locked for teachers. "
+                "Teachers can update chapter weight (planned days), dates, and milestones."
             ),
         )
 
-    if is_t_scoped:
+    if is_t_scoped and not has_timing_edit:
         teacher_result = await _apply_strict_teacher_syllabus_mark(
             session, principal, school_id, row, payload
         )

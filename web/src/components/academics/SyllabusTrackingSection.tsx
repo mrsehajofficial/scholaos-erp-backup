@@ -1200,16 +1200,26 @@ export function SyllabusTrackingSection({
     setNotice(null);
     const clearingDates = !editChCustomStart && !editChCustomEnd;
     try {
-      await updateSyllabusChapter(editingChapter.id, {
-        title: editingChapter.title,
-        unit_code: editChCode.trim(),
-        chapter_number: Number(editChNumber) || 1,
-        semester: editChSemester,
-        planned_hours: Number(editChWeight) || 10,
-        clear_custom_dates: clearingDates,
-        custom_start_date: clearingDates ? undefined : editChCustomStart,
-        custom_end_date: clearingDates ? undefined : editChCustomEnd,
-      });
+      await updateSyllabusChapter(
+        editingChapter.id,
+        overview.is_teacher_scoped
+          ? {
+              planned_hours: Number(editChWeight) || 10,
+              clear_custom_dates: clearingDates,
+              custom_start_date: clearingDates ? undefined : editChCustomStart,
+              custom_end_date: clearingDates ? undefined : editChCustomEnd,
+            }
+          : {
+              title: editingChapter.title,
+              unit_code: editChCode.trim(),
+              chapter_number: Number(editChNumber) || 1,
+              semester: editChSemester,
+              planned_hours: Number(editChWeight) || 10,
+              clear_custom_dates: clearingDates,
+              custom_start_date: clearingDates ? undefined : editChCustomStart,
+              custom_end_date: clearingDates ? undefined : editChCustomEnd,
+            },
+      );
       setEditingChapter(null);
       setNotice(`Updated schedule and details for "${editChTitle.trim()}".`);
       await loadOverview(overview.schedule.academic_session_id);
@@ -2971,7 +2981,7 @@ export function SyllabusTrackingSection({
                               {canMark ? (
                                 <td className="px-3 py-3 text-right whitespace-nowrap">
                                   <div className="inline-flex items-center gap-1.5">
-                                    {canManageStructure ? (
+                                    {canManageStructure || canMark ? (
                                       <Button
                                         size="sm"
                                         variant="secondary"
@@ -3283,6 +3293,7 @@ export function SyllabusTrackingSection({
                 <Input
                   label="Chapter Code"
                   value={editChCode}
+                  disabled={Boolean(overview?.is_teacher_scoped)}
                   onChange={(e) => setEditChCode(e.target.value)}
                 />
                 <Input
@@ -3291,12 +3302,14 @@ export function SyllabusTrackingSection({
                   min="1"
                   max="200"
                   value={editChNumber}
+                  disabled={Boolean(overview?.is_teacher_scoped)}
                   onChange={(e) => setEditChNumber(e.target.value)}
                   required
                 />
                 <Select
                   label="Semester Term"
                   value={String(editChSemester)}
+                  disabled={Boolean(overview?.is_teacher_scoped)}
                   onChange={(e) => setEditChSemester(Number(e.target.value) === 2 ? 2 : 1)}
                 >
                   <option value="1">Semester 1 (First Term)</option>
