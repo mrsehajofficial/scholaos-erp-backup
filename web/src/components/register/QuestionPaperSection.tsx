@@ -107,6 +107,15 @@ export function QuestionPaperSection() {
   const [approveCopies, setApproveCopies] = useState<Record<string, string>>({});
   const [applyingPenalties, setApplyingPenalties] = useState(false);
 
+  // Teacher direct upload form
+  const [tExamName, setTExamName] = useState("UT-I");
+  const [tClassLabel, setTClassLabel] = useState("");
+  const [tSubject, setTSubject] = useState("");
+  const [tCopies, setTCopies] = useState("");
+  const [tNote, setTNote] = useState("");
+  const [tFiles, setTFiles] = useState<File[]>([]);
+  const [tSubmitting, setTSubmitting] = useState(false);
+
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -161,6 +170,55 @@ export function QuestionPaperSection() {
       setError(err instanceof Error ? err.message : "Failed to assign question paper.");
     } finally {
       setCreating(false);
+    }
+  }
+
+  async function handleTeacherDirectSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!tExamName.trim() || !tClassLabel.trim() || !tSubject.trim() || tFiles.length === 0) {
+      setError("Exam Name, Class, Subject, and at least one file are required.");
+      return;
+    }
+    setTSubmitting(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const created = await apiRequest<{ id: string }>("/register/question-papers/self-submit", {
+        method: "POST",
+        body: JSON.stringify({
+          exam_name: tExamName.trim(),
+          class_label: tClassLabel.trim(),
+          subject: tSubject.trim(),
+          copies: Number(tCopies) || 0,
+          submission_note: tNote.trim(),
+        }),
+      });
+      let ok = 0;
+      let failed = 0;
+      for (const f of tFiles) {
+        const fd = new FormData();
+        fd.append("file", f);
+        const res = await fetch(`/api/v1/register/question-papers/${created.id}/upload`, {
+          method: "POST",
+          credentials: "include",
+          headers: { "X-CSRF-Token": getCsrfToken() ?? "" },
+          body: fd,
+        });
+        if (res.ok) ok += 1;
+        else failed += 1;
+      }
+      setTSubject("");
+      setTCopies("");
+      setTNote("");
+      setTFiles([]);
+      setNotice(
+        `Question paper sent to Admin for approval (${ok} file(s) uploaded${failed > 0 ? `, ${failed} failed` : ""}).`,
+      );
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to submit question paper.");
+    } finally {
+      setTSubmitting(false);
     }
   }
 
@@ -415,6 +473,108 @@ export function QuestionPaperSection() {
               <Button type="submit" disabled={creating}>
                 <Plus className="h-3.5 w-3.5" />
                 {creating ? "Assigning..." : "Assign & Notify Teacher"}
+              </Button>
+            </div>
+          </form>
+        ) : data ? (
+          <form
+            onSubmit={handleTeacherDirectSubmit}
+            className="grid gap-3 rounded-xl border border-blue-200 bg-blue-50/40 p-3.5 sm:grid-cols-2 lg:grid-cols-4"
+          >
+            <div className="sm:col-span-2 lg:col-span-4">
+              <p className="text-xs font-extrabold text-slate-900">
+                Upload Question Paper Directly to Admin
+              </p>
+              <p className="text-[11px] text-slate-600">
+                Select exam, class, subject &amp; attach PDF/DOCX/Photo — Admin can Approve &amp;
+                Send to Printing or Reject with feedback.
+              </p>
+            </div>
+            <Input
+              label="Exam Name"
+              value={tExamName}
+              onChange={(e) => setTExamName(e.target.value)}
+              placeholder="UT-I, UT-II, Term-I..."
+              required
+            />
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">Class</label>
+              <select
+                value={tClassLabel}
+                onChange={(e) => setTClassLabel(e.target.value)}
+                required
+                className="h-10 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-900"
+              >
+                <option value="">Select Class...</option>
+                {data.class_options.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <Input
+              label="Subject"
+              value={tSubject}
+              onChange={(e) => setTSubject(e.target.value)}
+              placeholder="e.g. English"
+              required
+            />
+            <Input
+              label="Copies Needed (Optional)"
+              type="number"
+              min="0"
+              value={tCopies}
+              onChange={(e) => setTCopies(e.target.value)}
+              placeholder="e.g. 30"
+            />
+            <div className="sm:col-span-2">
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Attach Question Paper (PDF, DOCX, or Photo — multiple allowed)
+              </label>
+              <input
+                type="file"
+                multiple
+                accept=".pdf,.doc,.docx,image/*,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                onChange={(e) => {
+                  const picked = Array.from(e.target.files ?? []);
+                  if (picked.length > 0) setTFiles((prev) => [...prev, ...picked]);
+                  e.target.value = "";
+                }}
+                className="block w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-700 file:mr-3 file:rounded-md file:border-0 file:bg-blue-600 file:px-2.5 file:py-1 file:text-xs file:font-semibold file:text-white hover:file:bg-blue-700"
+              />
+              {tFiles.length > 0 ? (
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  {tFiles.map((f, idx) => (
+                    <span
+                      key={`${f.name}-${idx}`}
+                      className="inline-flex items-center gap-1 rounded border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-800"
+                    >
+                      <span>{f.name}</span>
+                      <button
+                        type="button"
+                        onClick={() => setTFiles((prev) => prev.filter((_, i) => i !== idx))}
+                        className="font-bold hover:text-rose-600"
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+            <div className="sm:col-span-2">
+              <Input
+                label="Note for Admin (Optional)"
+                value={tNote}
+                onChange={(e) => setTNote(e.target.value)}
+                placeholder="e.g. Double-sided, Answer key on page 2..."
+              />
+            </div>
+            <div className="flex items-end sm:col-span-2 lg:col-span-4">
+              <Button type="submit" disabled={tSubmitting}>
+                <Upload className="h-3.5 w-3.5" />
+                {tSubmitting ? "Uploading..." : "Upload & Send to Admin"}
               </Button>
             </div>
           </form>

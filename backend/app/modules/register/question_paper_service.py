@@ -279,6 +279,17 @@ async def list_question_papers(
             )
         ).all()
         class_options = [f"{c} - {s}" for c, s in cls_rows]
+    else:
+        cls_rows = (
+            await session.execute(
+                select(SchoolClass.name, Section.name)
+                .select_from(Section)
+                .join(SchoolClass, SchoolClass.id == Section.class_id)
+                .where(Section.school_id == school_id)
+                .order_by(SchoolClass.numeric_order.asc(), Section.name.asc())
+            )
+        ).all()
+        class_options = [f"{c} - {s}" for c, s in cls_rows]
 
     return {
         "is_admin": is_adm,
@@ -287,6 +298,92 @@ async def list_question_papers(
         "staff_options": staff_options,
         "class_options": class_options,
     }
+
+
+async def self_submit_question_paper(
+    session: AsyncSession,
+    principal: AuthPrincipal,
+    payload: dict[str, Any],
+) -> dict[str, Any]:
+    """Allow a teacher to create & submit a question paper directly without waiting for Admin."""
+    school_id = _require_staff(principal)
+    exam_name = str(payload.get("exam_name") or "").strip()[:120]
+    class_label = str(payload.get("class_label") or "").strip()[:80]
+    subject = str(payload.get("subject") or "").strip()[:80]
+    copies = max(0, int(payload.get("copies") or 0))
+    submission_note = str(payload.get("submission_note") or "").strip()[:500]
+
+    if not exam_name or not class_label or not subject:
+        raise AppError(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            title="Missing Fields",
+            detail="Exam Name, Class, and Subject are required.",
+        )
+
+    staff_row = (
+        await session.execute(
+            select(Staff)
+            .where(Staff.school_id == school_id, Staff.user_id == principal.user.id)
+        )
+    ).scalar_one_or_none()
+
+    now_iso = datetime.now(UTC).isoformat()
+    qp_id = str(uuid.uuid4())
+    record: dict[str, Any] = {
+        "id": qp_id,
+        "exam_name": exam_name,
+        "staff_id": str(staff_row.id) if staff_row else "",
+        "teacher_user_id": str(principal.user.id),
+        "teacher_name": staff_row.full_name if staff_row else principal.user.full_name,
+        "teacher_phone": (staff_row.phone or "") if staff_row else "",
+        "class_label": class_label,
+        "subject": subject,
+        "deadline_at": "",
+        "penalty_points": 0.0,
+        "copies": copies,
+        "instructions": "",
+        "status": "submitted",
+        "attachments": [],
+        "submission_note": submission_note,
+        "submitted_at": now_iso,
+        "is_late": False,
+        "penalty_applied": False,
+        "penalty_at": None,
+        "reviewed_by": None,
+        "reviewed_at": None,
+        "rejection_reason": "",
+        "printing_entry_id": None,
+        "created_by": principal.user.full_name,
+        "created_at": now_iso,
+    }
+
+    settings_row = await _ensure_settings(session, school_id)
+    nd = copy.deepcopy(dict(settings_row.notification_defaults or {}))
+    items = _read_items(settings_row)
+    items.insert(0, record)
+    nd[STORE_KEY] = items
+    settings_row.notification_defaults = nd
+    flag_modified(settings_row, "notification_defaults")
+
+    admin_ids = await _admin_user_ids(session, school_id)
+    for aid in admin_ids:
+        session.add(
+            Notification(
+                school_id=school_id,
+                recipient_user_id=aid,
+                channel="in_app",
+                category="approval",
+                title=f"Question Paper Uploaded: {exam_name} — {class_label} ({subject})"[:180],
+                body=(
+                    f"{record['teacher_name']} submitted a question paper for {exam_name} "
+                    f"({class_label} • {subject}). Open Question Papers to Accept & Send to "
+                    "Printing or Reject."
+                ),
+                is_read=False,
+            )
+        )
+    await session.flush()
+    return record
 
 
 async def create_question_paper(

@@ -606,6 +606,21 @@ async def list_question_papers_route(
     return await list_question_papers(session, principal, status_filter=status_filter, q=q)
 
 
+@router.post("/question-papers/self-submit")
+async def self_submit_question_paper_route(
+    request: Request,
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Allow a teacher to upload/submit a question paper directly to Admin."""
+    from app.modules.register.question_paper_service import self_submit_question_paper
+
+    body = await request.json()
+    result = await self_submit_question_paper(session, principal, body)
+    await session.commit()
+    return result
+
+
 @router.post("/question-papers")
 async def create_question_paper_route(
     request: Request,
