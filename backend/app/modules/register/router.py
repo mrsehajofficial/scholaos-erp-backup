@@ -590,6 +590,44 @@ async def download_printing_request_pdf(
     return FileResponse(path, media_type=mime_type, filename=filename)
 
 
+@router.get("/teacher-ldp-skills")
+async def get_teacher_ldp_skills_route(
+    month: str | None = Query(default=None),
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Return monthly Teacher LDP Skills (19-mark) matrix & averages."""
+    from app.modules.register.teacher_ldp_service import get_teacher_ldp_skills
+
+    return await get_teacher_ldp_skills(session, principal, month=month)
+
+
+@router.put("/teacher-ldp-skills")
+async def put_teacher_ldp_skills_route(
+    request: Request,
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Save monthly Teacher LDP Skills (19-mark) evaluations (Admin/Principal only)."""
+    from app.modules.register.teacher_ldp_service import save_teacher_ldp_skills
+
+    body = await request.json()
+    result = await save_teacher_ldp_skills(session, principal, body)
+    await session.commit()
+    return result
+
+
+@router.get("/teacher-ldp-skills/me")
+async def get_my_teacher_ldp_report_route(
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Return the logged-in teacher's own LDP Skills history & average."""
+    from app.modules.register.teacher_ldp_service import get_my_teacher_ldp_report
+
+    return await get_my_teacher_ldp_report(session, principal)
+
+
 @router.get("/ldp/dispatch-status")
 async def get_ldp_duty_dispatch_status(
     target_date: date | None = Query(default=None),

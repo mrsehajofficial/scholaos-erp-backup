@@ -5,12 +5,14 @@ import {
   BookOpenCheck,
   Printer,
   Sparkles,
+  UserCheck,
 } from "lucide-react";
 import React, { useEffect, useState } from "react";
 import { ClassRecordRegisterSection } from "@/components/register/ClassRecordRegisterSection";
 import { LdpObservationRegisterSection } from "@/components/register/LdpObservationRegisterSection";
 import { PrintingRegisterSection } from "@/components/register/PrintingRegisterSection";
 import { SubjectTeacherDiarySection } from "@/components/register/SubjectTeacherDiarySection";
+import { TeacherLdpSkillsPanel } from "@/components/register/TeacherLdpSkillsPanel";
 import { Badge } from "@/components/ui/primitives";
 import { REGISTER_INDEX_PAGES, type RegisterPageId } from "@/lib/register-api";
 
@@ -18,6 +20,7 @@ export type SchoolRegisterBookId =
   | "record_register"
   | "subject_teacher_diary"
   | "ldp_observation"
+  | "teacher_ldp_skills"
   | "printing_register";
 
 const SCHOOL_REGISTER_BOOKS: Array<{
@@ -51,6 +54,14 @@ const SCHOOL_REGISTER_BOOKS: Array<{
     subtitle: "Monthly 19-Duty Allotment Roster & 15-Mark Stage Observation Register",
     ready: true,
     icon: Sparkles,
+  },
+  {
+    id: "teacher_ldp_skills",
+    title: "Teacher LDP Skills",
+    mobileTitle: "Teacher LDP",
+    subtitle: "19-mark LDP Skills evaluation for teachers (syncs to each teacher's report)",
+    ready: true,
+    icon: UserCheck,
   },
   {
     id: "printing_register",
@@ -98,8 +109,8 @@ export function SchoolRegistersHub() {
         </select>
       </div>
 
-      {/* Tablet & Desktop: 4-Register Selector Cards */}
-      <div className="hidden gap-3 sm:grid sm:grid-cols-2 lg:grid-cols-4 print:hidden">
+      {/* Tablet & Desktop: 5-Register Selector Cards */}
+      <div className="hidden gap-3 sm:grid sm:grid-cols-2 lg:grid-cols-5 print:hidden">
         {SCHOOL_REGISTER_BOOKS.map((book) => {
           const Icon = book.icon;
           const isSelected = book.id === activeBook;
@@ -146,6 +157,8 @@ export function SchoolRegistersHub() {
         <ClassRecordRegisterSection initialPageId={initialPageId} />
       ) : activeBook === "subject_teacher_diary" ? (
         <SubjectTeacherDiarySection />
+      ) : activeBook === "teacher_ldp_skills" ? (
+        <TeacherLdpSkillsPanel />
       ) : activeBook === "printing_register" ? (
         <PrintingRegisterSection />
       ) : (
