@@ -223,8 +223,10 @@ async def save_student_fee_ledger(
     nd[LEDGER_KEY] = all_ledgers
     settings_row.notification_defaults = nd
     flag_modified(settings_row, "notification_defaults")
+    await session.flush()
+    result = await get_student_fee_ledger(session, principal, school_id, student_id)
     await session.commit()
-    return await get_student_fee_ledger(session, principal, school_id, student_id)
+    return result
 
 
 async def send_student_fee_reminder(
@@ -305,9 +307,9 @@ async def send_student_fee_reminder(
     nd[LEDGER_KEY] = all_ledgers
     settings_row.notification_defaults = nd
     flag_modified(settings_row, "notification_defaults")
-    await session.commit()
-
+    await session.flush()
     updated = await get_student_fee_ledger(session, principal, school_id, student_id)
+    await session.commit()
     updated["reminder_dispatch"] = {
         "status": wa_status,
         "to_phone": target_phone,
