@@ -707,7 +707,18 @@ async def fetch_personal_student_erp_bundle(
     }
 
 
-_TOOL_CALL_RE = re.compile(r"<tool_call>\s*(\{.*?\})\s*</tool_call>", re.DOTALL)
+_TOOL_CALL_RE = re.compile(r"<tool_call>\s*(.*?)\s*</tool_call>", re.DOTALL | re.IGNORECASE)
+_XML_FUNC_RE = re.compile(
+    r"<function\s*=\s*([a-zA-Z0-9_]+)\s*>(.*?)</function>",
+    re.DOTALL | re.IGNORECASE,
+)
+_XML_PARAM_RE = re.compile(
+    r"<parameter\s*=\s*([a-zA-Z0-9_]+)\s*>(.*?)</parameter>",
+    re.DOTALL | re.IGNORECASE,
+)
+_STRAY_TOOL_TAG_RE = re.compile(
+    r"</?(?:tool_call|function|parameter)\b[^>]*>", re.IGNORECASE
+)
 _ELICITATION_BLOCK_RE = re.compile(
     r"<(?:ElicitationsGroup|FollowUpsGroup)\b[^>]*>(.*?)</(?:ElicitationsGroup|FollowUpsGroup)>",
     re.DOTALL,
@@ -738,20 +749,12 @@ def _strip_and_extract_follow_ups(raw_text: str) -> tuple[str, list[dict[str, st
     cleaned = _ELICITATION_BLOCK_RE.sub("", raw_text)
     cleaned = _FOLLOWUP_TAG_RE.sub("", cleaned)
     cleaned = _TOOL_CALL_RE.sub("", cleaned)
+    cleaned = _XML_FUNC_RE.sub("", cleaned)
+    cleaned = _STRAY_TOOL_TAG_RE.sub("", cleaned)
     cleaned = _UPSTREAM_GOOGLE_TIP_INLINE_RE.sub("", cleaned)
     cleaned = _UPSTREAM_GOOGLE_TIP_LINE_RE.sub("", cleaned)
     cleaned = re.sub(r"\n{3,}", "\n\n", cleaned).strip()
     return cleaned, follow_ups[:3]
-
-
-_XML_FUNC_RE = re.compile(
-    r"<function\s*=\s*([a-zA-Z0-9_]+)\s*>(.*?)</function>",
-    re.DOTALL | re.IGNORECASE,
-)
-_XML_PARAM_RE = re.compile(
-    r"<parameter\s*=\s*([a-zA-Z0-9_]+)\s*>(.*?)</parameter>",
-    re.DOTALL | re.IGNORECASE,
-)
 
 
 def _extract_tool_calls(text_out: str) -> list[dict[str, Any]]:
@@ -920,7 +923,11 @@ async def run_erp_ai_agent(
             clean_final, follow_ups = _strip_and_extract_follow_ups(resp.text)
             return (
                 AIResponse(
-                    text=clean_final or resp.text,
+                    text=clean_final
+                    or (
+                        "I couldn't complete that query automatically. "
+                        "Please rephrase your question."
+                    ),
                     provider=resp.provider,
                     model=resp.model,
                     prompt_tokens=total_prompt_tokens,
@@ -937,7 +944,7 @@ async def run_erp_ai_agent(
             t_name = str(tc.get("tool") or "")
             try:
                 if t_name == "execute_readonly_sql" and not is_student_or_parent:
-                    sql_q = str(tc.get("sql") or "")
+                    sql_q = str(tc.get("sql") or tc.get("query") or tc.get("statement") or "")
                     res_data = await execute_safe_readonly_sql(
                         school_id=school_id,
                         raw_sql=sql_q,
@@ -1023,9 +1030,14 @@ async def run_erp_ai_agent(
     total_prompt_tokens += final_resp.prompt_tokens
     total_completion_tokens += final_resp.completion_tokens
     clean_text, follow_ups = _strip_and_extract_follow_ups(final_resp.text)
+    fallback_clean = ""
+    if not clean_text and last_resp:
+        fallback_clean, _ = _strip_and_extract_follow_ups(last_resp.text)
     return (
         AIResponse(
-            text=clean_text or (last_resp.text if last_resp else ""),
+            text=clean_text
+            or fallback_clean
+            or "I couldn't complete that query automatically. Please rephrase your question.",
             provider=final_resp.provider,
             model=final_resp.model,
             prompt_tokens=total_prompt_tokens,
