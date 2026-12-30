@@ -10,6 +10,7 @@ import {
   Lock,
   Plus,
   Printer,
+  RefreshCw,
   Save,
   Search,
   Sparkles,
@@ -591,34 +592,31 @@ export function SubjectTeacherDiarySection() {
 
   function handleImportChaptersIntoNbColumns(term: 1 | 2) {
     if (!workspace || !draft) return;
-    // Try ERP syllabus chapters first; otherwise parse lines from saved Class Wise Syllabus!
-    const erpSem = workspace.erp_autofill.syllabus_chapters.filter((c) => c.semester === term);
-    let cols: NbColumnDef[] = [];
-    if (erpSem.length > 0) {
+    // Prefer exact chapter titles from saved Class Wise Syllabus; fallback to ERP Syllabus!
+    const sylSheet = workspace.sheets_by_page.class_wise_syllabus;
+    const months =
+      term === 1
+        ? ["April", "May", "July", "August", "September"]
+        : ["October", "November", "December", "January", "February", "March"];
+    const extracted: NbColumnDef[] = [];
+    for (const m of months) {
+      const raw = String((sylSheet?.entries_json as Record<string, unknown> | undefined)?.[m] ?? "");
+      for (const line of raw.split("\n").map((l) => l.trim()).filter(Boolean)) {
+        extracted.push({
+          id: `ch_${term}_${extracted.length + 1}`,
+          chapter: line,
+          month: m.slice(0, 4),
+        });
+      }
+    }
+    let cols: NbColumnDef[] = extracted;
+    if (cols.length === 0) {
+      const erpSem = workspace.erp_autofill.syllabus_chapters.filter((c) => c.semester === term);
       cols = erpSem.map((c, idx) => ({
         id: `ch_${term}_${idx + 1}_${c.chapter_number}`,
-        chapter: c.unit_code || `Ch-${c.chapter_number}`,
+        chapter: c.title || c.unit_code || `Ch-${c.chapter_number}`,
         month: "",
       }));
-    } else {
-      const sylSheet = workspace.sheets_by_page.class_wise_syllabus;
-      const months =
-        term === 1
-          ? ["April", "May", "July", "August", "September"]
-          : ["October", "November", "December", "January", "February"];
-      const extracted: NbColumnDef[] = [];
-      for (const m of months) {
-        const raw = String((sylSheet?.entries_json as Record<string, unknown> | undefined)?.[m] ?? "");
-        for (const line of raw.split("\n").map((l) => l.trim()).filter(Boolean)) {
-          const shortMatch = line.match(/^(ch[-\s.]*\d+|unit[-\s.]*\d+|l[-\s.]*\d+)/i);
-          extracted.push({
-            id: `ch_${term}_${extracted.length + 1}`,
-            chapter: shortMatch ? shortMatch[0].replace(/\s+/g, "") : line.slice(0, 12),
-            month: m.slice(0, 4),
-          });
-        }
-      }
-      cols = extracted;
     }
     if (cols.length === 0) {
       setError("Add chapters in Class Wise Syllabus (Page 2) or ERP Syllabus first.");
@@ -626,7 +624,7 @@ export function SubjectTeacherDiarySection() {
     }
     setDraft({ ...draft, columns_json: cols });
     setDirty(true);
-    setNotice(`Loaded ${cols.length} chapter column(s) into Book & Notebook Checking.`);
+    setNotice(`Loaded ${cols.length} locked chapter title(s) from Class Wise Syllabus.`);
   }
 
   function matchAssessmentToResultKey(name: string): string | null {
@@ -1397,20 +1395,14 @@ export function SubjectTeacherDiarySection() {
                     <Button
                       size="sm"
                       variant="secondary"
-                      onClick={() => {
-                        const cols = (draft.columns_json as NbColumnDef[]) ?? [];
-                        const nextNum = cols.length + (activeView === "notebook_book_term1" ? 1 : 11);
-                        const nextCol: NbColumnDef = {
-                          id: `ch_${Date.now()}`,
-                          chapter: `Ch-${nextNum}`,
-                          month: "",
-                        };
-                        setDraft({ ...draft, columns_json: [...cols, nextCol] });
-                        setDirty(true);
-                      }}
+                      onClick={() =>
+                        handleImportChaptersIntoNbColumns(
+                          activeView === "notebook_book_term1" ? 1 : 2,
+                        )
+                      }
                     >
-                      <Plus className="h-3.5 w-3.5" />
-                      <span>Add Chapter Column</span>
+                      <RefreshCw className="h-3.5 w-3.5" />
+                      <span>Sync Chapters from Class Wise Syllabus</span>
                     </Button>
                   ) : null}
                 </div>
@@ -1438,36 +1430,11 @@ export function SubjectTeacherDiarySection() {
                           colSpan={2}
                           className="min-w-24 border border-slate-800 px-1.5 py-1 text-center"
                         >
-                          <div className="flex items-center justify-between gap-1">
-                            <input
-                              type="text"
-                              disabled={!canEdit}
-                              value={col.chapter}
-                              onChange={(e) => {
-                                const cols = [...(draft.columns_json as NbColumnDef[])];
-                                cols[cIdx] = { ...col, chapter: e.target.value };
-                                setDraft({ ...draft, columns_json: cols });
-                                setDirty(true);
-                              }}
-                              className="w-full bg-transparent text-center text-xs font-extrabold text-slate-900 focus:bg-white focus:outline-none"
-                              aria-label={`Chapter header ${cIdx + 1}`}
-                            />
-                            {canEdit && (draft.columns_json as NbColumnDef[]).length > 1 ? (
-                              <button
-                                type="button"
-                                title="Remove column"
-                                onClick={() => {
-                                  const cols = (draft.columns_json as NbColumnDef[]).filter(
-                                    (x) => x.id !== col.id,
-                                  );
-                                  setDraft({ ...draft, columns_json: cols });
-                                  setDirty(true);
-                                }}
-                                className="text-slate-400 hover:text-rose-600 print:hidden"
-                              >
-                                ×
-                              </button>
-                            ) : null}
+                          <div
+                            title="Locked — synced from Class Wise Syllabus"
+                            className="flex items-center justify-center px-1 py-0.5 text-center text-xs font-extrabold text-slate-900"
+                          >
+                            <span className="line-clamp-2 leading-tight">{col.chapter}</span>
                           </div>
                           <input
                             type="text"

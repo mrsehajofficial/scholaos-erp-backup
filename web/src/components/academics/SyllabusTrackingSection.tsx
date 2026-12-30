@@ -1201,7 +1201,7 @@ export function SyllabusTrackingSection({
     const clearingDates = !editChCustomStart && !editChCustomEnd;
     try {
       await updateSyllabusChapter(editingChapter.id, {
-        title: editChTitle.trim(),
+        title: editingChapter.title,
         unit_code: editChCode.trim(),
         chapter_number: Number(editChNumber) || 1,
         semester: editChSemester,
@@ -3275,10 +3275,10 @@ export function SyllabusTrackingSection({
             <form onSubmit={handleSaveChapterTimingEdit} className="space-y-3">
               <div className="grid gap-3 sm:grid-cols-2">
                 <Input
-                  label="Chapter Title"
+                  label="Chapter Title (Locked)"
                   value={editChTitle}
-                  onChange={(e) => setEditChTitle(e.target.value)}
-                  required
+                  disabled
+                  readOnly
                 />
                 <Input
                   label="Chapter Code"
