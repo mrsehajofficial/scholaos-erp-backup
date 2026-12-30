@@ -139,36 +139,82 @@ async def get_student_fee_ledger(
     ).scalar_one_or_none()
     today = get_school_now(school.timezone if school else "Asia/Kolkata").date()
 
-    all_ledgers = dict((settings_row.notification_defaults or {}).get(LEDGER_KEY) or {})
-    rec = dict(all_ledgers.get(str(student_id)) or {})
-    # Auto-prefill from existing ERP FeeInvoice rows when no ledger has been saved yet
-    if not rec:
-        from app.modules.finance.models import Invoice
+    from app.modules.finance.models import Invoice, Payment
 
-        inv_rows = (
-            (
-                await session.execute(
-                    select(Invoice).where(
-                        Invoice.school_id == school_id,
-                        Invoice.student_id == student_id,
-                    )
+    inv_rows = (
+        (
+            await session.execute(
+                select(Invoice).where(
+                    Invoice.school_id == school_id,
+                    Invoice.student_id == student_id,
                 )
             )
-            .scalars()
-            .all()
         )
-        if inv_rows:
-            inv_net = sum(float(i.net_amount or 0) for i in inv_rows)
-            inv_paid = sum(float(i.paid_amount or 0) for i in inv_rows)
-            # Only put round-off/overpayment difference into misc_fee, NOT the whole annual fee
-            overpay_misc = round(max(0.0, inv_paid - inv_net), 2)
-            half = round(inv_net / 2.0, 2)
-            rec = {
-                "tuition_fee": round(inv_net, 2),
-                "misc_fee": overpay_misc,
-                "paid_1st": round(min(inv_paid, half), 2),
-                "paid_2nd": round(max(0.0, inv_paid - half), 2),
-            }
+        .scalars()
+        .all()
+    )
+    pmt_rows = (
+        (
+            await session.execute(
+                select(Payment)
+                .where(
+                    Payment.school_id == school_id,
+                    Payment.student_id == student_id,
+                    Payment.status != "voided",
+                )
+                .order_by(Payment.paid_at.asc(), Payment.id.asc())
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+    all_ledgers = dict((settings_row.notification_defaults or {}).get(LEDGER_KEY) or {})
+    rec = dict(all_ledgers.get(str(student_id)) or {})
+    # Auto-prefill fee heads from existing ERP Invoice rows when no ledger has been saved yet
+    if not rec and inv_rows:
+        inv_net = sum(float(i.net_amount or 0) for i in inv_rows)
+        inv_paid = sum(float(i.paid_amount or 0) for i in inv_rows)
+        # Only put round-off/overpayment difference into misc_fee, NOT the whole annual fee
+        overpay_misc = round(max(0.0, inv_paid - inv_net), 2)
+        rec = {
+            "tuition_fee": round(inv_net, 2),
+            "misc_fee": overpay_misc,
+        }
+
+    # Always derive installment payments & dates directly from live ERP payment/invoice data
+    admission = _num(rec.get("admission_fee"))
+    tuition = _num(rec.get("tuition_fee"))
+    transport = _num(rec.get("transport_fee"))
+    misc = _num(rec.get("misc_fee"))
+    discount = _num(rec.get("discount"))
+    net_payable = round(max(0.0, (admission + tuition + transport + misc) - discount), 2)
+    half = round(net_payable / 2.0, 2)
+
+    if pmt_rows:
+        live_paid = round(sum(float(p.amount or 0) for p in pmt_rows), 2)
+        paid_1st_date = pmt_rows[0].paid_at.date().isoformat() if pmt_rows[0].paid_at else ""
+        paid_2nd_date = ""
+        running = 0.0
+        for p in pmt_rows:
+            running += float(p.amount or 0)
+            if running > half + 1e-6 and p.paid_at:
+                paid_2nd_date = p.paid_at.date().isoformat()
+                break
+    elif inv_rows:
+        live_paid = round(sum(float(i.paid_amount or 0) for i in inv_rows), 2)
+        paid_1st_date = ""
+        paid_2nd_date = ""
+    else:
+        live_paid = round(_num(rec.get("paid_1st")) + _num(rec.get("paid_2nd")), 2)
+        paid_1st_date = str(rec.get("paid_1st_date") or "")
+        paid_2nd_date = str(rec.get("paid_2nd_date") or "")
+
+    rec["paid_1st"] = round(min(live_paid, half), 2)
+    rec["paid_1st_date"] = paid_1st_date if rec["paid_1st"] > 0 else ""
+    rec["paid_2nd"] = round(max(0.0, live_paid - half), 2)
+    rec["paid_2nd_date"] = paid_2nd_date if rec["paid_2nd"] > 0 else ""
+
     computed = _compute_totals(rec, session_year, today)
 
     return {
@@ -210,10 +256,6 @@ async def save_student_fee_ledger(
             "transport_fee": _num(payload.get("transport_fee")),
             "misc_fee": _num(payload.get("misc_fee")),
             "discount": _num(payload.get("discount")),
-            "paid_1st": _num(payload.get("paid_1st")),
-            "paid_1st_date": str(payload.get("paid_1st_date") or "").strip(),
-            "paid_2nd": _num(payload.get("paid_2nd")),
-            "paid_2nd_date": str(payload.get("paid_2nd_date") or "").strip(),
             "notes": str(payload.get("notes") or "").strip()[:500],
             "updated_at": datetime.now(UTC).isoformat(),
             "updated_by": principal.user.full_name,

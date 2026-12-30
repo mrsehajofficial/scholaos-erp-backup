@@ -345,18 +345,21 @@ export function StudentFeeLedgerPanel({ studentId }: { studentId: string }) {
               <Input
                 label="Paid Amount (₹)"
                 type="number"
-                min="0"
-                step="0.01"
                 value={paid1st}
-                onChange={(e) => setPaid1st(e.target.value)}
+                disabled
+                readOnly
               />
               <Input
                 label="Paid Date"
                 type="date"
                 value={paid1stDate}
-                onChange={(e) => setPaid1stDate(e.target.value)}
+                disabled
+                readOnly
               />
             </div>
+            <p className="text-[10px] font-medium text-slate-400">
+              Locked — auto-synced from recorded payment receipts.
+            </p>
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
               <Badge tone={inst1Pending > 0 ? (ledger.inst1_overdue ? "red" : "amber") : "green"}>
                 {inst1Pending > 0 ? `Pending: ₹${inst1Pending.toFixed(2)}` : "Paid ✓"}
@@ -396,18 +399,21 @@ export function StudentFeeLedgerPanel({ studentId }: { studentId: string }) {
               <Input
                 label="Paid Amount (₹)"
                 type="number"
-                min="0"
-                step="0.01"
                 value={paid2nd}
-                onChange={(e) => setPaid2nd(e.target.value)}
+                disabled
+                readOnly
               />
               <Input
                 label="Paid Date"
                 type="date"
                 value={paid2ndDate}
-                onChange={(e) => setPaid2ndDate(e.target.value)}
+                disabled
+                readOnly
               />
             </div>
+            <p className="text-[10px] font-medium text-slate-400">
+              Locked — auto-synced from recorded payment receipts.
+            </p>
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
               <Badge tone={inst2Pending > 0 ? "amber" : "green"}>
                 {inst2Pending > 0 ? `Pending: ₹${inst2Pending.toFixed(2)}` : "Paid ✓"}
