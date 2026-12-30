@@ -3829,6 +3829,82 @@ async def get_syllabus_overview(
     for cid, sid in curr_rows:
         custom_curr_by_class.setdefault(cid, set()).add(sid)
 
+    # Auto-sync chapter titles from Subject Teacher Diary -> Class Wise Syllabus into SyllabusTopic
+    from app.modules.register.models import SubjectTeacherDiarySheet
+
+    diary_syl_rows = (
+        await session.execute(
+            select(SubjectTeacherDiarySheet, Section.class_id, ClassSubject.subject_id)
+            .join(ClassSubject, ClassSubject.id == SubjectTeacherDiarySheet.class_subject_id)
+            .join(Section, Section.id == ClassSubject.section_id)
+            .where(
+                SubjectTeacherDiarySheet.school_id == school_id,
+                SubjectTeacherDiarySheet.academic_session_id == acad_session.id,
+                SubjectTeacherDiarySheet.page_type == "class_wise_syllabus",
+            )
+        )
+    ).all()
+    if diary_syl_rows:
+        existing_topics_q = await session.execute(
+            select(
+                SyllabusTopic.class_id,
+                SyllabusTopic.subject_id,
+                SyllabusTopic.title,
+                SyllabusTopic.chapter_number,
+            ).where(
+                SyllabusTopic.school_id == school_id,
+                SyllabusTopic.academic_session_id == acad_session.id,
+            )
+        )
+        existing_titles: dict[tuple[uuid.UUID, uuid.UUID], set[str]] = {}
+        max_ch_num: dict[tuple[uuid.UUID, uuid.UUID], int] = {}
+        for ecid, esid, etitle, ech in existing_topics_q.all():
+            k = (ecid, esid)
+            existing_titles.setdefault(k, set()).add((etitle or "").strip().lower())
+            max_ch_num[k] = max(max_ch_num.get(k, 0), int(ech or 0))
+
+        t1_months = ("April", "May", "July", "August", "September")
+        t2_months = ("October", "November", "December", "January", "February", "March")
+        added_any = False
+        for dsh, d_cid, d_sid in diary_syl_rows:
+            if class_id is not None and d_cid != class_id:
+                continue
+            if subject_id is not None and d_sid != subject_id:
+                continue
+            ej = dsh.entries_json if isinstance(dsh.entries_json, dict) else {}
+            k = (d_cid, d_sid)
+            seen = existing_titles.setdefault(k, set())
+            for sem_num, months in ((1, t1_months), (2, t2_months)):
+                for m_name in months:
+                    raw_val = str(ej.get(m_name) or "")
+                    for line in (ln.strip() for ln in raw_val.splitlines()):
+                        if not line:
+                            continue
+                        norm = line.lower()
+                        if norm in seen:
+                            continue
+                        seen.add(norm)
+                        next_num = max_ch_num.get(k, 0) + 1
+                        max_ch_num[k] = next_num
+                        session.add(
+                            SyllabusTopic(
+                                school_id=school_id,
+                                academic_session_id=acad_session.id,
+                                class_id=d_cid,
+                                subject_id=d_sid,
+                                semester=sem_num,
+                                chapter_number=next_num,
+                                unit_code=f"Ch-{next_num}",
+                                title=line[:200],
+                                description="",
+                                planned_hours=4,
+                                completion_status="not_started",
+                            )
+                        )
+                        added_any = True
+        if added_any:
+            await session.commit()
+
     stmt = select(SyllabusTopic).where(
         SyllabusTopic.school_id == school_id,
         SyllabusTopic.academic_session_id == acad_session.id,

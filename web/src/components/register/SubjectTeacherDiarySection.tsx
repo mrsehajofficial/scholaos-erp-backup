@@ -402,6 +402,52 @@ export function SubjectTeacherDiarySection() {
     const built = buildDefaultDraftForPage(activeView, workspace);
     if (activeView === "result" && workspace.erp_autofill.assessments.length > 0) {
       setDraft(mergeAssessmentsIntoResultDraft(built, workspace.erp_autofill.assessments, true));
+    } else if (
+      activeView === "notebook_book_term1" ||
+      activeView === "notebook_book_term2"
+    ) {
+      const term = activeView === "notebook_book_term1" ? 1 : 2;
+      const sylSheet = workspace.sheets_by_page.class_wise_syllabus;
+      const months =
+        term === 1
+          ? ["April", "May", "July", "August", "September"]
+          : ["October", "November", "December", "January", "February", "March"];
+      const extracted: NbColumnDef[] = [];
+      for (const m of months) {
+        const raw = String(
+          (sylSheet?.entries_json as Record<string, unknown> | undefined)?.[m] ?? "",
+        );
+        for (const line of raw.split("\n").map((l) => l.trim()).filter(Boolean)) {
+          extracted.push({
+            id: `ch_${term}_${extracted.length + 1}`,
+            chapter: line,
+            month: m.slice(0, 4),
+          });
+        }
+      }
+      const sourceCols: NbColumnDef[] =
+        extracted.length > 0
+          ? extracted
+          : workspace.erp_autofill.syllabus_chapters
+              .filter((c) => c.semester === term)
+              .map((c, idx) => ({
+                id: `ch_${term}_${idx + 1}_${c.chapter_number}`,
+                chapter: c.title || c.unit_code || `Ch-${c.chapter_number}`,
+                month: "",
+              }));
+      if (sourceCols.length > 0) {
+        const existingCols = (built.columns_json as NbColumnDef[]) ?? [];
+        const isOnlyPlaceholders = existingCols.every((c) =>
+          /^ch-\d+$/i.test((c.chapter ?? "").trim()),
+        );
+        if (existingCols.length === 0 || isOnlyPlaceholders) {
+          setDraft({ ...built, columns_json: sourceCols });
+        } else {
+          setDraft(built);
+        }
+      } else {
+        setDraft(built);
+      }
     } else {
       setDraft(built);
     }
