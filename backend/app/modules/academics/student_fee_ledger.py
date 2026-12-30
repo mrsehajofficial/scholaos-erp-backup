@@ -106,6 +106,7 @@ async def _load_student_context(
     enr = (
         await session.execute(
             select(SchoolClass.name, Section.name, AcademicSession.start_date)
+            .select_from(Enrollment)
             .join(Section, Section.id == Enrollment.section_id)
             .join(SchoolClass, SchoolClass.id == Section.class_id)
             .join(AcademicSession, AcademicSession.id == Enrollment.academic_session_id)
