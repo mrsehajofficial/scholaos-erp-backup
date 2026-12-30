@@ -21,6 +21,17 @@ const SESSION_MONTHS = [
   "October", "November", "December", "January", "February", "March",
 ];
 
+const FEE_CATEGORIES = [
+  "Admission Fee",
+  "Tuition Fee",
+  "Transport Fee",
+  "Miscellaneous Fee",
+  "Exam Fee",
+  "Annual Charges",
+  "Uniform / Books",
+  "Other",
+] as const;
+
 interface QuickCollectReceipt {
   receipt_number: string;
   invoice_number: string;
@@ -71,6 +82,7 @@ export function FeeCollectionCounter({
   const [studentId, setStudentId] = useState("");
 
   const [feeType, setFeeType] = useState<"monthly" | "random">("monthly");
+  const [feeCategory, setFeeCategory] = useState<string>("Tuition Fee");
   const [months, setMonths] = useState<string[]>([]);
   const [monthlyRate, setMonthlyRate] = useState("");
   const [randomAmount, setRandomAmount] = useState("");
@@ -152,6 +164,7 @@ export function FeeCollectionCounter({
     setSectionId("");
     setStudentId("");
     setFeeType("monthly");
+    setFeeCategory("Tuition Fee");
     setMonths([]);
     setMonthlyRate("");
     setRandomAmount("");
@@ -170,6 +183,13 @@ export function FeeCollectionCounter({
     setError(null);
     try {
       const orderedMonths = SESSION_MONTHS.filter((m) => months.includes(m));
+      const trimmedDesc = description.trim();
+      const resolvedDesc =
+        feeCategory === "Other"
+          ? trimmedDesc || "Fee Payment"
+          : trimmedDesc
+            ? `${feeCategory} — ${trimmedDesc}`
+            : feeCategory;
       const res = await apiRequest<QuickCollectReceipt>("/finance/quick-collect", {
         method: "POST",
         body: JSON.stringify({
@@ -180,7 +200,7 @@ export function FeeCollectionCounter({
           monthly_rate: feeType === "monthly" ? monthlyRate : null,
           amount: feeType === "random" ? (randomAmount || "0") : null,
           misc_amount: miscAmt > 0 ? miscAmt.toFixed(2) : "0.00",
-          description: feeType === "random" ? description : "",
+          description: resolvedDesc,
           payment_method: method,
           cheque_no: method === "cheque" ? chequeNo.trim() : "",
           idempotency_key: `qc-${studentId.slice(0, 8)}-${Date.now()}`,
@@ -385,6 +405,21 @@ export function FeeCollectionCounter({
 
         <div className="grid gap-4 lg:grid-cols-2">
           <div className="space-y-3">
+            <div>
+              <label className={labelCls} htmlFor="fc-category">Payment Category (Fee Head)</label>
+              <select
+                id="fc-category"
+                className={fieldCls}
+                value={feeCategory}
+                onChange={(e) => setFeeCategory(e.target.value)}
+              >
+                {FEE_CATEGORIES.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat === "Other" ? "Other (Custom)" : cat}
+                  </option>
+                ))}
+              </select>
+            </div>
             <span className={labelCls}>Fee Type</span>
             <div className="flex gap-4 text-sm">
               <label className="inline-flex items-center gap-2">
@@ -459,7 +494,9 @@ export function FeeCollectionCounter({
                   />
                 </div>
                 <div>
-                  <label className={labelCls} htmlFor="fc-desc">Particulars</label>
+                  <label className={labelCls} htmlFor="fc-desc">
+                    {feeCategory === "Other" ? "Particulars" : "Note (Optional)"}
+                  </label>
                   <input
                     id="fc-desc"
                     type="text"
@@ -467,7 +504,11 @@ export function FeeCollectionCounter({
                     className={fieldCls}
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
-                    placeholder="e.g. Exam fee, Uniform"
+                    placeholder={
+                      feeCategory === "Other"
+                        ? "e.g. Lab fee, Picnic, ID card"
+                        : `Optional note for ${feeCategory}`
+                    }
                   />
                 </div>
               </div>
@@ -526,6 +567,9 @@ export function FeeCollectionCounter({
             </div>
 
             <div className="rounded-md border border-slate-200 bg-white px-4 py-3">
+              <p className="text-xs font-medium text-slate-600">
+                Category: {feeCategory === "Other" ? description.trim() || "Custom" : feeCategory}
+              </p>
               <p className="text-xs text-slate-500">
                 {feeType === "monthly"
                   ? `${months.length} month(s) × ${inr(monthlyRate || 0)}`

@@ -972,7 +972,8 @@ async def quick_collect_fee(
                 status_code=422, title="Validation Error", detail="Monthly fee amount is required."
             )
         base_total = _q2(payload.monthly_rate * len(months))
-        base_desc = f"Monthly Fee: {', '.join(months)}"[:160]
+        cat_label = payload.description.strip() or "Monthly Fee"
+        base_desc = f"{cat_label}: {', '.join(months)}"[:160]
     else:
         if payload.amount is None and misc_amt <= 0:
             raise AppError(status_code=422, title="Validation Error", detail="Enter an amount.")
