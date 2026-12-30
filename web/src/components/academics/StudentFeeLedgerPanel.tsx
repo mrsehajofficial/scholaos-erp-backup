@@ -78,7 +78,9 @@ export function StudentFeeLedgerPanel({ studentId }: { studentId: string }) {
 
   const load = useCallback(async () => {
     setLoading(true);
+    setLedger(null);
     setError(null);
+    setNotice(null);
     try {
       const res = await apiRequest<StudentFeeLedgerData>(
         `/academics/students/${studentId}/fee-ledger`,
