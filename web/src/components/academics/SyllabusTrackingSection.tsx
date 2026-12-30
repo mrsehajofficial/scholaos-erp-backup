@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/primitives";
 import { listAcademicSessions, type AcademicSessionItem } from "@/lib/phase3-api";
 import { SyllabusApprovalPanel } from "@/components/academics/SyllabusApprovalPanel";
+import { SyllabusCheckpointPanel } from "@/components/academics/SyllabusCheckpointPanel";
 import {
   assignSyllabusSubjectTeacher,
   bulkCreateSyllabusChapters,
@@ -2356,6 +2357,12 @@ export function SyllabusTrackingSection({
                   </form>
                 ) : null}
               </Card>
+
+              <SyllabusCheckpointPanel
+                classId={selectedClass.id}
+                subjectId={selectedSubject.id}
+                subjectLabel={`Class ${selectedClass.name} • ${selectedSubject.name}`}
+              />
 
               {/* Add Chapters Panel (Subject Teacher Only; Admin approval required to change/delete) */}
               {roleMode === "teacher" && overview?.can_edit_chapters ? (

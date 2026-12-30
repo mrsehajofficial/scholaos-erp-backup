@@ -5189,6 +5189,58 @@ async def reject_syllabus_mark_request(
     )
 
 
+@router.get("/syllabus/checkpoints")
+async def get_syllabus_chapter_checkpoints(
+    class_id: uuid.UUID | None = Query(default=None),
+    subject_id: uuid.UUID | None = Query(default=None),
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Return Class Wise Syllabus chapters, B/NB Checking %, and 5-checkpoint states."""
+    from app.modules.academics.syllabus_checkpoints import get_syllabus_checkpoints_overview
+
+    school_id = _require_school(principal)
+    return await get_syllabus_checkpoints_overview(
+        session, principal, school_id, class_id=class_id, subject_id=subject_id
+    )
+
+
+class SyllabusCheckpointSubmitRequest(BaseModel):
+    planned_hours: int | None = Field(default=None, ge=1, le=200)
+    custom_start_date: date | None = None
+    custom_end_date: date | None = None
+    read: bool = False
+    test: bool = False
+    given_back: bool = False
+    marks_updating: bool = False
+
+
+@router.post("/syllabus/{topic_id}/submit-checkpoint")
+async def post_syllabus_chapter_checkpoint(
+    topic_id: uuid.UUID,
+    payload: SyllabusCheckpointSubmitRequest,
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Submit a syllabus chapter's 5 completion checkpoints + schedule to Admin."""
+    from app.modules.academics.syllabus_checkpoints import submit_syllabus_checkpoint
+
+    school_id = _require_school(principal)
+    return await submit_syllabus_checkpoint(
+        session,
+        principal,
+        school_id,
+        topic_id,
+        planned_hours=payload.planned_hours,
+        custom_start_date=payload.custom_start_date,
+        custom_end_date=payload.custom_end_date,
+        read=payload.read,
+        test=payload.test,
+        given_back=payload.given_back,
+        marks_updating=payload.marks_updating,
+    )
+
+
 @router.patch("/syllabus/{topic_id}", response_model=SyllabusTopicItem)
 async def update_syllabus_status(
     topic_id: uuid.UUID,
