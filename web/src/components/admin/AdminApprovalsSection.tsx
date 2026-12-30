@@ -11,6 +11,8 @@ import {
 
 const TYPE_OPTIONS: Array<[string, string]> = [
   ["all", "All Types"],
+  ["class_wise_syllabus", "Class Wise Syllabus"],
+  ["printing_request", "Printing Requests"],
   ["syllabus_mark", "Syllabus Milestones"],
   ["attendance_correction", "Attendance Corrections"],
   ["behaviour_record", "Student Behaviour"],

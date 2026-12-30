@@ -15,7 +15,7 @@ export interface ApprovalStudentInfo {
 
 export interface CentralApprovalItem {
   id: string;
-  source: "central" | "syllabus";
+  source: "central" | "syllabus" | "diary_syllabus" | "printing";
   request_type: string;
   type_label: string;
   target_table?: string;

@@ -85,6 +85,47 @@ async def get_approvals_summary(
     )
     if syl_cnt > 0:
         by_type["syllabus_mark"] = syl_cnt
+
+    # Count pending Class Wise Syllabus approvals (Term 1 / Term 2)
+    from app.modules.register.models import SubjectTeacherDiarySheet
+    from app.modules.tenancy.models import SchoolSettings
+
+    ds_rows = (
+        (
+            await session.execute(
+                select(SubjectTeacherDiarySheet.meta_json).where(
+                    SubjectTeacherDiarySheet.school_id == school_id,
+                    SubjectTeacherDiarySheet.page_type == "class_wise_syllabus",
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    ds_cnt = 0
+    for mj in ds_rows:
+        if not isinstance(mj, dict):
+            continue
+        if mj.get("term1_approval_status") == "pending":
+            ds_cnt += 1
+        if mj.get("term2_approval_status") == "pending":
+            ds_cnt += 1
+    if ds_cnt > 0:
+        by_type["class_wise_syllabus"] = ds_cnt
+
+    # Count pending Printing Register requests
+    s_row = (
+        await session.execute(select(SchoolSettings).where(SchoolSettings.school_id == school_id))
+    ).scalar_one_or_none()
+    print_entries = (
+        (s_row.notification_defaults or {}).get("printing_register_entries", []) if s_row else []
+    )
+    print_cnt = sum(
+        1 for e in print_entries if isinstance(e, dict) and e.get("status") == "pending"
+    )
+    if print_cnt > 0:
+        by_type["printing_request"] = print_cnt
+
     return {"pending_count": sum(by_type.values()), "by_type": by_type}
 
 
@@ -379,23 +420,194 @@ async def list_all_approvals(
         )
         item["student_info"] = student_map.get(str(cand)) if cand else None
 
+    # 3. Class Wise Syllabus (Term-I / Term-II) approvals
+    if request_type in {"all", "class_wise_syllabus"}:
+        from app.modules.academics.models import ClassSubject
+        from app.modules.register.models import SubjectTeacherDiarySheet
+
+        ds_q = await session.execute(
+            select(SubjectTeacherDiarySheet, SchoolClass.name, Section.name, Subject.name)
+            .join(ClassSubject, ClassSubject.id == SubjectTeacherDiarySheet.class_subject_id)
+            .join(Section, Section.id == ClassSubject.section_id)
+            .join(SchoolClass, SchoolClass.id == Section.class_id)
+            .join(Subject, Subject.id == ClassSubject.subject_id)
+            .where(
+                SubjectTeacherDiarySheet.school_id == school_id,
+                SubjectTeacherDiarySheet.page_type == "class_wise_syllabus",
+            )
+        )
+        for dsh, cname, sname, subj_name in ds_q.all():
+            mj = dsh.meta_json if isinstance(dsh.meta_json, dict) else {}
+            ej = dsh.entries_json if isinstance(dsh.entries_json, dict) else {}
+            for tm in (1, 2):
+                st_val = str(mj.get(f"term{tm}_approval_status") or "draft")
+                if st_val not in {"pending", "approved"}:
+                    continue
+                if status_filter != "all" and st_val != status_filter:
+                    continue
+                months = (
+                    ("April", "May", "July", "August", "September")
+                    if tm == 1
+                    else ("October", "November", "December", "January", "February")
+                )
+                preview_lines = [
+                    f"{m}: {str(ej.get(m) or '').strip()}"
+                    for m in months
+                    if str(ej.get(m) or "").strip()
+                ]
+                ts_raw = (
+                    mj.get(f"term{tm}_submitted_at")
+                    or mj.get(f"term{tm}_approved_at")
+                    or dsh.updated_at.isoformat()
+                )
+                items.append(
+                    {
+                        "id": f"{dsh.id}__term{tm}",
+                        "source": "diary_syllabus",
+                        "request_type": "class_wise_syllabus",
+                        "type_label": "Class Wise Syllabus",
+                        "target_table": "subject_teacher_diary_sheets",
+                        "target_id": str(dsh.id),
+                        "payload_json": {
+                            "class": f"{cname} - {sname}",
+                            "subject": subj_name,
+                            "term": f"Term {tm}",
+                            "chapters": " | ".join(preview_lines)[:400] or "—",
+                        },
+                        "student_info": None,
+                        "title": f"{cname} - {sname} • {subj_name} (Term-{tm})",
+                        "summary": (
+                            " • ".join(preview_lines)[:220] or "Class Wise Syllabus submission"
+                        ),
+                        "status": st_val,
+                        "requested_by_name": "Subject Teacher",
+                        "reviewed_by_name": "Admin" if st_val == "approved" else None,
+                        "review_remark": "",
+                        "created_at": str(ts_raw),
+                    }
+                )
+
+    # 4. Printing Register requests
+    if request_type in {"all", "printing_request"}:
+        from app.modules.tenancy.models import SchoolSettings
+
+        s_row = (
+            await session.execute(
+                select(SchoolSettings).where(SchoolSettings.school_id == school_id)
+            )
+        ).scalar_one_or_none()
+        print_entries = (
+            (s_row.notification_defaults or {}).get("printing_register_entries", [])
+            if s_row
+            else []
+        )
+        for pe in print_entries:
+            if not isinstance(pe, dict):
+                continue
+            p_status = str(pe.get("status") or "pending")
+            mapped_status = (
+                "approved" if p_status in {"approved", "printed", "handed_over"} else p_status
+            )
+            if mapped_status not in {"pending", "approved", "rejected"}:
+                continue
+            if status_filter != "all" and mapped_status != status_filter:
+                continue
+            items.append(
+                {
+                    "id": str(pe.get("id")),
+                    "source": "printing",
+                    "request_type": "printing_request",
+                    "type_label": "Printing Request",
+                    "target_table": "printing_register",
+                    "target_id": str(pe.get("id")),
+                    "payload_json": {
+                        "class": pe.get("class_label") or "—",
+                        "subject": pe.get("subject_label") or "—",
+                        "material": pe.get("material_details") or "—",
+                        "copies": pe.get("copies_text") or "—",
+                        "phone": pe.get("phone") or "—",
+                        "pdf": pe.get("pdf_filename") or "Not attached",
+                    },
+                    "student_info": None,
+                    "title": (
+                        f"Print: {pe.get('material_details') or 'Request'} "
+                        f"({pe.get('copies_text') or ''})"
+                    ),
+                    "summary": (
+                        f"{pe.get('teacher_name') or 'Teacher'} • "
+                        f"{pe.get('class_label') or ''} {pe.get('subject_label') or ''}"
+                    ).strip(),
+                    "status": mapped_status,
+                    "requested_by_name": str(
+                        pe.get("teacher_name") or pe.get("created_by_name") or "Staff"
+                    ),
+                    "reviewed_by_name": pe.get("approved_by") or pe.get("rejected_by"),
+                    "review_remark": str(pe.get("rejection_reason") or ""),
+                    "created_at": str(pe.get("created_at") or ""),
+                }
+            )
+
     items.sort(key=lambda x: x["created_at"], reverse=True)
     return items
 
 
 @router.post("/{source}/{item_id}/approve")
 async def approve_item(
-    source: Literal["central", "syllabus"],
-    item_id: uuid.UUID,
+    source: Literal["central", "syllabus", "diary_syllabus", "printing"],
+    item_id: str,
     payload: ApprovalReviewPayload,
     request: Request,
     principal: AuthPrincipal = Depends(get_current_principal),
     session: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     school_id = _require_school(principal)
+    if source == "diary_syllabus":
+        from datetime import UTC, datetime
+
+        from sqlalchemy.orm.attributes import flag_modified
+
+        from app.modules.register.models import SubjectTeacherDiarySheet
+
+        if not is_admin_approver(principal.user):
+            raise AppError(status_code=403, title="Admin Required", detail="Admin only.")
+        sheet_id_str, term_tag = item_id.split("__", 1)
+        tm = "term1" if term_tag == "term1" else "term2"
+        dsh = (
+            await session.execute(
+                select(SubjectTeacherDiarySheet).where(
+                    SubjectTeacherDiarySheet.school_id == school_id,
+                    SubjectTeacherDiarySheet.id == uuid.UUID(sheet_id_str),
+                )
+            )
+        ).scalar_one_or_none()
+        if not dsh:
+            raise AppError(status_code=404, title="Not Found", detail="Syllabus sheet not found.")
+        mj = dict(dsh.meta_json or {})
+        mj[f"{tm}_approval_status"] = "approved"
+        mj[f"{tm}_approved_at"] = datetime.now(UTC).isoformat()
+        mj[f"{tm}_approved_by"] = principal.user.full_name
+        dsh.meta_json = mj
+        flag_modified(dsh, "meta_json")
+        await session.commit()
+        return {"id": item_id, "status": "approved"}
+    if source == "printing":
+        from app.modules.register.printing_service import (
+            PrintingRequestStatusPayload,
+            update_printing_request_status,
+        )
+
+        res = await update_printing_request_status(
+            session,
+            principal,
+            item_id,
+            PrintingRequestStatusPayload(status="approved", notes=payload.remark),
+        )
+        await session.commit()
+        return res
+    uid = uuid.UUID(item_id)
     if source == "syllabus":
         res = await _review_syllabus_mark_request(
-            session, principal, item_id, True, payload.remark, request
+            session, principal, uid, True, payload.remark, request
         )
         await session.commit()
         return res
@@ -403,7 +615,7 @@ async def approve_item(
         session,
         principal=principal,
         school_id=school_id,
-        approval_id=item_id,
+        approval_id=uid,
         approve=True,
         remark=payload.remark,
         request=request,
@@ -414,14 +626,56 @@ async def approve_item(
 
 @router.post("/{source}/{item_id}/reject")
 async def reject_item(
-    source: Literal["central", "syllabus"],
-    item_id: uuid.UUID,
+    source: Literal["central", "syllabus", "diary_syllabus", "printing"],
+    item_id: str,
     payload: ApprovalReviewPayload,
     request: Request,
     principal: AuthPrincipal = Depends(get_current_principal),
     session: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     school_id = _require_school(principal)
+    if source == "diary_syllabus":
+        from sqlalchemy.orm.attributes import flag_modified
+
+        from app.modules.register.models import SubjectTeacherDiarySheet
+
+        if not is_admin_approver(principal.user):
+            raise AppError(status_code=403, title="Admin Required", detail="Admin only.")
+        sheet_id_str, term_tag = item_id.split("__", 1)
+        tm = "term1" if term_tag == "term1" else "term2"
+        dsh = (
+            await session.execute(
+                select(SubjectTeacherDiarySheet).where(
+                    SubjectTeacherDiarySheet.school_id == school_id,
+                    SubjectTeacherDiarySheet.id == uuid.UUID(sheet_id_str),
+                )
+            )
+        ).scalar_one_or_none()
+        if not dsh:
+            raise AppError(status_code=404, title="Not Found", detail="Syllabus sheet not found.")
+        mj = dict(dsh.meta_json or {})
+        mj[f"{tm}_approval_status"] = "draft"
+        dsh.meta_json = mj
+        flag_modified(dsh, "meta_json")
+        await session.commit()
+        return {"id": item_id, "status": "rejected"}
+    if source == "printing":
+        from app.modules.register.printing_service import (
+            PrintingRequestStatusPayload,
+            update_printing_request_status,
+        )
+
+        res = await update_printing_request_status(
+            session,
+            principal,
+            item_id,
+            PrintingRequestStatusPayload(
+                status="rejected", rejection_reason=payload.remark.strip() or "Rejected by Admin"
+            ),
+        )
+        await session.commit()
+        return res
+    uid = uuid.UUID(item_id)
     if source == "syllabus":
         if not payload.remark.strip():
             raise AppError(
@@ -430,7 +684,7 @@ async def reject_item(
                 detail="Provide a short reason when rejecting a request.",
             )
         res = await _review_syllabus_mark_request(
-            session, principal, item_id, False, payload.remark, request
+            session, principal, uid, False, payload.remark, request
         )
         await session.commit()
         return res
@@ -438,7 +692,7 @@ async def reject_item(
         session,
         principal=principal,
         school_id=school_id,
-        approval_id=item_id,
+        approval_id=uid,
         approve=False,
         remark=payload.remark,
         request=request,
