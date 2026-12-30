@@ -3,7 +3,6 @@
 import {
   BookMarked,
   BookOpenCheck,
-  FileText,
   Printer,
   Sparkles,
   UserCheck,
@@ -12,7 +11,6 @@ import React, { useEffect, useState } from "react";
 import { ClassRecordRegisterSection } from "@/components/register/ClassRecordRegisterSection";
 import { LdpObservationRegisterSection } from "@/components/register/LdpObservationRegisterSection";
 import { PrintingRegisterSection } from "@/components/register/PrintingRegisterSection";
-import { QuestionPaperSection } from "@/components/register/QuestionPaperSection";
 import { SubjectTeacherDiarySection } from "@/components/register/SubjectTeacherDiarySection";
 import { TeacherLdpSkillsPanel } from "@/components/register/TeacherLdpSkillsPanel";
 import { Badge } from "@/components/ui/primitives";
@@ -23,7 +21,6 @@ export type SchoolRegisterBookId =
   | "subject_teacher_diary"
   | "ldp_observation"
   | "teacher_ldp_skills"
-  | "question_papers"
   | "printing_register";
 
 const SCHOOL_REGISTER_BOOKS: Array<{
@@ -65,14 +62,6 @@ const SCHOOL_REGISTER_BOOKS: Array<{
     subtitle: "19-mark LDP Skills evaluation for teachers (syncs to each teacher's report)",
     ready: true,
     icon: UserCheck,
-  },
-  {
-    id: "question_papers",
-    title: "Question Papers",
-    mobileTitle: "Question Papers",
-    subtitle: "Exam paper requests, teacher uploads, deadlines, late penalty & Approve → Printing",
-    ready: true,
-    icon: FileText,
   },
   {
     id: "printing_register",
@@ -120,8 +109,8 @@ export function SchoolRegistersHub() {
         </select>
       </div>
 
-      {/* Tablet & Desktop: 6-Register Selector Cards */}
-      <div className="hidden gap-3 sm:grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 print:hidden">
+      {/* Tablet & Desktop: 5-Register Selector Cards */}
+      <div className="hidden gap-3 sm:grid sm:grid-cols-2 lg:grid-cols-5 print:hidden">
         {SCHOOL_REGISTER_BOOKS.map((book) => {
           const Icon = book.icon;
           const isSelected = book.id === activeBook;
@@ -170,8 +159,6 @@ export function SchoolRegistersHub() {
         <SubjectTeacherDiarySection />
       ) : activeBook === "teacher_ldp_skills" ? (
         <TeacherLdpSkillsPanel />
-      ) : activeBook === "question_papers" ? (
-        <QuestionPaperSection />
       ) : activeBook === "printing_register" ? (
         <PrintingRegisterSection />
       ) : (

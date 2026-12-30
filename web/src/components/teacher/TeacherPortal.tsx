@@ -9,6 +9,7 @@ import { SyllabusTrackingSection } from "@/components/academics/SyllabusTracking
 import { AIAssistantWorkspace } from "@/components/ai/AIAssistantWorkspace";
 import { SchoolRegistersHub } from "@/components/register/SchoolRegistersHub";
 import { ComplaintRegisterSection } from "@/components/register/ComplaintRegisterSection";
+import { QuestionPaperSection } from "@/components/register/QuestionPaperSection";
 import { getRoleWorkspaceConfig } from "@/lib/roles";
 import { AttendanceCalendar } from "@/components/attendance/AttendanceCalendar";
 import { BarChartCard, LineChartCard } from "@/components/charts/Charts";
@@ -368,6 +369,10 @@ export function TeacherPortal({
 
   if (tab === "complaint_register") {
     return <ComplaintRegisterSection />;
+  }
+
+  if (tab === "question_papers") {
+    return <QuestionPaperSection />;
   }
 
   if (tab === "behaviour") {
