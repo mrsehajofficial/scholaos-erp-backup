@@ -317,6 +317,7 @@ export function SubjectTeacherDiarySection() {
   const [allocClassFilter, setAllocClassFilter] = useState("all");
   const [allocSearch, setAllocSearch] = useState("");
   const [studentSearch, setStudentSearch] = useState("");
+  const [syllabusTerm, setSyllabusTerm] = useState<1 | 2>(1);
 
   const loadAllocations = useCallback(async () => {
     setLoadingList(true);
@@ -598,6 +599,61 @@ export function SubjectTeacherDiarySection() {
     });
     setDirty(true);
     setNotice("Loaded available timetable slots from ERP Timetable. Review and click Save.");
+  }
+
+  async function handleSyllabusTermApproval(
+    term: 1 | 2,
+    nextStatus: "pending" | "approved" | "draft",
+  ) {
+    if (!workspace || !draft) return;
+    setSaving(true);
+    setError(null);
+    setNotice(null);
+    const prefix = term === 1 ? "term1" : "term2";
+    const nowIso = new Date().toISOString();
+    const nextMeta: Record<string, unknown> = {
+      ...draft.meta_json,
+      [`${prefix}_approval_status`]: nextStatus,
+    };
+    if (nextStatus === "pending") {
+      nextMeta[`${prefix}_submitted_at`] = nowIso;
+    } else if (nextStatus === "approved") {
+      nextMeta[`${prefix}_approved_at`] = nowIso;
+    }
+    try {
+      const saved = await saveSubjectDiarySheet(
+        workspace.allocation.class_subject_id,
+        "class_wise_syllabus",
+        draft.sheet_key || "default",
+        {
+          title: draft.title,
+          columns_json: draft.columns_json,
+          entries_json: draft.entries_json,
+          meta_json: nextMeta,
+        },
+      );
+      setDraft(saved);
+      setWorkspace((prev) =>
+        prev
+          ? {
+              ...prev,
+              sheets_by_page: { ...prev.sheets_by_page, class_wise_syllabus: saved },
+            }
+          : prev,
+      );
+      setDirty(false);
+      setNotice(
+        nextStatus === "approved"
+          ? `Term-${term === 1 ? "I" : "II"} Class Wise Syllabus approved & permanently locked.`
+          : nextStatus === "pending"
+            ? `Term-${term === 1 ? "I" : "II"} Class Wise Syllabus sent to Admin for approval.`
+            : `Term-${term === 1 ? "I" : "II"} sent back to draft for editing.`,
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to update syllabus approval.");
+    } finally {
+      setSaving(false);
+    }
   }
 
   function handleAutofillSyllabusFromErp() {
@@ -1327,92 +1383,169 @@ export function SubjectTeacherDiarySection() {
           {/* ==============================================================
            * PAGE 2: CLASS WISE SYLLABUS (2-Column Month Boxes — Matches Image 1)
            * ============================================================== */}
-          {activeView === "class_wise_syllabus" ? (
-            <div className="space-y-4">
-              <div className="grid grid-cols-1 border-2 border-slate-800 md:grid-cols-2">
-                {SYLLABUS_MONTH_PAIRS.flat().map((monthName, idx) => {
-                  const val = String(
-                    (draft.entries_json as Record<string, string>)[monthName] ?? "",
-                  );
-                  return (
-                    <div
-                      key={monthName}
-                      className={`border-slate-800 p-3 ${
-                        idx % 2 === 0 ? "md:border-r" : ""
-                      } ${idx < 8 ? "border-b" : ""}`}
-                    >
-                      <div className="mb-1.5 flex items-center justify-between">
-                        <span className="font-serif text-sm font-black text-slate-900">
-                          {monthName} &rarr;
-                        </span>
-                        <span className="text-[11px] font-semibold uppercase text-slate-500">
-                          {alloc?.subject_name}
-                        </span>
-                      </div>
-                      <textarea
-                        rows={4}
-                        disabled={!canEdit}
-                        value={val}
-                        onChange={(e) => {
-                          setDraft({
-                            ...draft,
-                            entries_json: {
-                              ...draft.entries_json,
-                              [monthName]: e.target.value,
-                            },
-                          });
-                          setDirty(true);
-                        }}
-                        placeholder={`Ch-1 - Chapter Title\nCh-2 - Chapter Title`}
-                        className="w-full resize-y rounded border border-slate-200 bg-slate-50/40 p-2 text-xs leading-relaxed text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none"
-                      />
-                    </div>
-                  );
-                })}
-              </div>
+          {activeView === "class_wise_syllabus" ? (() => {
+            const t1Status = String(draft.meta_json.term1_approval_status ?? "draft");
+            const t2Status = String(draft.meta_json.term2_approval_status ?? "draft");
+            const activeStatus = syllabusTerm === 1 ? t1Status : t2Status;
+            const activeApproved = activeStatus === "approved";
+            const activePending = activeStatus === "pending";
+            const termRoman = syllabusTerm === 1 ? "I" : "II";
+            const visibleMonths =
+              syllabusTerm === 1
+                ? ["April", "May", "July", "August", "September"]
+                : ["October", "November", "December", "January", "February"];
+            const termLockedMsg = String(
+              draft.meta_json[`term${syllabusTerm}_approved_at`] ?? "",
+            );
+            const termSubmittedMsg = String(
+              draft.meta_json[`term${syllabusTerm}_submitted_at`] ?? "",
+            );
+            const canEditTerm = canEdit && !activeApproved;
+            return (
+              <div className="space-y-4">
+                {/* Term 1 / Term 2 Selector */}
+                <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
+                  <div className="flex gap-1.5 rounded-lg bg-slate-100 p-1">
+                    {([1, 2] as const).map((tm) => {
+                      const st = String(
+                        draft.meta_json[`term${tm}_approval_status`] ?? "draft",
+                      );
+                      const isSel = syllabusTerm === tm;
+                      return (
+                        <button
+                          key={tm}
+                          type="button"
+                          onClick={() => setSyllabusTerm(tm)}
+                          className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-bold transition ${
+                            isSel
+                              ? "bg-white text-slate-900 shadow-xs"
+                              : "text-slate-600 hover:text-slate-900"
+                          }`}
+                        >
+                          <span>
+                            {tm === 1 ? "Term 1 (Apr – Sep)" : "Term 2 (Oct – Feb)"}
+                          </span>
+                          <Badge
+                            tone={
+                              st === "approved"
+                                ? "green"
+                                : st === "pending"
+                                  ? "amber"
+                                  : "neutral"
+                            }
+                          >
+                            {st === "approved"
+                              ? "Locked ✓"
+                              : st === "pending"
+                                ? "Pending"
+                                : "Draft"}
+                          </Badge>
+                        </button>
+                      );
+                    })}
+                  </div>
 
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1 block text-xs font-bold text-slate-700">
-                    Term-I Syllabus Verification / Incharge Sign &amp; Date
-                  </label>
-                  <input
-                    type="text"
-                    disabled={!canEdit}
-                    value={String(draft.meta_json.term1_verified_note ?? "")}
-                    onChange={(e) => {
-                      setDraft({
-                        ...draft,
-                        meta_json: { ...draft.meta_json, term1_verified_note: e.target.value },
-                      });
-                      setDirty(true);
-                    }}
-                    placeholder="e.g. Verified 01/10 — Principal / HOD"
-                    className="h-9 w-full rounded-lg border border-slate-300 px-3 text-xs"
-                  />
+                  <div className="flex flex-wrap items-center gap-2">
+                    {activeApproved ? (
+                      <Badge tone="green">
+                        Approved &amp; Locked ✓{" "}
+                        {termLockedMsg ? `(${termLockedMsg.slice(0, 10)})` : ""}
+                      </Badge>
+                    ) : activePending ? (
+                      <>
+                        <Badge tone="amber">
+                          Pending Admin Approval{" "}
+                          {termSubmittedMsg ? `(${termSubmittedMsg.slice(0, 10)})` : ""}
+                        </Badge>
+                        {isInspector ? (
+                          <>
+                            <Button
+                              size="sm"
+                              disabled={saving}
+                              onClick={() =>
+                                void handleSyllabusTermApproval(syllabusTerm, "approved")
+                              }
+                            >
+                              Approve &amp; Lock Term-{termRoman}
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              disabled={saving}
+                              onClick={() =>
+                                void handleSyllabusTermApproval(syllabusTerm, "draft")
+                              }
+                            >
+                              Send Back
+                            </Button>
+                          </>
+                        ) : null}
+                      </>
+                    ) : canEdit ? (
+                      <Button
+                        size="sm"
+                        disabled={saving}
+                        onClick={() =>
+                          void handleSyllabusTermApproval(syllabusTerm, "pending")
+                        }
+                      >
+                        Send Term-{termRoman} for Admin Approval
+                      </Button>
+                    ) : null}
+                  </div>
                 </div>
-                <div>
-                  <label className="mb-1 block text-xs font-bold text-slate-700">
-                    Term-II Syllabus Verification / Incharge Sign &amp; Date
-                  </label>
-                  <input
-                    type="text"
-                    disabled={!canEdit}
-                    value={String(draft.meta_json.term2_verified_note ?? "")}
-                    onChange={(e) => {
-                      setDraft({
-                        ...draft,
-                        meta_json: { ...draft.meta_json, term2_verified_note: e.target.value },
-                      });
-                      setDirty(true);
-                    }}
-                    placeholder="e.g. Verified — Principal / HOD"
-                    className="h-9 w-full rounded-lg border border-slate-300 px-3 text-xs"
-                  />
+
+                {activeApproved ? (
+                  <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-900">
+                    Term-{termRoman} Class Wise Syllabus has been approved by Admin and is
+                    permanently locked. It cannot be changed again.
+                  </div>
+                ) : null}
+
+                <div className="grid grid-cols-1 border-2 border-slate-800 md:grid-cols-2">
+                  {visibleMonths.map((monthName, idx) => {
+                    const val = String(
+                      (draft.entries_json as Record<string, string>)[monthName] ?? "",
+                    );
+                    return (
+                      <div
+                        key={monthName}
+                        className={`border-slate-800 p-3 ${
+                          idx % 2 === 0 ? "md:border-r" : ""
+                        } ${idx < visibleMonths.length - 1 ? "border-b" : ""}`}
+                      >
+                        <div className="mb-1.5 flex items-center justify-between">
+                          <span className="font-serif text-sm font-black text-slate-900">
+                            {monthName} &rarr;
+                          </span>
+                          <span className="text-[11px] font-semibold uppercase text-slate-500">
+                            {alloc?.subject_name}
+                          </span>
+                        </div>
+                        <textarea
+                          rows={4}
+                          disabled={!canEditTerm}
+                          value={val}
+                          onChange={(e) => {
+                            setDraft({
+                              ...draft,
+                              entries_json: {
+                                ...draft.entries_json,
+                                [monthName]: e.target.value,
+                              },
+                            });
+                            setDirty(true);
+                          }}
+                          placeholder={`Ch-1 - Chapter Title\nCh-2 - Chapter Title`}
+                          className="w-full resize-y rounded border border-slate-200 bg-slate-50/40 p-2 text-xs leading-relaxed text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none disabled:bg-slate-100 disabled:text-slate-600"
+                        />
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
-            </div>
-          ) : null}
+            );
+          })() : null}
 
           {/* ==============================================================
            * PAGES 3 & 4: NOTEBOOK & BOOK CHECKING RECORD (B / NB per Chapter — Images 3 & 4)
