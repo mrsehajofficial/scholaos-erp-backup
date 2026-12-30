@@ -131,7 +131,7 @@ export function ClassTestPerformancePanel() {
           value={
             data.whole_school.percentage !== null ? `${data.whole_school.percentage}%` : "—"
           }
-          detail={`${data.whole_school.obtained} / ${data.whole_school.max_total} marks`}
+          hint={`${data.whole_school.obtained} / ${data.whole_school.max_total} marks`}
         />
         <StatCard label="Class-Test Sheets Saved" value={data.whole_school.sheets_count} />
         <StatCard label="Total Marks Entries" value={data.whole_school.entries_count} />
