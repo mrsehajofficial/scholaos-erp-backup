@@ -947,7 +947,7 @@ export function SubjectTeacherDiarySection() {
               </span>
             ) : null}
           </div>
-        ) : isInspector && allocations.length > 6 ? (
+        ) : allocations.length > 4 ? (
           <div className="grid gap-2 sm:grid-cols-3">
             <select
               value={allocClassFilter}
