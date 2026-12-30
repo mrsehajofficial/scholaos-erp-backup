@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
+import { ClassTestPerformancePanel } from "@/components/register/ClassTestPerformancePanel";
 import { Badge, Card } from "@/components/ui/primitives";
 import {
   type SchoolAveragesResponse,
@@ -662,6 +663,9 @@ export function SchoolAveragesCard() {
           )}
         </div>
       ) : null}
+      <div className="pt-2">
+        <ClassTestPerformancePanel />
+      </div>
     </Card>
   );
 }

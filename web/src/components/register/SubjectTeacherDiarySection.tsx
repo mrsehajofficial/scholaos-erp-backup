@@ -449,6 +449,53 @@ export function SubjectTeacherDiarySection() {
       } else {
         setDraft(built);
       }
+    } else if (
+      activeView === "class_test_term1" ||
+      activeView === "class_test_term2"
+    ) {
+      const term = activeView === "class_test_term1" ? 1 : 2;
+      const defaultMax = term === 1 ? "15" : "20";
+      const sylSheet = workspace.sheets_by_page.class_wise_syllabus;
+      const months =
+        term === 1
+          ? ["April", "May", "July", "August", "September"]
+          : ["October", "November", "December", "January", "February", "March"];
+      const extracted: Array<{ id: string; chapter: string }> = [];
+      for (const m of months) {
+        const raw = String(
+          (sylSheet?.entries_json as Record<string, unknown> | undefined)?.[m] ?? "",
+        );
+        for (const line of raw.split("\n").map((l) => l.trim()).filter(Boolean)) {
+          extracted.push({
+            id: `ct_${term}_${extracted.length + 1}`,
+            chapter: line,
+          });
+        }
+      }
+      const sylSource =
+        extracted.length > 0
+          ? extracted
+          : workspace.erp_autofill.syllabus_chapters
+              .filter((c) => c.semester === term)
+              .map((c, idx) => ({
+                id: `ct_${term}_${idx + 1}_${c.chapter_number}`,
+                chapter: c.title || c.unit_code || `Ch-${c.chapter_number}`,
+              }));
+      if (sylSource.length > 0) {
+        const existingCols = (built.columns_json as TestColumnDef[]) ?? [];
+        const syncedCols: TestColumnDef[] = sylSource.map((s, idx) => {
+          const prev = existingCols[idx];
+          return {
+            id: prev?.id || s.id,
+            chapter: s.chapter,
+            date: prev?.date || "",
+            max_marks: prev?.max_marks || defaultMax,
+          };
+        });
+        setDraft({ ...built, columns_json: syncedCols });
+      } else {
+        setDraft(built);
+      }
     } else {
       setDraft(built);
     }
@@ -1996,26 +2043,9 @@ export function SubjectTeacherDiarySection() {
                     <strong className="text-rose-600">Ab</strong> for Absent
                   </span>
                   {canEdit ? (
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onClick={() => {
-                        const cols = (draft.columns_json as TestColumnDef[]) ?? [];
-                        const nextNum =
-                          cols.length + (activeView === "class_test_term1" ? 1 : 11);
-                        const nextCol: TestColumnDef = {
-                          id: `test_${Date.now()}`,
-                          chapter: `Ch-${nextNum}`,
-                          date: "",
-                          max_marks: activeView === "class_test_term1" ? "15" : "20",
-                        };
-                        setDraft({ ...draft, columns_json: [...cols, nextCol] });
-                        setDirty(true);
-                      }}
-                    >
-                      <Plus className="h-3.5 w-3.5" />
-                      <span>Add Test Column</span>
-                    </Button>
+                    <span className="rounded border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700">
+                      Chapters auto-locked from Class Wise Syllabus
+                    </span>
                   ) : null}
                 </div>
               </div>
@@ -2035,35 +2065,11 @@ export function SubjectTeacherDiarySection() {
                           key={col.id}
                           className="min-w-22 border border-slate-800 p-1.5 text-center align-top"
                         >
-                          <div className="flex items-center justify-between gap-1">
-                            <input
-                              type="text"
-                              disabled={!canEdit}
-                              value={col.chapter}
-                              onChange={(e) => {
-                                const cols = [...(draft.columns_json as TestColumnDef[])];
-                                cols[cIdx] = { ...col, chapter: e.target.value };
-                                setDraft({ ...draft, columns_json: cols });
-                                setDirty(true);
-                              }}
-                              placeholder="Ch-1"
-                              className="w-full bg-transparent text-center text-xs font-extrabold text-slate-900 focus:bg-white focus:outline-none"
-                            />
-                            {canEdit && (draft.columns_json as TestColumnDef[]).length > 1 ? (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const cols = (draft.columns_json as TestColumnDef[]).filter(
-                                    (x) => x.id !== col.id,
-                                  );
-                                  setDraft({ ...draft, columns_json: cols });
-                                  setDirty(true);
-                                }}
-                                className="text-slate-400 hover:text-rose-600 print:hidden"
-                              >
-                                ×
-                              </button>
-                            ) : null}
+                          <div
+                            title={col.chapter || `Ch-${cIdx + 1}`}
+                            className="text-center text-xs font-extrabold text-slate-900"
+                          >
+                            {(col.chapter || "").match(/^ch-\s*\d+/i)?.[0] || `Ch-${cIdx + 1}`}
                           </div>
                           <input
                             type="text"

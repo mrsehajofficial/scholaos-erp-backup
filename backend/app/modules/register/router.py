@@ -704,6 +704,28 @@ async def delete_question_paper_route(
     return result
 
 
+@router.get("/class-test-performance")
+async def get_class_test_performance_route(
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Return live Class Test Performance across Whole School, Class, Subject & Teacher."""
+    from app.modules.register.class_test_analytics import get_class_test_performance
+
+    return await get_class_test_performance(session, principal)
+
+
+@router.get("/class-test-performance/me")
+async def get_my_class_test_performance_route(
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Return the logged-in teacher's live Class Test Performance across all classes/subjects."""
+    from app.modules.register.class_test_analytics import get_class_test_performance
+
+    return await get_class_test_performance(session, principal, only_me=True)
+
+
 @router.get("/teacher-ldp-skills")
 async def get_teacher_ldp_skills_route(
     month: str | None = Query(default=None),

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { MyClassTestPerformanceCard } from "@/components/register/ClassTestPerformancePanel";
 import { MyTeacherLdpReportCard } from "@/components/register/TeacherLdpSkillsPanel";
 import { Alert, Badge, Button, Card, Input, PageHeader, Select } from "@/components/ui/primitives";
 import {
@@ -560,6 +561,7 @@ export function TeacherPerformanceBoard({
       />
 
       {!isAdmin ? <MyTeacherLdpReportCard /> : null}
+      {!isAdmin ? <MyClassTestPerformanceCard /> : null}
 
       {/* Clean scannable scoring legend */}
       <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200/80 bg-white px-4 py-2.5 text-[11px] shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
