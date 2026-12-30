@@ -27,6 +27,7 @@ import { BehaviourTrajectoryChart } from "@/components/academics/BehaviourTrajec
 import { StudentPerformanceGraphs } from "@/components/performance/StudentPerformanceGraphs";
 import { BarChartCard, LineChartCard } from "@/components/charts/Charts";
 import { StudentProfileRegistersCard } from "@/components/register/StudentProfileRegistersCard";
+import { StudentFeeLedgerPanel } from "@/components/academics/StudentFeeLedgerPanel";
 import {
   Alert,
   Badge,
@@ -380,8 +381,7 @@ export function Student360ProfilePage({ studentId }: { studentId: string }) {
   const showPerformance = activeSection === "performance";
   const showGraphs = activeSection === "graphs";
   const showAttendance = activeSection === "attendance";
-  const showFinance =
-    activeSection === "finance" && (Boolean(fin) || profile.invoices.length > 0);
+  const showFinance = activeSection === "finance";
 
   return (
     <div className="space-y-5">
@@ -894,9 +894,7 @@ export function Student360ProfilePage({ studentId }: { studentId: string }) {
             { id: "performance", label: "Academic Performance", icon: Award },
             { id: "graphs", label: "Performance Graphs", icon: BarChart3 },
             { id: "attendance", label: "Attendance & Discipline", icon: CheckSquare },
-            ...(fin || profile.invoices.length > 0
-              ? [{ id: "finance" as const, label: "Fees & Ledger", icon: CreditCard }]
-              : []),
+            { id: "finance" as const, label: "Fees & Ledger", icon: CreditCard },
           ] as const
         ).map((tab) => {
           const Icon = tab.icon;
@@ -1684,7 +1682,9 @@ export function Student360ProfilePage({ studentId }: { studentId: string }) {
 
       {/* DOMAIN 5: FEE INVOICES & FINANCIAL SUMMARY */}
       {showFinance ? (
-        <Card className="space-y-4">
+        <>
+          <StudentFeeLedgerPanel studentId={st.id} />
+          <Card className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="text-sm font-semibold text-slate-900">
@@ -1788,7 +1788,8 @@ export function Student360ProfilePage({ studentId }: { studentId: string }) {
               </table>
             </div>
           )}
-        </Card>
+          </Card>
+        </>
       ) : null}
     </div>
   );

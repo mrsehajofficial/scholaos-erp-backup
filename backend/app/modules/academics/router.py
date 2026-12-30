@@ -7512,3 +7512,52 @@ async def get_student_complete_report_book(
         school_id=school_id,
         student_id=student_id,
     )
+
+
+@router.get("/students/{student_id}/fee-ledger")
+async def get_student_fee_ledger_route(
+    student_id: uuid.UUID,
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Return full per-student fee ledger with 5 heads, 2 installments & overdue status."""
+    from app.modules.academics.student_fee_ledger import get_student_fee_ledger
+
+    school_id = _require_school(principal)
+    return await get_student_fee_ledger(session, principal, school_id, student_id)
+
+
+@router.put("/students/{student_id}/fee-ledger")
+async def save_student_fee_ledger_route(
+    student_id: uuid.UUID,
+    request: Request,
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Save/update per-student fee ledger (auto-computes total, net, 2 installments)."""
+    from app.modules.academics.student_fee_ledger import save_student_fee_ledger
+
+    school_id = _require_school(principal)
+    body = await request.json()
+    return await save_student_fee_ledger(session, principal, school_id, student_id, body)
+
+
+@router.post("/students/{student_id}/fee-ledger/remind")
+async def send_student_fee_ledger_reminder_route(
+    student_id: uuid.UUID,
+    request: Request,
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Send pending fee installment WhatsApp reminder to parent (honoring test_mode_phone)."""
+    from app.modules.academics.student_fee_ledger import send_student_fee_reminder
+
+    school_id = _require_school(principal)
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    inst_no = 2 if int(body.get("installment_no") or 1) == 2 else 1
+    return await send_student_fee_reminder(
+        session, principal, school_id, student_id, installment_no=inst_no
+    )
