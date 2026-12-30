@@ -140,6 +140,31 @@ async def get_student_fee_ledger(
 
     all_ledgers = dict((settings_row.notification_defaults or {}).get(LEDGER_KEY) or {})
     rec = dict(all_ledgers.get(str(student_id)) or {})
+    # Auto-prefill from existing ERP FeeInvoice rows when no ledger has been saved yet
+    if not rec:
+        from app.modules.finance.models import Invoice
+
+        inv_rows = (
+            (
+                await session.execute(
+                    select(Invoice).where(
+                        Invoice.school_id == school_id,
+                        Invoice.student_id == student_id,
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        if inv_rows:
+            inv_net = sum(float(i.net_amount or 0) for i in inv_rows)
+            inv_paid = sum(float(i.paid_amount or 0) for i in inv_rows)
+            half = round(inv_net / 2.0, 2)
+            rec = {
+                "misc_fee": round(inv_net, 2),
+                "paid_1st": round(min(inv_paid, half), 2),
+                "paid_2nd": round(max(0.0, inv_paid - half), 2),
+            }
     computed = _compute_totals(rec, session_year, today)
 
     return {
