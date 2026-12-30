@@ -243,25 +243,31 @@ export function TeacherLdpSkillsPanel() {
           No teacher records available for this view.
         </p>
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-slate-200">
-          <table className="w-full min-w-[1200px] border-collapse text-left text-xs">
+        <div className="max-w-full overflow-x-auto rounded-lg border border-slate-200">
+          <table className="w-max min-w-full table-fixed border-collapse text-left text-xs">
             <thead>
               <tr className="border-b border-slate-300 bg-slate-50 text-[10px] font-bold uppercase text-slate-700">
-                <th className="sticky left-0 z-10 border-r border-slate-200 bg-slate-50 px-2.5 py-2">
+                <th className="sticky left-0 z-20 w-[200px] min-w-[200px] border-r border-slate-300 bg-slate-50 px-3 py-2.5 shadow-[2px_0_4px_-2px_rgba(15,23,42,0.12)]">
                   Teacher
                 </th>
                 {LDP_SKILL_COLUMNS.map((col) => (
                   <th
                     key={col.id}
                     title={col.label}
-                    className="border-r border-slate-200 px-1 py-2 text-center"
+                    className="w-[84px] min-w-[84px] border-r border-slate-200 px-1.5 py-2.5 text-center align-bottom"
                   >
-                    <div className="max-w-[68px] leading-tight">{col.label}</div>
+                    <div className="whitespace-normal break-words text-[10px] leading-snug">
+                      {col.label}
+                    </div>
                   </th>
                 ))}
-                <th className="border-r border-slate-200 px-2 py-2 text-center">Score / 19</th>
-                <th className="border-r border-slate-200 px-2 py-2 text-center">%</th>
-                <th className="px-2 py-2">Remark</th>
+                <th className="w-[84px] min-w-[84px] border-r border-slate-200 px-2 py-2.5 text-center align-bottom">
+                  Score / 19
+                </th>
+                <th className="w-[74px] min-w-[74px] border-r border-slate-200 px-2 py-2.5 text-center align-bottom">
+                  %
+                </th>
+                <th className="w-[170px] min-w-[170px] px-2.5 py-2.5 align-bottom">Remark</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">
@@ -269,19 +275,21 @@ export function TeacherLdpSkillsPanel() {
                 const row = draft[t.staff_id] ?? { cells: t.cells ?? {}, remark: t.remark ?? "" };
                 const { score, pct } = computeScore(row.cells);
                 return (
-                  <tr key={t.staff_id} className="hover:bg-slate-50/60">
-                    <td className="sticky left-0 z-10 border-r border-slate-200 bg-white px-2.5 py-2">
+                  <tr key={t.staff_id} className="group hover:bg-slate-50/60">
+                    <td className="sticky left-0 z-10 w-[200px] min-w-[200px] border-r border-slate-300 bg-white px-3 py-2 shadow-[2px_0_4px_-2px_rgba(15,23,42,0.12)] group-hover:bg-slate-50">
                       <div className="flex items-center justify-between gap-2">
-                        <div>
-                          <div className="font-bold text-slate-900">{t.name}</div>
-                          <div className="text-[10px] text-slate-500">{t.designation}</div>
+                        <div className="min-w-0">
+                          <div className="truncate font-bold text-slate-900">{t.name}</div>
+                          <div className="truncate text-[10px] text-slate-500">
+                            {t.designation}
+                          </div>
                         </div>
                         {data.can_edit ? (
                           <button
                             type="button"
                             onClick={() => markAllYes(t.staff_id)}
                             title="Mark all 19 skills ✓"
-                            className="inline-flex items-center gap-0.5 rounded border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 hover:bg-emerald-100"
+                            className="inline-flex shrink-0 items-center gap-0.5 rounded border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 hover:bg-emerald-100"
                           >
                             <Check className="h-3 w-3" />
                             All
@@ -292,7 +300,10 @@ export function TeacherLdpSkillsPanel() {
                     {LDP_SKILL_COLUMNS.map((col) => {
                       const val = row.cells[col.id] ?? "";
                       return (
-                        <td key={col.id} className="border-r border-slate-200 p-1 text-center">
+                        <td
+                          key={col.id}
+                          className="w-[84px] min-w-[84px] border-r border-slate-200 p-1 text-center"
+                        >
                           <button
                             type="button"
                             disabled={!data.can_edit}
