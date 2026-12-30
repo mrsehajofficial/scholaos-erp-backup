@@ -1504,9 +1504,42 @@ export function SubjectTeacherDiarySection() {
 
                 <div className="grid grid-cols-1 border-2 border-slate-800 md:grid-cols-2">
                   {visibleMonths.map((monthName, idx) => {
-                    const val = String(
+                    const rawVal = String(
                       (draft.entries_json as Record<string, string>)[monthName] ?? "",
                     );
+                    const parsedRows: Array<{ chNo: string; title: string }> = rawVal
+                      .split("\n")
+                      .filter((l) => l.length > 0)
+                      .map((line, lIdx) => {
+                        const m = line.match(/^(Ch-\d+)\s*-\s*(.*)$/i);
+                        if (m) {
+                          return {
+                            chNo: `Ch-${m[1].replace(/^\D+/g, "")}`,
+                            title: m[2] ?? "",
+                          };
+                        }
+                        return { chNo: `Ch-${lIdx + 1}`, title: line };
+                      });
+                    const rowsToShow =
+                      parsedRows.length > 0
+                        ? parsedRows
+                        : [{ chNo: "Ch-1", title: "" }];
+
+                    const commitRows = (nextRows: Array<{ chNo: string; title: string }>) => {
+                      const serialized = nextRows
+                        .filter((r) => r.title.trim().length > 0)
+                        .map((r) => `${r.chNo} - ${r.title.trim()}`)
+                        .join("\n");
+                      setDraft({
+                        ...draft,
+                        entries_json: {
+                          ...draft.entries_json,
+                          [monthName]: serialized,
+                        },
+                      });
+                      setDirty(true);
+                    };
+
                     return (
                       <div
                         key={monthName}
@@ -1514,31 +1547,112 @@ export function SubjectTeacherDiarySection() {
                           idx % 2 === 0 ? "md:border-r" : ""
                         } ${idx < visibleMonths.length - 1 ? "border-b" : ""}`}
                       >
-                        <div className="mb-1.5 flex items-center justify-between">
+                        <div className="mb-2 flex items-center justify-between gap-2">
                           <span className="font-serif text-sm font-black text-slate-900">
                             {monthName} &rarr;
                           </span>
-                          <span className="text-[11px] font-semibold uppercase text-slate-500">
-                            {alloc?.subject_name}
-                          </span>
+                          <div className="flex items-center gap-2">
+                            <span className="text-[11px] font-semibold uppercase text-slate-500">
+                              {alloc?.subject_name}
+                            </span>
+                            {canEditTerm ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const usedNums = rowsToShow
+                                    .map((r) => Number(r.chNo.replace(/\D/g, "")) || 0);
+                                  const nextNum =
+                                    usedNums.length > 0 ? Math.max(...usedNums) + 1 : 1;
+                                  const nextVal = rawVal.trim()
+                                    ? `${rawVal.trim()}\nCh-${nextNum} - `
+                                    : `Ch-${nextNum} - `;
+                                  setDraft({
+                                    ...draft,
+                                    entries_json: {
+                                      ...draft.entries_json,
+                                      [monthName]: nextVal,
+                                    },
+                                  });
+                                  setDirty(true);
+                                }}
+                                className="inline-flex cursor-pointer items-center gap-1 rounded border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10px] font-bold text-blue-700 hover:bg-blue-100"
+                              >
+                                <Plus className="h-3 w-3" />
+                                Add Chapter
+                              </button>
+                            ) : null}
+                          </div>
                         </div>
-                        <textarea
-                          rows={4}
-                          disabled={!canEditTerm}
-                          value={val}
-                          onChange={(e) => {
-                            setDraft({
-                              ...draft,
-                              entries_json: {
-                                ...draft.entries_json,
-                                [monthName]: e.target.value,
-                              },
-                            });
-                            setDirty(true);
-                          }}
-                          placeholder={`Ch-1 - Chapter Title\nCh-2 - Chapter Title`}
-                          className="w-full resize-y rounded border border-slate-200 bg-slate-50/40 p-2 text-xs leading-relaxed text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none disabled:bg-slate-100 disabled:text-slate-600"
-                        />
+
+                        <div className="space-y-1.5">
+                          {rowsToShow.map((row, rIdx) => (
+                            <div key={`${monthName}-${rIdx}`} className="flex items-center gap-1.5">
+                              <select
+                                value={row.chNo}
+                                disabled={!canEditTerm}
+                                aria-label={`${monthName} chapter number ${rIdx + 1}`}
+                                onChange={(e) => {
+                                  const next = [...rowsToShow];
+                                  next[rIdx] = { ...row, chNo: e.target.value };
+                                  const serialized = next
+                                    .map((r) => `${r.chNo} - ${r.title}`)
+                                    .join("\n");
+                                  setDraft({
+                                    ...draft,
+                                    entries_json: {
+                                      ...draft.entries_json,
+                                      [monthName]: serialized,
+                                    },
+                                  });
+                                  setDirty(true);
+                                }}
+                                className="h-8 w-24 shrink-0 rounded border border-slate-300 bg-white px-1.5 text-xs font-bold text-slate-800 focus:border-blue-600 focus:outline-none disabled:bg-slate-100 disabled:text-slate-600"
+                              >
+                                {Array.from({ length: 30 }, (_, n) => `Ch-${n + 1}`).map((ch) => (
+                                  <option key={ch} value={ch}>
+                                    {ch}
+                                  </option>
+                                ))}
+                              </select>
+                              <input
+                                type="text"
+                                disabled={!canEditTerm}
+                                value={row.title}
+                                onChange={(e) => {
+                                  const next = [...rowsToShow];
+                                  next[rIdx] = { ...row, title: e.target.value };
+                                  const serialized = next
+                                    .map((r) => `${r.chNo} - ${r.title}`)
+                                    .join("\n");
+                                  setDraft({
+                                    ...draft,
+                                    entries_json: {
+                                      ...draft.entries_json,
+                                      [monthName]: serialized,
+                                    },
+                                  });
+                                  setDirty(true);
+                                }}
+                                placeholder="Enter chapter title..."
+                                aria-label={`${monthName} chapter title ${rIdx + 1}`}
+                                className="h-8 min-w-0 flex-1 rounded border border-slate-300 bg-white px-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none disabled:bg-slate-100 disabled:text-slate-600"
+                              />
+                              {canEditTerm && rowsToShow.length > 1 ? (
+                                <button
+                                  type="button"
+                                  title="Remove chapter"
+                                  onClick={() => {
+                                    const next = rowsToShow.filter((_, i) => i !== rIdx);
+                                    commitRows(next);
+                                  }}
+                                  className="h-8 cursor-pointer rounded border border-slate-200 px-2 text-xs font-bold text-slate-400 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600"
+                                >
+                                  ×
+                                </button>
+                              ) : null}
+                            </div>
+                          ))}
+                        </div>
                       </div>
                     );
                   })}
