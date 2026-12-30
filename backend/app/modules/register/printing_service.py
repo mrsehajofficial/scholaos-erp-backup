@@ -296,9 +296,14 @@ def _detect_print_file_type(filename: str, content: bytes) -> tuple[str, str] | 
     return None
 
 
-def _entry_pdf_path(school_id: uuid.UUID, entry_id: str, ext: str = ".pdf") -> Path:
+def _entry_pdf_path(
+    school_id: uuid.UUID, entry_id: str, ext: str = ".pdf", file_id: str | None = None
+) -> Path:
     safe_id = "".join(ch for ch in entry_id if ch.isalnum() or ch in {"-", "_"})
     safe_ext = ext if ext in ALLOWED_PRINT_FILES else ".pdf"
+    if file_id:
+        safe_fid = "".join(ch for ch in file_id if ch.isalnum() or ch in {"-", "_"})
+        return PRINTING_UPLOAD_DIR / str(school_id) / f"{safe_id}_{safe_fid}{safe_ext}"
     return PRINTING_UPLOAD_DIR / str(school_id) / f"{safe_id}{safe_ext}"
 
 
@@ -342,15 +347,8 @@ async def upload_printing_pdf(
             detail="Cannot upload a file to a request already marked Handed Over.",
         )
 
-    # Remove any previous file with a different extension
-    old_ext = str(target.get("pdf_stored_ext") or ".pdf")
-    if old_ext != ext:
-        old_path = _entry_pdf_path(school_id, entry_id, old_ext)
-        if old_path.exists():
-            with contextlib.suppress(OSError):
-                old_path.unlink()
-
-    dest = _entry_pdf_path(school_id, entry_id, ext)
+    file_id = uuid.uuid4().hex[:10]
+    dest = _entry_pdf_path(school_id, entry_id, ext, file_id=file_id)
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_bytes(content)
 
@@ -358,11 +356,40 @@ async def upload_printing_pdf(
     if Path(safe_name).suffix.lower() not in ALLOWED_PRINT_FILES:
         safe_name = f"{safe_name}{ext}"
 
-    target["pdf_filename"] = safe_name
-    target["pdf_stored_ext"] = ext
-    target["pdf_mime_type"] = mime_type
-    target["pdf_size_bytes"] = len(content)
-    target["pdf_uploaded_at"] = datetime.now(UTC).isoformat()
+    now_iso = datetime.now(UTC).isoformat()
+    attachments = list(target.get("attachments") or [])
+    # Preserve any legacy single file entry before appending
+    if not attachments and target.get("pdf_has_file") and target.get("pdf_filename"):
+        legacy_ext = str(target.get("pdf_stored_ext") or ".pdf")
+        attachments.append(
+            {
+                "id": "legacy",
+                "filename": str(target.get("pdf_filename")),
+                "stored_ext": legacy_ext,
+                "mime_type": str(
+                    target.get("pdf_mime_type")
+                    or ALLOWED_PRINT_FILES.get(legacy_ext, "application/pdf")
+                ),
+                "size_bytes": int(target.get("pdf_size_bytes") or 0),
+                "uploaded_at": str(target.get("pdf_uploaded_at") or now_iso),
+            }
+        )
+    attachments.append(
+        {
+            "id": file_id,
+            "filename": safe_name,
+            "stored_ext": ext,
+            "mime_type": mime_type,
+            "size_bytes": len(content),
+            "uploaded_at": now_iso,
+        }
+    )
+    target["attachments"] = attachments
+    target["pdf_filename"] = attachments[0]["filename"]
+    target["pdf_stored_ext"] = attachments[0]["stored_ext"]
+    target["pdf_mime_type"] = attachments[0]["mime_type"]
+    target["pdf_size_bytes"] = sum(int(a.get("size_bytes") or 0) for a in attachments)
+    target["pdf_uploaded_at"] = now_iso
     target["pdf_deleted_at"] = None
     target["pdf_has_file"] = True
 
@@ -378,6 +405,7 @@ async def get_printing_pdf_file(
     session: AsyncSession,
     principal: AuthPrincipal,
     entry_id: str,
+    file_id: str | None = None,
 ) -> tuple[Path, str, str]:
     school_id = _require_staff(principal)
     settings_row = await _ensure_settings(session, school_id)
@@ -389,16 +417,38 @@ async def get_printing_pdf_file(
             title="Entry Not Found",
             detail="Printing register entry was not found.",
         )
-    ext = str(target.get("pdf_stored_ext") or ".pdf")
-    path = _entry_pdf_path(school_id, entry_id, ext)
+    attachments = list(target.get("attachments") or [])
+    if attachments:
+        chosen = (
+            next((a for a in attachments if str(a.get("id")) == file_id), None)
+            if file_id
+            else attachments[0]
+        )
+        if chosen is None:
+            raise AppError(
+                status_code=status.HTTP_404_NOT_FOUND,
+                title="File Not Found",
+                detail="Requested attachment was not found.",
+            )
+        ext = str(chosen.get("stored_ext") or ".pdf")
+        cid = str(chosen.get("id") or "")
+        path = _entry_pdf_path(
+            school_id, entry_id, ext, file_id=None if cid == "legacy" else cid
+        )
+        fname = str(chosen.get("filename") or f"document{ext}")
+        mime = str(chosen.get("mime_type") or ALLOWED_PRINT_FILES.get(ext, "application/pdf"))
+    else:
+        ext = str(target.get("pdf_stored_ext") or ".pdf")
+        path = _entry_pdf_path(school_id, entry_id, ext)
+        fname = str(target.get("pdf_filename") or f"document{ext}")
+        mime = str(target.get("pdf_mime_type") or ALLOWED_PRINT_FILES.get(ext, "application/pdf"))
     if not path.exists():
         raise AppError(
             status_code=status.HTTP_404_NOT_FOUND,
             title="File Not Available",
             detail="No file is attached or it was auto-deleted after handover.",
         )
-    mime = str(target.get("pdf_mime_type") or ALLOWED_PRINT_FILES.get(ext, "application/pdf"))
-    return path, str(target.get("pdf_filename") or f"document{ext}"), mime
+    return path, fname, mime
 
 
 async def update_printing_request_status(
@@ -454,15 +504,28 @@ async def update_printing_request_status(
             target["printed_at"] = now_iso
         target["handed_over_by"] = principal.user.full_name
         target["handed_over_at"] = now_iso
-        # Auto-delete uploaded file from disk once handed over to keep VPS storage clean
+        # Auto-delete all uploaded files from disk once handed over to keep VPS storage clean
+        deleted_any = False
+        for att in list(target.get("attachments") or []):
+            att_ext = str(att.get("stored_ext") or ".pdf")
+            att_id = str(att.get("id") or "")
+            p = _entry_pdf_path(
+                school_id, entry_id, att_ext, file_id=None if att_id == "legacy" else att_id
+            )
+            if p.exists():
+                with contextlib.suppress(OSError):
+                    p.unlink()
+                deleted_any = True
         stored_ext = str(target.get("pdf_stored_ext") or ".pdf")
         for ext_try in {stored_ext, ".pdf"}:
             file_path = _entry_pdf_path(school_id, entry_id, ext_try)
             if file_path.exists():
                 with contextlib.suppress(OSError):
                     file_path.unlink()
-                target["pdf_deleted_at"] = now_iso
-                target["pdf_has_file"] = False
+                deleted_any = True
+        if deleted_any:
+            target["pdf_deleted_at"] = now_iso
+            target["pdf_has_file"] = False
 
     nd = dict(settings_row.notification_defaults or {})
     nd["printing_register_entries"] = entries

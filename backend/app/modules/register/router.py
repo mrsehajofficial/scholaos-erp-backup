@@ -578,15 +578,18 @@ async def upload_printing_request_pdf(
 @router.get("/printing/{entry_id}/file")
 async def download_printing_request_pdf(
     entry_id: str,
+    file_id: str | None = Query(default=None),
     principal: AuthPrincipal = Depends(get_current_principal),
     session: AsyncSession = Depends(get_db),
 ):
-    """Download/view the attached PDF for a printing request."""
+    """Download/view an attached file for a printing request."""
     from fastapi.responses import FileResponse
 
     from app.modules.register.printing_service import get_printing_pdf_file
 
-    path, filename, mime_type = await get_printing_pdf_file(session, principal, entry_id)
+    path, filename, mime_type = await get_printing_pdf_file(
+        session, principal, entry_id, file_id=file_id
+    )
     return FileResponse(path, media_type=mime_type, filename=filename)
 
 
