@@ -117,7 +117,7 @@ class PrintingRequestCreatePayload(BaseModel):
     class_label: str = Field(default="", max_length=80)
     subject_label: str = Field(default="", max_length=80)
     material_details: str = Field(min_length=1, max_length=500)
-    copies_text: str = Field(min_length=1, max_length=80)
+    copies_text: str = Field(min_length=1, max_length=80, pattern=r"^\d+(-\d+)*$")
     total_copies: int = Field(default=0, ge=0, le=100000)
     notes: str = Field(default="", max_length=400)
     direct_text: str = Field(default="", max_length=10000)
@@ -127,7 +127,7 @@ class PrintingRequestStatusPayload(BaseModel):
     status: PrintStatus
     notes: str = Field(default="", max_length=400)
     rejection_reason: str = Field(default="", max_length=400)
-    pages_per_set: str = Field(default="", max_length=80)
+    pages_per_set: str = Field(default="", max_length=80, pattern=r"^(\d+(-\d+)*)?$")
 
 
 def _require_staff(principal: AuthPrincipal) -> uuid.UUID:

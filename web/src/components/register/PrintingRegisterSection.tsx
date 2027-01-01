@@ -162,8 +162,13 @@ export function PrintingRegisterSection() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!teacherName.trim() || !materialDetails.trim() || !copiesText.trim()) {
+    const cleanCopies = copiesText.trim();
+    if (!teacherName.trim() || !materialDetails.trim() || !cleanCopies) {
       setError("Teacher Name, Material to Print, and Copies are required.");
+      return;
+    }
+    if (!/^\d+(-\d+)*$/.test(cleanCopies)) {
+      setError("Copies must contain only numbers and '-' (e.g. 50 or 50-20-40).");
       return;
     }
     setSaving(true);
@@ -237,9 +242,16 @@ export function PrintingRegisterSection() {
       setError("Please enter a reason when rejecting a printing request.");
       return;
     }
-    if (nextStatus === "printed" && !(pagesPerSet ?? "").trim()) {
-      setError("Please enter the number of pages per set before marking as Printed.");
-      return;
+    if (nextStatus === "printed") {
+      const cleanPps = (pagesPerSet ?? "").trim();
+      if (!cleanPps) {
+        setError("Please enter the number of pages per set before marking as Printed.");
+        return;
+      }
+      if (!/^\d+(-\d+)*$/.test(cleanPps)) {
+        setError("Pages per set must contain only numbers and '-' (e.g. 4 or 38-79-52).");
+        return;
+      }
     }
     try {
       await apiRequest(`/register/printing/${entryId}/status`, {
@@ -440,14 +452,17 @@ export function PrintingRegisterSection() {
           </div>
 
           <Input
-            label="Copies (e.g. 70 or 50-50-50)"
+            label="Copies (numbers & - only, e.g. 50 or 50-20-40)"
             value={copiesText}
             onChange={(e) => {
-              setCopiesText(e.target.value);
-              const auto = parseAutoTotalCopies(e.target.value);
-              if (auto > 0) setTotalCopies(String(auto));
+              const sanitized = e.target.value.replace(/[^0-9-]/g, "");
+              setCopiesText(sanitized);
+              const auto = parseAutoTotalCopies(sanitized);
+              setTotalCopies(auto > 0 ? String(auto) : "");
             }}
-            placeholder="e.g. 50-50-50 copies"
+            pattern="[0-9]+(-[0-9]+)*"
+            inputMode="numeric"
+            placeholder="e.g. 50 or 50-50-50"
             required
           />
 
@@ -797,18 +812,22 @@ export function PrintingRegisterSection() {
                                 entry.total_copies,
                                 rawPages,
                               );
-                              const canMarkPrinted = rawPages.trim().length > 0 && livePages > 0;
+                              const canMarkPrinted =
+                                /^\d+(-\d+)*$/.test(rawPages.trim()) && livePages > 0;
                               return (
                                 <div className="flex flex-col items-end gap-1.5">
                                   <input
                                     type="text"
+                                    inputMode="numeric"
+                                    pattern="[0-9]+(-[0-9]+)*"
                                     value={rawPages}
-                                    onChange={(e) =>
+                                    onChange={(e) => {
+                                      const sanitized = e.target.value.replace(/[^0-9-]/g, "");
                                       setPagesInputs((prev) => ({
                                         ...prev,
-                                        [entry.id]: e.target.value,
-                                      }))
-                                    }
+                                        [entry.id]: sanitized,
+                                      }));
+                                    }}
                                     placeholder="Pages/set (e.g. 38-79-52)"
                                     required
                                     className={`w-40 rounded border bg-white px-2 py-1 text-[11px] text-slate-900 ${
