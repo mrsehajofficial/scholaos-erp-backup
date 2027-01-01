@@ -187,102 +187,129 @@ input.hide-datalist-arrow::-webkit-calendar-picker-indicator {
 
 /* ── Fancy Device-Specific Multi-Color Themes (keyed per device IP) ── */
 html[data-theme="ocean"] {
-  --bg-canvas: #eef8ff;
-  --accent-blue: #0284c7;
-  --theme-bg: radial-gradient(circle at 0% 0%, #bae6fd 0%, transparent 45%),
-    radial-gradient(circle at 100% 0%, #c7d2fe 0%, transparent 45%),
-    linear-gradient(135deg, #f0f9ff 0%, #eef2ff 100%);
-  --theme-sidebar: linear-gradient(180deg, #f0f9ff 0%, #e0f2fe 55%, #e0e7ff 100%);
-  --theme-topbar: linear-gradient(90deg, rgba(240, 249, 255, 0.94), rgba(224, 231, 255, 0.94));
-  --theme-border: #bae6fd;
-  --theme-primary: linear-gradient(135deg, #0284c7 0%, #4f46e5 100%);
-  --theme-sel-bg: #bae6fd;
-  --theme-sel-fg: #0c4a6e;
+  --bg-canvas: #eef4fb;
+  --accent-blue: #2563eb;
+  --theme-bg: linear-gradient(135deg, #f1f5fd 0%, #f4f7fc 100%);
+  --theme-sidebar: linear-gradient(180deg, #1d63dc 0%, #2563eb 55%, #1e40af 100%);
+  --theme-topbar: #ffffff;
+  --theme-border: #dbeafe;
+  --theme-primary: linear-gradient(135deg, #2563eb 0%, #4f46e5 100%);
+  --theme-sel-bg: #dbeafe;
+  --theme-sel-fg: #1e3a8a;
+  --mc-1: #2563eb;
+  --mc-2: #4f46e5;
+  --mc-3: #db2777;
+  --mc-4: #9333ea;
+  --mc-5: #d97706;
+  --mc-6: #16a34a;
 }
 
 html[data-theme="sunset"] {
-  --bg-canvas: #fff7ed;
+  --bg-canvas: #fff7f2;
   --accent-blue: #e11d48;
-  --theme-bg: radial-gradient(circle at 0% 0%, #fed7aa 0%, transparent 45%),
-    radial-gradient(circle at 100% 0%, #fecdd3 0%, transparent 45%),
-    linear-gradient(135deg, #fff7ed 0%, #fff1f2 100%);
-  --theme-sidebar: linear-gradient(180deg, #fff7ed 0%, #ffedd5 55%, #ffe4e6 100%);
-  --theme-topbar: linear-gradient(90deg, rgba(255, 247, 237, 0.94), rgba(255, 228, 230, 0.94));
+  --theme-bg: linear-gradient(135deg, #fff8f3 0%, #fff2f4 100%);
+  --theme-sidebar: linear-gradient(180deg, #ea580c 0%, #e11d48 55%, #9f1239 100%);
+  --theme-topbar: #ffffff;
   --theme-border: #fed7aa;
-  --theme-primary: linear-gradient(135deg, #f97316 0%, #e11d48 100%);
+  --theme-primary: linear-gradient(135deg, #ea580c 0%, #e11d48 100%);
   --theme-sel-bg: #fecdd3;
   --theme-sel-fg: #881337;
+  --mc-1: #ea580c;
+  --mc-2: #e11d48;
+  --mc-3: #d97706;
+  --mc-4: #9333ea;
+  --mc-5: #0d9488;
+  --mc-6: #2563eb;
 }
 
 html[data-theme="emerald"] {
-  --bg-canvas: #ecfdf5;
+  --bg-canvas: #f0fdf8;
   --accent-blue: #059669;
-  --theme-bg: radial-gradient(circle at 0% 0%, #a7f3d0 0%, transparent 45%),
-    radial-gradient(circle at 100% 0%, #99f6e4 0%, transparent 45%),
-    linear-gradient(135deg, #ecfdf5 0%, #f0fdfa 100%);
-  --theme-sidebar: linear-gradient(180deg, #ecfdf5 0%, #d1fae5 55%, #ccfbf1 100%);
-  --theme-topbar: linear-gradient(90deg, rgba(236, 253, 245, 0.94), rgba(204, 251, 241, 0.94));
+  --theme-bg: linear-gradient(135deg, #f0fdf7 0%, #f0f9ff 100%);
+  --theme-sidebar: linear-gradient(180deg, #059669 0%, #0d9488 55%, #0f766e 100%);
+  --theme-topbar: #ffffff;
   --theme-border: #a7f3d0;
-  --theme-primary: linear-gradient(135deg, #059669 0%, #0d9488 100%);
+  --theme-primary: linear-gradient(135deg, #059669 0%, #0284c7 100%);
   --theme-sel-bg: #a7f3d0;
   --theme-sel-fg: #064e3b;
+  --mc-1: #059669;
+  --mc-2: #0284c7;
+  --mc-3: #7c3aed;
+  --mc-4: #d97706;
+  --mc-5: #db2777;
+  --mc-6: #0d9488;
 }
 
 html[data-theme="royal"] {
-  --bg-canvas: #f5f3ff;
+  --bg-canvas: #f6f3ff;
   --accent-blue: #7c3aed;
-  --theme-bg: radial-gradient(circle at 0% 0%, #ddd6fe 0%, transparent 45%),
-    radial-gradient(circle at 100% 0%, #f5d0fe 0%, transparent 45%),
-    linear-gradient(135deg, #f5f3ff 0%, #fdf4ff 100%);
-  --theme-sidebar: linear-gradient(180deg, #f5f3ff 0%, #ede9fe 55%, #fae8ff 100%);
-  --theme-topbar: linear-gradient(90deg, rgba(245, 243, 255, 0.94), rgba(250, 232, 255, 0.94));
+  --theme-bg: linear-gradient(135deg, #f7f4ff 0%, #fdf4ff 100%);
+  --theme-sidebar: linear-gradient(180deg, #6d28d9 0%, #9333ea 55%, #a21caf 100%);
+  --theme-topbar: #ffffff;
   --theme-border: #ddd6fe;
   --theme-primary: linear-gradient(135deg, #7c3aed 0%, #c026d3 100%);
   --theme-sel-bg: #e9d5ff;
   --theme-sel-fg: #4c1d95;
+  --mc-1: #7c3aed;
+  --mc-2: #c026d3;
+  --mc-3: #2563eb;
+  --mc-4: #d97706;
+  --mc-5: #059669;
+  --mc-6: #e11d48;
 }
 
 html[data-theme="cyber"] {
-  --bg-canvas: #f0fdfa;
+  --bg-canvas: #f1f7fe;
   --accent-blue: #0891b2;
-  --theme-bg: radial-gradient(circle at 0% 0%, #a5f3fc 0%, transparent 42%),
-    radial-gradient(circle at 100% 100%, #fbcfe8 0%, transparent 42%),
-    radial-gradient(circle at 80% 0%, #c7d2fe 0%, transparent 40%),
-    linear-gradient(135deg, #ecfeff 0%, #eef2ff 50%, #fdf2f8 100%);
-  --theme-sidebar: linear-gradient(180deg, #ecfeff 0%, #e0e7ff 50%, #fce7f3 100%);
-  --theme-topbar: linear-gradient(90deg, rgba(236, 254, 255, 0.95), rgba(252, 231, 243, 0.95));
+  --theme-bg: linear-gradient(135deg, #effcfe 0%, #f3f1ff 50%, #fdf2f8 100%);
+  --theme-sidebar: linear-gradient(180deg, #0891b2 0%, #4f46e5 55%, #c026d3 100%);
+  --theme-topbar: #ffffff;
   --theme-border: #a5f3fc;
   --theme-primary: linear-gradient(135deg, #06b6d4 0%, #6366f1 55%, #ec4899 100%);
   --theme-sel-bg: #a5f3fc;
   --theme-sel-fg: #164e63;
+  --mc-1: #0891b2;
+  --mc-2: #ec4899;
+  --mc-3: #6366f1;
+  --mc-4: #16a34a;
+  --mc-5: #ea580c;
+  --mc-6: #9333ea;
 }
 
 html[data-theme="sakura"] {
-  --bg-canvas: #fdf2f8;
+  --bg-canvas: #fdf3f8;
   --accent-blue: #db2777;
-  --theme-bg: radial-gradient(circle at 0% 0%, #fbcfe8 0%, transparent 45%),
-    radial-gradient(circle at 100% 0%, #e9d5ff 0%, transparent 45%),
-    linear-gradient(135deg, #fdf2f8 0%, #faf5ff 100%);
-  --theme-sidebar: linear-gradient(180deg, #fdf2f8 0%, #fce7f3 55%, #f3e8ff 100%);
-  --theme-topbar: linear-gradient(90deg, rgba(253, 242, 248, 0.94), rgba(243, 232, 255, 0.94));
+  --theme-bg: linear-gradient(135deg, #fef4f9 0%, #faf5ff 100%);
+  --theme-sidebar: linear-gradient(180deg, #db2777 0%, #ec4899 50%, #9333ea 100%);
+  --theme-topbar: #ffffff;
   --theme-border: #fbcfe8;
-  --theme-primary: linear-gradient(135deg, #ec4899 0%, #9333ea 100%);
+  --theme-primary: linear-gradient(135deg, #db2777 0%, #9333ea 100%);
   --theme-sel-bg: #fbcfe8;
   --theme-sel-fg: #831843;
+  --mc-1: #db2777;
+  --mc-2: #9333ea;
+  --mc-3: #0284c7;
+  --mc-4: #ea580c;
+  --mc-5: #059669;
+  --mc-6: #4f46e5;
 }
 
 html[data-theme="gold"] {
-  --bg-canvas: #fffbeb;
+  --bg-canvas: #fffcf0;
   --accent-blue: #d97706;
-  --theme-bg: radial-gradient(circle at 0% 0%, #fde68a 0%, transparent 45%),
-    radial-gradient(circle at 100% 0%, #fed7aa 0%, transparent 45%),
-    linear-gradient(135deg, #fffbeb 0%, #fff7ed 100%);
-  --theme-sidebar: linear-gradient(180deg, #fffbeb 0%, #fef3c7 55%, #ffedd5 100%);
-  --theme-topbar: linear-gradient(90deg, rgba(255, 251, 235, 0.94), rgba(255, 237, 213, 0.94));
+  --theme-bg: linear-gradient(135deg, #fffdf2 0%, #fff7ed 100%);
+  --theme-sidebar: linear-gradient(180deg, #b45309 0%, #d97706 55%, #dc2626 100%);
+  --theme-topbar: #ffffff;
   --theme-border: #fcd34d;
-  --theme-primary: linear-gradient(135deg, #f59e0b 0%, #b45309 100%);
+  --theme-primary: linear-gradient(135deg, #d97706 0%, #dc2626 100%);
   --theme-sel-bg: #fde68a;
   --theme-sel-fg: #78350f;
+  --mc-1: #d97706;
+  --mc-2: #dc2626;
+  --mc-3: #2563eb;
+  --mc-4: #059669;
+  --mc-5: #7c3aed;
+  --mc-6: #0891b2;
 }
 
 html[data-theme]:not([data-theme="classic"]) body {
@@ -291,7 +318,18 @@ html[data-theme]:not([data-theme="classic"]) body {
 
 html[data-theme]:not([data-theme="classic"]) aside {
   background: var(--theme-sidebar) !important;
-  border-color: var(--theme-border) !important;
+  border-color: transparent !important;
+  color: #ffffff !important;
+}
+
+html[data-theme]:not([data-theme="classic"]) aside a,
+html[data-theme]:not([data-theme="classic"]) aside button {
+  color: rgba(255, 255, 255, 0.94);
+}
+
+html[data-theme]:not([data-theme="classic"]) aside p,
+html[data-theme]:not([data-theme="classic"]) aside span {
+  color: inherit;
 }
 
 html[data-theme]:not([data-theme="classic"]) header {
@@ -308,4 +346,111 @@ html[data-theme]:not([data-theme="classic"]) button.bg-blue-600,
 html[data-theme]:not([data-theme="classic"]) button.bg-slate-900 {
   background-image: var(--theme-primary) !important;
   border-color: transparent !important;
+}
+
+/* Multi-color cycling stat card numbers when a fancy theme is active */
+html[data-theme]:not([data-theme="classic"]) .grid > *:nth-child(6n + 1) .text-2xl,
+html[data-theme]:not([data-theme="classic"]) .grid > *:nth-child(6n + 1) .text-xl {
+  color: var(--mc-1) !important;
+}
+html[data-theme]:not([data-theme="classic"]) .grid > *:nth-child(6n + 2) .text-2xl,
+html[data-theme]:not([data-theme="classic"]) .grid > *:nth-child(6n + 2) .text-xl {
+  color: var(--mc-2) !important;
+}
+html[data-theme]:not([data-theme="classic"]) .grid > *:nth-child(6n + 3) .text-2xl,
+html[data-theme]:not([data-theme="classic"]) .grid > *:nth-child(6n + 3) .text-xl {
+  color: var(--mc-3) !important;
+}
+html[data-theme]:not([data-theme="classic"]) .grid > *:nth-child(6n + 4) .text-2xl,
+html[data-theme]:not([data-theme="classic"]) .grid > *:nth-child(6n + 4) .text-xl {
+  color: var(--mc-4) !important;
+}
+html[data-theme]:not([data-theme="classic"]) .grid > *:nth-child(6n + 5) .text-2xl,
+html[data-theme]:not([data-theme="classic"]) .grid > *:nth-child(6n + 5) .text-xl {
+  color: var(--mc-5) !important;
+}
+html[data-theme]:not([data-theme="classic"]) .grid > *:nth-child(6n) .text-2xl,
+html[data-theme]:not([data-theme="classic"]) .grid > *:nth-child(6n) .text-xl {
+  color: var(--mc-6) !important;
+}
+
+/* ── Simple UI Mode (inspired by clean pill-sidebar + colorful rounded card layout) ── */
+html[data-ui-mode="simple"] aside {
+  background: var(--theme-sidebar, linear-gradient(180deg, #1d63dc 0%, #2563eb 60%, #1e40af 100%)) !important;
+  border-right: none !important;
+  box-shadow: 4px 0 20px rgba(15, 23, 42, 0.1);
+}
+
+html[data-ui-mode="simple"] aside nav {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding-inline: 0.75rem;
+}
+
+html[data-ui-mode="simple"] aside nav button,
+html[data-ui-mode="simple"] aside nav a {
+  background: #ffffff !important;
+  color: #0f172a !important;
+  border-radius: 12px !important;
+  padding: 0.72rem 0.9rem !important;
+  font-size: 0.9rem !important;
+  font-weight: 700 !important;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.1) !important;
+  border: none !important;
+  transition: transform 120ms ease, box-shadow 120ms ease;
+}
+
+html[data-ui-mode="simple"] aside nav button:hover,
+html[data-ui-mode="simple"] aside nav a:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 5px 12px rgba(15, 23, 42, 0.16) !important;
+}
+
+html[data-ui-mode="simple"] aside nav button[aria-current="page"],
+html[data-ui-mode="simple"] aside nav a[aria-current="page"],
+html[data-ui-mode="simple"] aside nav button.bg-blue-50,
+html[data-ui-mode="simple"] aside nav button.bg-blue-600 {
+  background: rgba(255, 255, 255, 0.2) !important;
+  color: #ffffff !important;
+  border: 1.5px solid rgba(255, 255, 255, 0.55) !important;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.18) !important;
+}
+
+html[data-ui-mode="simple"] main {
+  font-size: 15px;
+}
+
+html[data-ui-mode="simple"] main .rounded-lg,
+html[data-ui-mode="simple"] main .rounded-xl {
+  border-radius: 16px !important;
+}
+
+html[data-ui-mode="simple"] main .border {
+  box-shadow: 0 3px 14px rgba(15, 23, 42, 0.05);
+}
+
+html[data-ui-mode="simple"] .grid > *:nth-child(6n + 1) .text-2xl,
+html[data-ui-mode="simple"] .grid > *:nth-child(6n + 1) .text-xl {
+  color: var(--mc-1, #2563eb) !important;
+}
+html[data-ui-mode="simple"] .grid > *:nth-child(6n + 2) .text-2xl,
+html[data-ui-mode="simple"] .grid > *:nth-child(6n + 2) .text-xl {
+  color: var(--mc-2, #4f46e5) !important;
+}
+html[data-ui-mode="simple"] .grid > *:nth-child(6n + 3) .text-2xl,
+html[data-ui-mode="simple"] .grid > *:nth-child(6n + 3) .text-xl {
+  color: var(--mc-3, #db2777) !important;
+}
+html[data-ui-mode="simple"] .grid > *:nth-child(6n + 4) .text-2xl,
+html[data-ui-mode="simple"] .grid > *:nth-child(6n + 4) .text-xl {
+  color: var(--mc-4, #9333ea) !important;
+}
+html[data-ui-mode="simple"] .grid > *:nth-child(6n + 5) .text-2xl,
+html[data-ui-mode="simple"] .grid > *:nth-child(6n + 5) .text-xl {
+  color: var(--mc-5, #d97706) !important;
+}
+html[data-ui-mode="simple"] .grid > *:nth-child(6n) .text-2xl,
+html[data-ui-mode="simple"] .grid > *:nth-child(6n) .text-xl {
+  color: var(--mc-6, #16a34a) !important;
 }

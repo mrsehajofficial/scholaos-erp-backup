@@ -8,94 +8,100 @@ export type ThemeId =
   | "sakura"
   | "gold";
 
+export type UiMode = "original" | "simple";
+
 export interface ThemeOption {
   id: ThemeId;
   name: string;
   tagline: string;
   swatch: string;
-  accentDot: string;
-  secondaryDot: string;
+  colors: string[];
 }
 
 export const THEME_OPTIONS: ThemeOption[] = [
   {
     id: "classic",
     name: "Classic Slate",
-    tagline: "Crisp white & school blue",
+    tagline: "Original crisp white & school blue",
     swatch: "linear-gradient(135deg, #f8fafc 0%, #dbeafe 55%, #2563eb 100%)",
-    accentDot: "#2563eb",
-    secondaryDot: "#0f172a",
+    colors: ["#2563eb", "#4f46e5", "#0ea5e9", "#16a34a", "#f59e0b", "#64748b"],
   },
   {
     id: "ocean",
-    name: "Ocean Aurora",
-    tagline: "Cyan mist, indigo & deep sapphire",
-    swatch: "linear-gradient(135deg, #cffafe 0%, #38bdf8 45%, #4f46e5 100%)",
-    accentDot: "#0284c7",
-    secondaryDot: "#4f46e5",
+    name: "Ocean Rainbow",
+    tagline: "Bold blue sidebar + blue, indigo, pink, purple, amber & green cards",
+    swatch: "linear-gradient(135deg, #2563eb 0%, #4f46e5 25%, #db2777 50%, #f59e0b 75%, #16a34a 100%)",
+    colors: ["#2563eb", "#4f46e5", "#db2777", "#9333ea", "#f59e0b", "#16a34a"],
   },
   {
     id: "sunset",
-    name: "Sunset Coral",
-    tagline: "Peach glow, coral rose & amber",
-    swatch: "linear-gradient(135deg, #ffedd5 0%, #fb7185 50%, #ea580c 100%)",
-    accentDot: "#e11d48",
-    secondaryDot: "#ea580c",
+    name: "Sunset Fiesta",
+    tagline: "Warm coral, gold, violet, magenta, teal & crimson",
+    swatch: "linear-gradient(135deg, #ea580c 0%, #e11d48 25%, #9333ea 50%, #f59e0b 75%, #0d9488 100%)",
+    colors: ["#ea580c", "#e11d48", "#d97706", "#9333ea", "#0d9488", "#2563eb"],
   },
   {
     id: "emerald",
-    name: "Emerald Mint",
-    tagline: "Fresh mint, emerald & teal glass",
-    swatch: "linear-gradient(135deg, #d1fae5 0%, #10b981 50%, #0f766e 100%)",
-    accentDot: "#059669",
-    secondaryDot: "#0d9488",
+    name: "Emerald Garden",
+    tagline: "Emerald, lime, sky, violet, amber & rose accents",
+    swatch: "linear-gradient(135deg, #059669 0%, #0284c7 28%, #8b5cf6 55%, #f59e0b 78%, #ec4899 100%)",
+    colors: ["#059669", "#0284c7", "#7c3aed", "#d97706", "#db2777", "#0d9488"],
   },
   {
     id: "royal",
-    name: "Royal Amethyst",
-    tagline: "Lavender, violet & magenta luxury",
-    swatch: "linear-gradient(135deg, #f3e8ff 0%, #a855f7 50%, #c026d3 100%)",
-    accentDot: "#7c3aed",
-    secondaryDot: "#c026d3",
+    name: "Royal Carnival",
+    tagline: "Violet, fuchsia, blue, gold, emerald & coral",
+    swatch: "linear-gradient(135deg, #7c3aed 0%, #c026d3 25%, #2563eb 50%, #f59e0b 75%, #10b981 100%)",
+    colors: ["#7c3aed", "#c026d3", "#2563eb", "#d97706", "#059669", "#e11d48"],
   },
   {
     id: "cyber",
-    name: "Neon Cyber",
-    tagline: "Electric cyan, violet & fuchsia",
-    swatch: "linear-gradient(135deg, #06b6d4 0%, #6366f1 50%, #ec4899 100%)",
-    accentDot: "#0891b2",
-    secondaryDot: "#db2777",
+    name: "Neon Spectrum",
+    tagline: "Electric cyan, pink, purple, lime, amber & indigo",
+    swatch: "linear-gradient(135deg, #06b6d4 0%, #6366f1 25%, #ec4899 50%, #84cc16 75%, #f59e0b 100%)",
+    colors: ["#0891b2", "#ec4899", "#6366f1", "#16a34a", "#ea580c", "#9333ea"],
   },
   {
     id: "sakura",
-    name: "Sakura Rose",
-    tagline: "Blossom pink, rose & soft plum",
-    swatch: "linear-gradient(135deg, #fce7f3 0%, #f472b6 50%, #be185d 100%)",
-    accentDot: "#db2777",
-    secondaryDot: "#9333ea",
+    name: "Sakura Palette",
+    tagline: "Rose pink, plum, sky blue, mint, peach & lavender",
+    swatch: "linear-gradient(135deg, #db2777 0%, #9333ea 25%, #0ea5e9 50%, #f97316 75%, #10b981 100%)",
+    colors: ["#db2777", "#9333ea", "#0284c7", "#ea580c", "#059669", "#4f46e5"],
   },
   {
     id: "gold",
-    name: "Golden Hour",
-    tagline: "Champagne, amber & warm bronze",
-    swatch: "linear-gradient(135deg, #fef3c7 0%, #f59e0b 50%, #b45309 100%)",
-    accentDot: "#d97706",
-    secondaryDot: "#b45309",
+    name: "Golden Festival",
+    tagline: "Amber gold, ruby, cobalt, emerald, violet & teal",
+    swatch: "linear-gradient(135deg, #d97706 0%, #dc2626 25%, #2563eb 50%, #059669 75%, #7c3aed 100%)",
+    colors: ["#d97706", "#dc2626", "#2563eb", "#059669", "#7c3aed", "#0891b2"],
   },
 ];
 
 export const THEME_STORAGE_KEY = "scholaos_device_theme";
+export const UI_MODE_STORAGE_KEY = "scholaos_device_ui_mode";
 
 export function isValidThemeId(val: string | null | undefined): val is ThemeId {
   return THEME_OPTIONS.some((t) => t.id === val);
 }
 
-export function applyDeviceTheme(theme: ThemeId) {
+export function isValidUiMode(val: string | null | undefined): val is UiMode {
+  return val === "original" || val === "simple";
+}
+
+export function applyDeviceTheme(theme: ThemeId, uiMode?: UiMode) {
   if (typeof document === "undefined") return;
   document.documentElement.setAttribute("data-theme", theme);
   try {
     window.localStorage.setItem(THEME_STORAGE_KEY, theme);
   } catch {
     // Ignore storage quota errors
+  }
+  if (uiMode) {
+    document.documentElement.setAttribute("data-ui-mode", uiMode);
+    try {
+      window.localStorage.setItem(UI_MODE_STORAGE_KEY, uiMode);
+    } catch {
+      // Ignore storage quota errors
+    }
   }
 }

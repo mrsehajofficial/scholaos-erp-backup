@@ -53,7 +53,13 @@ import {
 } from "@/lib/platform-school-context";
 import { getUnreadSummary } from "@/lib/phase7-api";
 import { getRoleWorkspaceConfig } from "@/lib/roles";
-import { THEME_STORAGE_KEY, applyDeviceTheme, isValidThemeId } from "@/lib/themes";
+import {
+  THEME_STORAGE_KEY,
+  UI_MODE_STORAGE_KEY,
+  applyDeviceTheme,
+  isValidThemeId,
+  isValidUiMode,
+} from "@/lib/themes";
 
 const NAV_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   overview: LayoutDashboard,
@@ -302,13 +308,19 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
       if (isValidThemeId(cached)) {
         document.documentElement.setAttribute("data-theme", cached);
       }
+      const cachedMode = window.localStorage.getItem(UI_MODE_STORAGE_KEY);
+      if (isValidUiMode(cachedMode)) {
+        document.documentElement.setAttribute("data-ui-mode", cachedMode);
+      }
     } catch {
       // Ignore storage access errors
     }
     if (!user?.id) return;
-    apiRequest<{ ip: string; theme: string }>("/register/device-theme")
+    apiRequest<{ ip: string; theme: string; ui_mode?: string }>("/register/device-theme")
       .then((res) => {
-        if (isValidThemeId(res.theme)) applyDeviceTheme(res.theme);
+        if (isValidThemeId(res.theme)) {
+          applyDeviceTheme(res.theme, isValidUiMode(res.ui_mode) ? res.ui_mode : "original");
+        }
       })
       .catch(() => {});
   }, [user?.id]);

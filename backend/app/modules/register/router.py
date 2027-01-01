@@ -822,6 +822,8 @@ _ALLOWED_DEVICE_THEMES = {
     "gold",
 }
 
+_ALLOWED_UI_MODES = {"original", "simple"}
+
 
 def _extract_client_ip(request: Request) -> str:
     xff = (request.headers.get("x-forwarded-for") or "").strip()
@@ -837,13 +839,27 @@ def _extract_client_ip(request: Request) -> str:
     return "unknown"
 
 
+def _parse_device_pref(raw: Any) -> tuple[str, str]:
+    if isinstance(raw, dict):
+        theme = str(raw.get("theme") or "classic").strip().lower()
+        ui_mode = str(raw.get("ui_mode") or "original").strip().lower()
+    else:
+        theme = str(raw or "classic").strip().lower()
+        ui_mode = "original"
+    if theme not in _ALLOWED_DEVICE_THEMES:
+        theme = "classic"
+    if ui_mode not in _ALLOWED_UI_MODES:
+        ui_mode = "original"
+    return theme, ui_mode
+
+
 @router.get("/device-theme")
 async def get_device_theme_route(
     request: Request,
     principal: AuthPrincipal = Depends(get_current_principal),
     session: AsyncSession = Depends(get_db),
 ) -> dict[str, str]:
-    """Return the saved UI theme specific to the caller's device IP."""
+    """Return the saved UI theme & mode specific to the caller's device IP."""
     from sqlalchemy import select
 
     from app.modules.register.service import require_school_id
@@ -856,10 +872,8 @@ async def get_device_theme_route(
     ).scalar_one_or_none()
     nd = (row.notification_defaults if row else None) or {}
     themes = nd.get("device_themes") if isinstance(nd.get("device_themes"), dict) else {}
-    saved = str(themes.get(client_ip) or "classic").strip().lower()
-    if saved not in _ALLOWED_DEVICE_THEMES:
-        saved = "classic"
-    return {"ip": client_ip, "theme": saved}
+    theme, ui_mode = _parse_device_pref(themes.get(client_ip))
+    return {"ip": client_ip, "theme": theme, "ui_mode": ui_mode}
 
 
 @router.put("/device-theme")
@@ -868,7 +882,7 @@ async def put_device_theme_route(
     principal: AuthPrincipal = Depends(get_current_principal),
     session: AsyncSession = Depends(get_db),
 ) -> dict[str, str]:
-    """Persist a fancy UI theme for this specific device IP."""
+    """Persist a fancy UI theme & UI mode for this specific device IP."""
     import copy
 
     from fastapi import status as http_status
@@ -881,25 +895,43 @@ async def put_device_theme_route(
     school_id = require_school_id(principal)
     client_ip = _extract_client_ip(request)
     body = await request.json()
-    theme = str(body.get("theme") or "classic").strip().lower()
+
+    settings_row = await _ensure_school_settings(session, school_id)
+    nd = copy.deepcopy(dict(settings_row.notification_defaults or {}))
+    raw_themes = nd.get("device_themes")
+    themes = dict(raw_themes) if isinstance(raw_themes, dict) else {}
+    cur_theme, cur_mode = _parse_device_pref(themes.get(client_ip))
+
+    theme = (
+        str(body.get("theme")).strip().lower()
+        if "theme" in body and body.get("theme") is not None
+        else cur_theme
+    )
+    ui_mode = (
+        str(body.get("ui_mode")).strip().lower()
+        if "ui_mode" in body and body.get("ui_mode") is not None
+        else cur_mode
+    )
     if theme not in _ALLOWED_DEVICE_THEMES:
         raise AppError(
             status_code=http_status.HTTP_422_UNPROCESSABLE_ENTITY,
             title="Invalid Theme",
             detail=f"Theme must be one of: {', '.join(sorted(_ALLOWED_DEVICE_THEMES))}.",
         )
+    if ui_mode not in _ALLOWED_UI_MODES:
+        raise AppError(
+            status_code=http_status.HTTP_422_UNPROCESSABLE_ENTITY,
+            title="Invalid UI Mode",
+            detail="UI mode must be 'original' or 'simple'.",
+        )
 
-    settings_row = await _ensure_school_settings(session, school_id)
-    nd = copy.deepcopy(dict(settings_row.notification_defaults or {}))
-    raw_themes = nd.get("device_themes")
-    themes = dict(raw_themes) if isinstance(raw_themes, dict) else {}
-    themes[client_ip] = theme
+    themes[client_ip] = {"theme": theme, "ui_mode": ui_mode}
     nd["device_themes"] = themes
     settings_row.notification_defaults = nd
     flag_modified(settings_row, "notification_defaults")
     await session.flush()
     await session.commit()
-    return {"ip": client_ip, "theme": theme}
+    return {"ip": client_ip, "theme": theme, "ui_mode": ui_mode}
 
 
 @router.get("/class-test-performance")
