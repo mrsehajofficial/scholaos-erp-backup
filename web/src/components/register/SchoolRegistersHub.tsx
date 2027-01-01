@@ -67,7 +67,7 @@ const SCHOOL_REGISTER_BOOKS: Array<{
     id: "printing_register",
     title: "Printing Register",
     mobileTitle: "Printing",
-    subtitle: "PDF & photocopy requests with teacher phone, class, material & copies",
+    subtitle: "PDF & photocopy requests with class, material & copies",
     ready: true,
     icon: Printer,
   },

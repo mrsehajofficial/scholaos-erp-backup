@@ -4,8 +4,6 @@ import {
   CheckCircle2,
   Download,
   Eye,
-  MessageCircle,
-  Phone,
   Plus,
   Printer,
   RefreshCw,
@@ -106,12 +104,6 @@ function computeTotalPages(copiesText: string, totalCopies: number, pagesText: s
   return pageNums.reduce((a, b) => a + b, 0);
 }
 
-function cleanWaDigits(phone: string): string {
-  const d = phone.replace(/\D/g, "");
-  if (d.length === 10) return `91${d}`;
-  return d;
-}
-
 function csvCell(val: string | number | null | undefined): string {
   const s = String(val ?? "");
   return `"${s.replace(/"/g, '""')}"`;
@@ -135,7 +127,6 @@ export function PrintingRegisterSection() {
   const todayIso = new Date().toISOString().slice(0, 10);
   const [requestDate, setRequestDate] = useState(todayIso);
   const [teacherName, setTeacherName] = useState("");
-  const [phone, setPhone] = useState("");
   const [classLabel, setClassLabel] = useState("");
   const [subjectLabel, setSubjectLabel] = useState("");
   const [materialDetails, setMaterialDetails] = useState("");
@@ -186,7 +177,6 @@ export function PrintingRegisterSection() {
         body: JSON.stringify({
           request_date: requestDate,
           teacher_name: teacherName.trim(),
-          phone: phone.trim(),
           class_label: classLabel.trim(),
           subject_label: subjectLabel.trim(),
           material_details: materialDetails.trim(),
@@ -281,7 +271,6 @@ export function PrintingRegisterSection() {
       "Sr.",
       "Date",
       "Teacher Name",
-      "Phone / WhatsApp",
       "Class",
       "Subject",
       "Material to Print",
@@ -297,7 +286,6 @@ export function PrintingRegisterSection() {
           e.sr_no,
           e.request_date,
           e.teacher_name,
-          e.phone,
           e.class_label,
           e.subject_label,
           e.material_details,
@@ -375,8 +363,8 @@ export function PrintingRegisterSection() {
               Log New Printing / Photocopy Request
             </h2>
             <p className="text-xs text-slate-500">
-              Record teacher name, WhatsApp/phone number (for PDF or follow-up), class, material to
-              print, and copies needed. Records are saved permanently.
+              Record teacher name, class, material to print, and copies needed. Records are saved
+              permanently.
             </p>
           </div>
         </div>
@@ -396,10 +384,7 @@ export function PrintingRegisterSection() {
               aria-label="Select Teacher"
               value={teacherName}
               onChange={(e) => {
-                const name = e.target.value;
-                setTeacherName(name);
-                const match = data?.staff_options.find((s) => s.name === name);
-                if (match?.phone) setPhone(match.phone);
+                setTeacherName(e.target.value);
               }}
               className="h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-900"
             >
@@ -414,13 +399,6 @@ export function PrintingRegisterSection() {
               ))}
             </select>
           </div>
-
-          <Input
-            label="Phone / WhatsApp # (for PDF)"
-            value={phone}
-            onChange={(e) => setPhone(e.target.value)}
-            placeholder="e.g. 9518699548"
-          />
 
           <div className="space-y-1">
             <label className="block text-xs font-semibold text-slate-700">Class</label>
@@ -559,7 +537,7 @@ export function PrintingRegisterSection() {
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search teacher, phone, class, material..."
+              placeholder="Search teacher, class, material..."
               className="w-64 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
             />
             <select
@@ -616,7 +594,6 @@ export function PrintingRegisterSection() {
                   <th className="px-2.5 py-2">Sr.</th>
                   <th className="px-2.5 py-2">Date</th>
                   <th className="px-2.5 py-2">Teacher Name</th>
-                  <th className="px-2.5 py-2">Phone / WhatsApp</th>
                   <th className="px-2.5 py-2">Class &amp; Subject</th>
                   <th className="px-2.5 py-2">Material to Print</th>
                   <th className="px-2.5 py-2">Copies</th>
@@ -626,7 +603,6 @@ export function PrintingRegisterSection() {
               </thead>
               <tbody className="divide-y divide-slate-200">
                 {data.entries.map((entry) => {
-                  const waDigits = entry.phone ? cleanWaDigits(entry.phone) : "";
                   return (
                     <tr key={entry.id} className="hover:bg-slate-50/80">
                       <td className="px-2.5 py-2.5 font-semibold tabular-nums text-slate-500">
@@ -637,35 +613,6 @@ export function PrintingRegisterSection() {
                       </td>
                       <td className="px-2.5 py-2.5 font-bold text-slate-900">
                         {entry.teacher_name}
-                      </td>
-                      <td className="px-2.5 py-2.5">
-                        {entry.phone ? (
-                          <div className="flex items-center gap-1.5">
-                            <span className="font-mono text-[11px] text-slate-700">
-                              {entry.phone}
-                            </span>
-                            <a
-                              href={`tel:${entry.phone}`}
-                              title="Call teacher"
-                              className="inline-flex h-6 w-6 items-center justify-center rounded border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 print:hidden"
-                            >
-                              <Phone className="h-3 w-3" />
-                            </a>
-                            {waDigits.length >= 10 ? (
-                              <a
-                                href={`https://wa.me/${waDigits}`}
-                                target="_blank"
-                                rel="noreferrer"
-                                title="Open WhatsApp chat (get PDF / follow up)"
-                                className="inline-flex h-6 w-6 items-center justify-center rounded border border-green-200 bg-green-50 text-green-700 hover:bg-green-100 print:hidden"
-                              >
-                                <MessageCircle className="h-3 w-3" />
-                              </a>
-                            ) : null}
-                          </div>
-                        ) : (
-                          <span className="text-slate-400">—</span>
-                        )}
                       </td>
                       <td className="px-2.5 py-2.5">
                         <div className="font-semibold text-slate-900">
