@@ -40,6 +40,7 @@ import { useParams, usePathname, useRouter } from "next/navigation";
 import React, { useEffect, useMemo, useState } from "react";
 import { GlobalAIAssistantDrawer } from "@/components/ai/GlobalAIAssistantDrawer";
 import { SubscriptionBanner } from "@/components/billing/SubscriptionBanner";
+import { apiRequest } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import { getApprovalsSummary } from "@/lib/approvals-api";
 import { listComplaints } from "@/lib/complaint-api";
