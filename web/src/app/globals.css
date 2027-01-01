@@ -388,7 +388,7 @@ html[data-ui-mode="simple"] aside .bg-slate-50 {
   border-color: rgba(255, 255, 255, 0.22) !important;
 }
 
-html[data-theme]:not([data-theme="classic"]) header {
+html[data-theme]:not([data-theme="classic"]):not([data-ui-mode="simple"]) header {
   background: var(--theme-topbar) !important;
   border-color: var(--theme-border) !important;
 }
