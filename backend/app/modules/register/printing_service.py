@@ -103,6 +103,8 @@ async def _ai_verify_total_pages(
             temperature=0.0,
             max_tokens=60,
         )
+        if resp.provider == "unconfigured":
+            return ""
         return (resp.text or "").strip()[:180]
     except Exception:
         return ""
