@@ -229,6 +229,21 @@ async def get_student_deposit_summary(
 
     structure_total = _q2(adm_target + tuition_target + transport_target)
 
+    # Auto-derive Admission Fee for New Student when no separate Admission head is uploaded
+    # e.g. New Student ₹18,000 vs Old Student ₹15,000 -> Admission ₹3,000, Tuition ₹15,000
+    if adm_target == ZERO and "new" in chosen_type.lower():
+        old_type = next((t for t in available_types if "old" in t.lower()), None)
+        if old_type:
+            old_total = _q2(
+                sum(
+                    (_q2(fs.amount) for fs, _ in fs_rows if fs.student_type == old_type),
+                    ZERO,
+                )
+            )
+            if ZERO < old_total < structure_total:
+                adm_target = _q2(structure_total - old_total)
+                tuition_target = _q2(max(ZERO, old_total - transport_target))
+
     inv_rows = (
         (
             await session.execute(

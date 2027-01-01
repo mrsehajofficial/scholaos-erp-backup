@@ -265,9 +265,14 @@ export function StudentFeeLedgerPanel({ studentId }: { studentId: string }) {
         </div>
 
         <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3.5">
-          <p className="mb-2.5 text-xs font-extrabold uppercase tracking-wide text-slate-600">
-            Fee Heads Breakdown
-          </p>
+          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs font-extrabold uppercase tracking-wide text-slate-600">
+              Fee Heads Breakdown (Locked)
+            </p>
+            <span className="text-[11px] font-medium text-slate-500">
+              Auto-calculated from uploaded Fee Structure, Fee Deposits &amp; Discounts
+            </span>
+          </div>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
             <Input
               label="1. Admission (₹)"
@@ -275,7 +280,8 @@ export function StudentFeeLedgerPanel({ studentId }: { studentId: string }) {
               min="0"
               step="0.01"
               value={admission}
-              onChange={(e) => setAdmission(e.target.value)}
+              disabled
+              readOnly
             />
             <Input
               label="2. Tuition (₹)"
@@ -283,7 +289,8 @@ export function StudentFeeLedgerPanel({ studentId }: { studentId: string }) {
               min="0"
               step="0.01"
               value={tuition}
-              onChange={(e) => setTuition(e.target.value)}
+              disabled
+              readOnly
             />
             <Input
               label="3. Transport (₹)"
@@ -291,7 +298,8 @@ export function StudentFeeLedgerPanel({ studentId }: { studentId: string }) {
               min="0"
               step="0.01"
               value={transport}
-              onChange={(e) => setTransport(e.target.value)}
+              disabled
+              readOnly
             />
             <Input
               label="4. Miscellaneous (₹)"
@@ -299,7 +307,8 @@ export function StudentFeeLedgerPanel({ studentId }: { studentId: string }) {
               min="0"
               step="0.01"
               value={misc}
-              onChange={(e) => setMisc(e.target.value)}
+              disabled
+              readOnly
             />
             <Input
               label="5. Discount (₹)"
@@ -307,7 +316,8 @@ export function StudentFeeLedgerPanel({ studentId }: { studentId: string }) {
               min="0"
               step="0.01"
               value={discount}
-              onChange={(e) => setDiscount(e.target.value)}
+              disabled
+              readOnly
             />
           </div>
           <div className="mt-3 flex flex-wrap items-center gap-4 border-t border-slate-200 pt-2.5 text-xs">
