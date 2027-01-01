@@ -632,7 +632,7 @@ async def collect_fee_deposit(
         "payment_method": payload.payment_method,
         "cheque_no": payload.cheque_no.strip(),
         "paid_at": datetime.now(UTC).isoformat(),
-        "student_total_fee": str(wf["net_fee"]),
+        "student_total_fee": str(_q2(wf["net_fee"] + wf["after_misc"])),
         "student_total_paid": str(wf["new_total_paid"]),
         "student_pending_balance": str(wf["pending_balance"]),
         "allocation": {

@@ -299,11 +299,9 @@ export function FeeCollectionCounter({
       address: fullAddr,
       className: cls,
       sectionName: sec,
-      description: receipt.description,
       paymentMode:
         receipt.payment_method === "cheque" ? `Cheque No. ${receipt.cheque_no}` : "Cash",
       totalFee: inr(receipt.student_total_fee ?? totalFee),
-      miscFee: num(receipt.misc_amount) > 0 ? inr(receipt.misc_amount) : undefined,
       totalPaid: inr(receipt.student_total_paid ?? receipt.amount),
       pendingFee: inr(receipt.student_pending_balance ?? 0),
       amountLabel: "Deposited Now",

@@ -67,10 +67,8 @@ function renderCopy(d: PrintableReceiptData, copyLabel: string): string {
     <tr><td class="k">Father Name</td><td>${esc(d.fatherName || "—")}</td></tr>
     <tr><td class="k">Address</td><td>${esc(d.address || "—")}</td></tr>
     <tr><td class="k">Class / Section</td><td>${esc(classSection)}</td></tr>
-    ${d.description ? `<tr><td class="k">Particulars</td><td>${esc(d.description)}</td></tr>` : ""}
     <tr><td class="k">Payment Mode</td><td>${esc(d.paymentMode)}</td></tr>
     <tr><td class="k">Total Fee</td><td>${esc(d.totalFee)}</td></tr>
-    ${d.miscFee ? `<tr><td class="k">Miscellaneous Fee</td><td>${esc(d.miscFee)}</td></tr>` : ""}
     <tr><td class="k">Total Paid (to date)</td><td>${esc(d.totalPaid)}</td></tr>
     <tr><td class="k">Pending / Balance Fee</td><td><strong>${esc(d.pendingFee)}</strong></td></tr>
   </table>
