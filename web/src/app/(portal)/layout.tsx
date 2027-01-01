@@ -54,11 +54,15 @@ import {
 import { getUnreadSummary } from "@/lib/phase7-api";
 import { getRoleWorkspaceConfig } from "@/lib/roles";
 import {
+  THEME_CHANGE_EVENT,
   THEME_STORAGE_KEY,
   UI_MODE_STORAGE_KEY,
   applyDeviceTheme,
+  getThemeOption,
   isValidThemeId,
   isValidUiMode,
+  type ThemeId,
+  type UiMode,
 } from "@/lib/themes";
 
 const NAV_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
@@ -284,6 +288,8 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
 
   const roleConfig = getRoleWorkspaceConfig(user?.primary_role);
   const [roleHiddenTabs, setRoleHiddenTabs] = useState<string[]>([]);
+  const [activeTheme, setActiveTheme] = useState<ThemeId>("classic");
+  const [activeUiMode, setActiveUiMode] = useState<UiMode>("original");
 
   useEffect(() => {
     if (!user?.primary_role) return;
@@ -307,23 +313,46 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
       const cached = window.localStorage.getItem(THEME_STORAGE_KEY);
       if (isValidThemeId(cached)) {
         document.documentElement.setAttribute("data-theme", cached);
+        setActiveTheme(cached);
       }
       const cachedMode = window.localStorage.getItem(UI_MODE_STORAGE_KEY);
       if (isValidUiMode(cachedMode)) {
         document.documentElement.setAttribute("data-ui-mode", cachedMode);
+        setActiveUiMode(cachedMode);
       }
     } catch {
       // Ignore storage access errors
     }
-    if (!user?.id) return;
-    apiRequest<{ ip: string; theme: string; ui_mode?: string }>("/register/device-theme")
-      .then((res) => {
-        if (isValidThemeId(res.theme)) {
-          applyDeviceTheme(res.theme, isValidUiMode(res.ui_mode) ? res.ui_mode : "original");
-        }
-      })
-      .catch(() => {});
+    const onThemeChange = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ theme?: ThemeId; uiMode?: UiMode }>).detail;
+      if (detail?.theme && isValidThemeId(detail.theme)) setActiveTheme(detail.theme);
+      if (detail?.uiMode && isValidUiMode(detail.uiMode)) setActiveUiMode(detail.uiMode);
+    };
+    window.addEventListener(THEME_CHANGE_EVENT, onThemeChange);
+    if (user?.id) {
+      apiRequest<{ ip: string; theme: string; ui_mode?: string }>("/register/device-theme")
+        .then((res) => {
+          if (isValidThemeId(res.theme)) {
+            const nextM: UiMode = isValidUiMode(res.ui_mode) ? res.ui_mode : "original";
+            setActiveTheme(res.theme);
+            setActiveUiMode(nextM);
+            applyDeviceTheme(res.theme, nextM);
+          }
+        })
+        .catch(() => {});
+    }
+    return () => window.removeEventListener(THEME_CHANGE_EVENT, onThemeChange);
   }, [user?.id]);
+
+  const useColoredSidebar = activeTheme !== "classic" || activeUiMode === "simple";
+  const themeObj = getThemeOption(activeTheme);
+  const sidebarStyle: React.CSSProperties | undefined = useColoredSidebar
+    ? { background: themeObj.sidebarGradient, borderColor: "transparent" }
+    : undefined;
+  const headerStyle: React.CSSProperties | undefined =
+    activeUiMode === "simple"
+      ? { background: themeObj.headerGradient, borderColor: "transparent" }
+      : undefined;
   const workspaceRootPath = `/workspace/${roleConfig.routeSlug}`;
   const isStudent360Route = Boolean(
     pathname && pathname.startsWith(`${workspaceRootPath}/students/`),
@@ -397,7 +426,7 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
     const isMini = collapsed && !isMobile;
 
     return (
-      <div className="flex h-full flex-col bg-white">
+      <div className={`flex h-full flex-col ${useColoredSidebar ? "bg-transparent" : "bg-white"}`}>
         {/* Brand Header — Never collides with collapse control */}
         <div
           className={`flex h-16 shrink-0 items-center border-b border-slate-200 ${
@@ -583,9 +612,10 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
     <div className="flex min-h-screen bg-[#f4f6f9] text-slate-900">
       {/* Desktop Sidebar */}
       <aside
-        className={`relative hidden shrink-0 border-r border-slate-200/90 bg-white shadow-[1px_0_3px_rgba(15,23,42,0.02)] transition-[width] duration-200 ease-out lg:block ${
-          collapsed ? "w-[72px]" : "w-64"
-        }`}
+        style={sidebarStyle}
+        className={`relative hidden shrink-0 border-r shadow-[1px_0_3px_rgba(15,23,42,0.02)] transition-[width] duration-200 ease-out lg:block ${
+          useColoredSidebar ? "border-transparent" : "border-slate-200/90 bg-white"
+        } ${collapsed ? "w-[72px]" : "w-64"}`}
       >
         <div className="sticky top-0 h-screen">{sidebarContent(false)}</div>
       </aside>
@@ -597,7 +627,12 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
             className="fixed inset-0 bg-slate-900/40"
             onClick={() => setMobileOpen(false)}
           />
-          <aside className="relative z-10 w-64 border-r border-slate-200 bg-white">
+          <aside
+            style={sidebarStyle}
+            className={`relative z-10 w-64 border-r ${
+              useColoredSidebar ? "border-transparent" : "border-slate-200 bg-white"
+            }`}
+          >
             {sidebarContent(true)}
           </aside>
         </div>
@@ -605,7 +640,14 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
 
       {/* Main Content Shell */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-slate-200/80 bg-white/90 px-4 shadow-[0_1px_3px_rgba(15,23,42,0.03)] backdrop-blur-md lg:px-6">
+        <header
+          style={headerStyle}
+          className={`sticky top-0 z-30 flex h-16 items-center justify-between border-b px-4 shadow-[0_1px_3px_rgba(15,23,42,0.03)] backdrop-blur-md lg:px-6 ${
+            activeUiMode === "simple"
+              ? "border-transparent text-white"
+              : "border-slate-200/80 bg-white/90"
+          }`}
+        >
           <div className="flex items-center gap-3">
             <button
               type="button"
