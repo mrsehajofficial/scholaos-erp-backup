@@ -105,7 +105,7 @@ export function RecentActivitiesSection({
         }
       />
 
-      {error ? <Alert tone="red">{error}</Alert> : null}
+      {error ? <Alert tone="error">{error}</Alert> : null}
 
       <div className="grid gap-4 lg:grid-cols-3">
         <Card className="space-y-3">
