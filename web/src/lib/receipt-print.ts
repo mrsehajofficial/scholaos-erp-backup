@@ -21,6 +21,7 @@ export interface PrintableReceiptData {
   description?: string;
   paymentMode: string;
   totalFee: string;
+  discount?: string;
   miscFee?: string;
   totalPaid: string;
   pendingFee: string;
@@ -69,6 +70,7 @@ function renderCopy(d: PrintableReceiptData, copyLabel: string): string {
     <tr><td class="k">Class / Section</td><td>${esc(classSection)}</td></tr>
     <tr><td class="k">Payment Mode</td><td>${esc(d.paymentMode)}</td></tr>
     <tr><td class="k">Total Fee</td><td>${esc(d.totalFee)}</td></tr>
+    ${d.discount ? `<tr><td class="k">Discount</td><td>− ${esc(d.discount)}</td></tr>` : ""}
     <tr><td class="k">Total Paid (to date)</td><td>${esc(d.totalPaid)}</td></tr>
     <tr><td class="k">Pending / Balance Fee</td><td><strong>${esc(d.pendingFee)}</strong></td></tr>
   </table>
