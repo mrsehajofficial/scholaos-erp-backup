@@ -75,11 +75,16 @@ async def _ai_verify_total_pages(
 ) -> str:
     """Best-effort AI sanity check on printing page calculation (never blocks on failure)."""
     try:
-        from app.modules.ai.service import resolve_school_ai_provider
+        from app.modules.ai.provider import get_ai_provider
 
-        provider = await resolve_school_ai_provider(session, school_id)
-        if provider is None:
-            return ""
+        settings_row = (
+            await session.execute(
+                select(SchoolSettings).where(SchoolSettings.school_id == school_id)
+            )
+        ).scalar_one_or_none()
+        nd = (settings_row.notification_defaults if settings_row else None) or {}
+        ai_cfg = dict(nd.get("ai_settings") or nd.get("ai") or {})
+        provider = get_ai_provider(override_cfg=ai_cfg, force_live=True)
         prompt = (
             "Check the accuracy of this school printing job page calculation in ONE short "
             "sentence (max 25 words). Reply 'Verified' if accurate, or briefly note any "
