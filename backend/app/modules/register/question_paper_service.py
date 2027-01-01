@@ -603,7 +603,7 @@ async def upload_question_paper_file(
                 body=(
                     f"{target['teacher_name']} uploaded '{safe_name}' for {target['exam_name']} "
                     f"({target['class_label']} • {target['subject']}). "
-                    "Open Registers → Question Papers to Accept & Send to Printing or Reject."
+                    "Open Question Papers to Approve or Reject."
                 ),
                 is_read=False,
             )

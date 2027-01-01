@@ -384,7 +384,7 @@ export function QuestionPaperSection() {
             <StatCard label="Total" value={data.summary.total} />
             <StatCard label="Pending Upload" value={data.summary.pending} />
             <StatCard label="Needs Review" value={data.summary.submitted} />
-            <StatCard label="Sent to Printing" value={data.summary.approved} />
+            <StatCard label="Approved" value={data.summary.approved} />
             <StatCard label="Rejected" value={data.summary.rejected} />
             <StatCard label="Late / Overdue" value={data.summary.late} />
           </div>
@@ -492,8 +492,8 @@ export function QuestionPaperSection() {
                 Upload Question Paper Directly to Admin
               </p>
               <p className="text-[11px] text-slate-600">
-                Select exam, class, subject &amp; attach PDF/DOCX/Photo — Admin can Approve &amp;
-                Send to Printing or Reject with feedback.
+                Select exam, class, subject &amp; attach PDF/DOCX/Photo — Admin can Approve or
+                Reject with feedback.
               </p>
             </div>
             <Input
@@ -594,7 +594,7 @@ export function QuestionPaperSection() {
               { id: "all", label: "All" },
               { id: "pending", label: "Pending Upload" },
               { id: "submitted", label: "Needs Review" },
-              { id: "approved", label: "Sent to Printing" },
+              { id: "approved", label: "Approved" },
               { id: "rejected", label: "Rejected" },
               { id: "late", label: "Late / Overdue" },
             ].map((tab) => (
@@ -651,7 +651,7 @@ export function QuestionPaperSection() {
                           {item.exam_name} • {item.class_label} ({item.subject})
                         </span>
                         {item.status === "approved" ? (
-                          <Badge tone="green">Approved & Sent to Printing</Badge>
+                          <Badge tone="green">Approved</Badge>
                         ) : item.status === "submitted" ? (
                           <Badge tone="blue">Submitted — Needs Review</Badge>
                         ) : item.status === "rejected" ? (
@@ -781,7 +781,7 @@ export function QuestionPaperSection() {
                         >
                           <CheckCircle2 className="h-3.5 w-3.5" />
                           <Printer className="h-3.5 w-3.5" />
-                          <span>Accept & Send to Printing</span>
+                          <span>Approve</span>
                         </Button>
                         <Button
                           type="button"

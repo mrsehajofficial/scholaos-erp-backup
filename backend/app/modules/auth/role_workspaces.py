@@ -218,6 +218,14 @@ ROLE_WORKSPACES: dict[str, RoleWorkspaceMeta] = {
             "my_attendance",
         ),
     ),
+    "printing_staff": RoleWorkspaceMeta(
+        role="printing_staff",
+        display_name="Printing Staff",
+        workspace_route="/workspace/printing-staff",
+        accent_token="slate",
+        headline="School Printing & Photocopy Queue",
+        navigation_modules=("printing_register", "profile"),
+    ),
 }
 
 

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+import re
 import uuid
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -29,10 +30,77 @@ from app.modules.notifications.models import Notification
 from app.modules.register.service import require_school_id
 from app.modules.tenancy.models import SchoolSettings
 
-ADMIN_ROLES = {"super_admin", "school_admin", "principal", "vice_principal", "receptionist"}
+ADMIN_ROLES = {
+    "super_admin",
+    "school_admin",
+    "principal",
+    "vice_principal",
+    "receptionist",
+    "printing_staff",
+}
 BLOCKED_ROLES = {"student", "parent"}
 
 PrintStatus = Literal["pending", "approved", "printed", "handed_over", "rejected"]
+
+
+def compute_total_pages(copies_text: str, total_copies: int, pages_per_set_text: str) -> int:
+    """Deterministically compute total printed pages from copies & pages-per-set.
+
+    Supports:
+    - Matching dash/comma lists: copies ``50-20-40`` & pages ``38-79-52``
+      -> ``(50*38) + (20*79) + (40*52) = 5560``
+    - Single pages-per-set value: ``4`` -> ``total_copies * 4``
+    - Fallback: ``sum(pages)``
+    """
+    raw_pages = (pages_per_set_text or "").strip()
+    if not raw_pages:
+        return 0
+    page_nums = [int(n) for n in re.findall(r"\d+", raw_pages) if int(n) >= 0]
+    if not page_nums:
+        return 0
+    copy_nums = [int(n) for n in re.findall(r"\d+", copies_text or "") if int(n) > 0]
+    if len(page_nums) > 1 and len(copy_nums) == len(page_nums):
+        return sum(c * p for c, p in zip(copy_nums, page_nums, strict=True))
+    if len(page_nums) == 1:
+        eff_copies = total_copies if total_copies > 0 else (sum(copy_nums) if copy_nums else 1)
+        return eff_copies * page_nums[0]
+    return sum(page_nums)
+
+
+async def _ai_verify_total_pages(
+    session: AsyncSession,
+    school_id: uuid.UUID,
+    entry: dict[str, Any],
+    computed_total: int,
+) -> str:
+    """Best-effort AI sanity check on printing page calculation (never blocks on failure)."""
+    try:
+        from app.modules.ai.service import resolve_school_ai_provider
+
+        provider = await resolve_school_ai_provider(session, school_id)
+        if provider is None:
+            return ""
+        prompt = (
+            "Check the accuracy of this school printing job page calculation in ONE short "
+            "sentence (max 25 words). Reply 'Verified' if accurate, or briefly note any "
+            "mismatch (e.g. double-sided halving sheets or set count mismatch).\n"
+            f"Teacher: {entry.get('teacher_name')}\n"
+            f"Class/Subject: {entry.get('class_label')} {entry.get('subject_label')}\n"
+            f"Material: {entry.get('material_details')}\n"
+            f"Copies input: {entry.get('copies_text')} (total sets: {entry.get('total_copies')})\n"
+            f"Pages per set input: {entry.get('pages_per_set')}\n"
+            f"Notes: {entry.get('notes')}\n"
+            f"Extra content snippet: {str(entry.get('direct_text') or '')[:200]}\n"
+            f"Computed total pages: {computed_total}"
+        )
+        resp = await provider.chat(
+            messages=[{"role": "user", "content": prompt}],
+            temperature=0.0,
+            max_tokens=60,
+        )
+        return (resp.text or "").strip()[:180]
+    except Exception:
+        return ""
 
 
 class PrintingRequestCreatePayload(BaseModel):
@@ -52,6 +120,7 @@ class PrintingRequestStatusPayload(BaseModel):
     status: PrintStatus
     notes: str = Field(default="", max_length=400)
     rejection_reason: str = Field(default="", max_length=400)
+    pages_per_set: str = Field(default="", max_length=80)
 
 
 def _require_staff(principal: AuthPrincipal) -> uuid.UUID:
@@ -114,7 +183,8 @@ async def list_printing_requests(
     # Sort newest first (by created_at desc)
     all_entries.sort(key=lambda e: str(e.get("created_at") or ""), reverse=True)
 
-    counts = {
+    is_printing_staff = principal.user.primary_role == "printing_staff"
+    counts: dict[str, Any] = {
         "total": len(all_entries),
         "pending": sum(1 for e in all_entries if e.get("status") == "pending"),
         "approved": sum(1 for e in all_entries if e.get("status") == "approved"),
@@ -122,6 +192,11 @@ async def list_printing_requests(
         "handed_over": sum(1 for e in all_entries if e.get("status") == "handed_over"),
         "rejected": sum(1 for e in all_entries if e.get("status") == "rejected"),
         "total_copies": sum(int(e.get("total_copies") or 0) for e in all_entries),
+        "total_pages": (
+            None
+            if is_printing_staff
+            else sum(int(e.get("total_pages") or 0) for e in all_entries)
+        ),
     }
 
     filtered = all_entries
@@ -164,6 +239,7 @@ async def list_printing_requests(
 
     return {
         "can_manage_status": _can_manage_status(principal),
+        "is_printing_staff": is_printing_staff,
         "current_user_name": principal.user.full_name,
         "summary": counts,
         "entries": filtered,
@@ -512,6 +588,18 @@ async def update_printing_request_status(
     target["status"] = payload.status
     if payload.notes.strip():
         target["notes"] = payload.notes.strip()
+    if payload.pages_per_set.strip():
+        pps = payload.pages_per_set.strip()
+        target["pages_per_set"] = pps
+        computed_pages = compute_total_pages(
+            str(target.get("copies_text") or ""),
+            int(target.get("total_copies") or 0),
+            pps,
+        )
+        target["total_pages"] = computed_pages
+        ai_note = await _ai_verify_total_pages(session, school_id, target, computed_pages)
+        if ai_note:
+            target["ai_pages_check"] = ai_note
     if payload.status == "approved":
         target["approved_by"] = principal.user.full_name
         target["approved_at"] = now_iso

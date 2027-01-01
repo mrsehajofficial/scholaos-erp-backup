@@ -100,6 +100,11 @@ const RECEPTIONIST_NAV: RoleNavItem[] = [
   { id: "profile", label: "Profile", section: "Account" },
 ];
 
+const PRINTING_STAFF_NAV: RoleNavItem[] = [
+  { id: "printing_register", label: "Printing Register", section: "Printing" },
+  { id: "profile", label: "Profile", section: "Account" },
+];
+
 const SUPER_ADMIN_NAV: RoleNavItem[] = [
   { id: "overview", label: "Platform Overview", section: "Platform" },
   { id: "schools", label: "Schools Directory", section: "Platform" },
@@ -165,6 +170,14 @@ export const ROLE_WORKSPACE_REGISTRY: Record<string, RoleWorkspaceConfig> = {
     displayName: "Receptionist / Clerk",
     tagline: "Front-desk admissions, student directory, staff attendance view, and notices",
     navItems: RECEPTIONIST_NAV,
+  },
+  printing_staff: {
+    role: "printing_staff",
+    experience: "admin",
+    routeSlug: "printing-staff",
+    displayName: "Printing Staff",
+    tagline: "Dedicated school printing and photocopy queue",
+    navItems: PRINTING_STAFF_NAV,
   },
   teacher: {
     role: "teacher",

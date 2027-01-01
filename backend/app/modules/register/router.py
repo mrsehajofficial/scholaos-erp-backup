@@ -731,6 +731,86 @@ async def delete_question_paper_route(
     return result
 
 
+@router.get("/role-nav-visibility")
+async def get_role_nav_visibility_route(
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Return per-role hidden sidebar tab IDs for the active school."""
+    from sqlalchemy import select
+
+    from app.modules.register.service import require_school_id
+    from app.modules.tenancy.models import SchoolSettings
+
+    school_id = require_school_id(principal)
+    row = (
+        await session.execute(select(SchoolSettings).where(SchoolSettings.school_id == school_id))
+    ).scalar_one_or_none()
+    nd = (row.notification_defaults if row else None) or {}
+    vis = nd.get("role_nav_visibility")
+    return {"visibility": dict(vis) if isinstance(vis, dict) else {}}
+
+
+@router.put("/role-nav-visibility")
+async def put_role_nav_visibility_route(
+    request: Request,
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Admin updates which sidebar tabs are hidden per role."""
+    import copy
+
+    from fastapi import status as http_status
+    from sqlalchemy import select
+    from sqlalchemy.orm.attributes import flag_modified
+
+    from app.core.exceptions import AppError
+    from app.modules.register.service import require_school_id
+    from app.modules.tenancy.models import SchoolSettings
+
+    if not (
+        principal.user.is_platform_admin
+        or principal.user.primary_role in {"super_admin", "school_admin", "principal"}
+    ):
+        raise AppError(
+            status_code=http_status.HTTP_403_FORBIDDEN,
+            title="Admin Only",
+            detail="Only Admin or Principal can update role menu visibility.",
+        )
+
+    school_id = require_school_id(principal)
+    body = await request.json()
+    raw_vis = body.get("visibility") or {}
+    clean_vis: dict[str, dict[str, list[str]]] = {}
+    if isinstance(raw_vis, dict):
+        for role_key, cfg in raw_vis.items():
+            if not isinstance(cfg, dict):
+                continue
+            hidden = cfg.get("hidden_tabs") or []
+            if isinstance(hidden, list):
+                safe_hidden = [str(t).strip() for t in hidden if str(t).strip()]
+                # Never allow locking school_admin out of Settings or Profile
+                if role_key == "school_admin":
+                    safe_hidden = [t for t in safe_hidden if t not in {"settings", "profile"}]
+                clean_vis[str(role_key)] = {"hidden_tabs": safe_hidden}
+
+    row = (
+        await session.execute(select(SchoolSettings).where(SchoolSettings.school_id == school_id))
+    ).scalar_one_or_none()
+    if row is None:
+        row = SchoolSettings(school_id=school_id, notification_defaults={})
+        session.add(row)
+        await session.flush()
+
+    nd = copy.deepcopy(dict(row.notification_defaults or {}))
+    nd["role_nav_visibility"] = clean_vis
+    row.notification_defaults = nd
+    flag_modified(row, "notification_defaults")
+    await session.flush()
+    await session.commit()
+    return {"visibility": clean_vis}
+
+
 @router.get("/class-test-performance")
 async def get_class_test_performance_route(
     principal: AuthPrincipal = Depends(get_current_principal),

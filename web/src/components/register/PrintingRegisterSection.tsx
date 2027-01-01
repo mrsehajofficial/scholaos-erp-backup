@@ -29,6 +29,9 @@ interface PrintingEntry {
   material_details: string;
   copies_text: string;
   total_copies: number;
+  pages_per_set?: string | null;
+  total_pages?: number | null;
+  ai_pages_check?: string | null;
   notes: string;
   direct_text?: string;
   status: "pending" | "approved" | "printed" | "handed_over" | "rejected";
@@ -57,6 +60,7 @@ interface PrintingEntry {
 
 interface PrintingRegisterResponse {
   can_manage_status: boolean;
+  is_printing_staff?: boolean;
   current_user_name: string;
   summary: {
     total: number;
@@ -66,6 +70,7 @@ interface PrintingRegisterResponse {
     handed_over: number;
     rejected?: number;
     total_copies: number;
+    total_pages?: number | null;
   };
   entries: PrintingEntry[];
   staff_options: Array<{ id: string; name: string; phone: string }>;
@@ -80,6 +85,25 @@ function parseAutoTotalCopies(text: string): number {
     return nums.reduce((a, b) => a + b, 0);
   }
   return nums[0];
+}
+
+function computeTotalPages(copiesText: string, totalCopies: number, pagesText: string): number {
+  const raw = (pagesText || "").trim();
+  if (!raw) return 0;
+  const pageNums = (raw.match(/\d+/g) || []).map(Number).filter((n) => Number.isFinite(n) && n >= 0);
+  if (pageNums.length === 0) return 0;
+  const copyNums = (copiesText.match(/\d+/g) || [])
+    .map(Number)
+    .filter((n) => Number.isFinite(n) && n > 0);
+  if (pageNums.length > 1 && copyNums.length === pageNums.length) {
+    return copyNums.reduce((sum, c, idx) => sum + c * pageNums[idx], 0);
+  }
+  if (pageNums.length === 1) {
+    const effCopies =
+      totalCopies > 0 ? totalCopies : copyNums.reduce((a, b) => a + b, 0) || 1;
+    return effCopies * pageNums[0];
+  }
+  return pageNums.reduce((a, b) => a + b, 0);
 }
 
 function cleanWaDigits(phone: string): string {
@@ -121,6 +145,7 @@ export function PrintingRegisterSection() {
   const [directText, setDirectText] = useState("");
   const [pdfFiles, setPdfFiles] = useState<File[]>([]);
   const [previewFile, setPreviewFile] = useState<PreviewFileTarget | null>(null);
+  const [pagesInputs, setPagesInputs] = useState<Record<string, string>>({});
 
   const loadRegister = useCallback(async () => {
     setLoading(true);
@@ -214,6 +239,7 @@ export function PrintingRegisterSection() {
     entryId: string,
     nextStatus: "pending" | "approved" | "printed" | "handed_over" | "rejected",
     reason?: string,
+    pagesPerSet?: string,
   ) {
     setError(null);
     setNotice(null);
@@ -227,6 +253,7 @@ export function PrintingRegisterSection() {
         body: JSON.stringify({
           status: nextStatus,
           rejection_reason: nextStatus === "rejected" ? (reason ?? "").trim() : "",
+          pages_per_set: (pagesPerSet ?? "").trim(),
         }),
       });
       setRejectingId(null);
@@ -302,7 +329,9 @@ export function PrintingRegisterSection() {
       ) : null}
 
       {/* KPI Summary */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+      <div
+        className={`grid grid-cols-2 gap-3 ${data?.is_printing_staff ? "sm:grid-cols-4" : "sm:grid-cols-5"}`}
+      >
         <Card className="space-y-0.5 p-3">
           <p className="text-[11px] font-semibold uppercase text-slate-500">Total Requests</p>
           <p className="text-xl font-bold tabular-nums text-slate-900">
@@ -327,12 +356,14 @@ export function PrintingRegisterSection() {
             {data?.summary.handed_over ?? 0}
           </p>
         </Card>
-        <Card className="space-y-0.5 p-3">
-          <p className="text-[11px] font-semibold uppercase text-slate-500">Total Copies</p>
-          <p className="text-xl font-bold tabular-nums text-slate-900">
-            {(data?.summary.total_copies ?? 0).toLocaleString("en-IN")}
-          </p>
-        </Card>
+        {!data?.is_printing_staff ? (
+          <Card className="space-y-0.5 p-3">
+            <p className="text-[11px] font-semibold uppercase text-slate-500">Total Pages</p>
+            <p className="text-xl font-bold tabular-nums text-slate-900">
+              {(data?.summary.total_pages ?? 0).toLocaleString("en-IN")}
+            </p>
+          </Card>
+        ) : null}
       </div>
 
       {/* Add New Printing Request Form */}
@@ -808,23 +839,74 @@ export function PrintingRegisterSection() {
                               </div>
                             )
                           ) : entry.status === "approved" ? (
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="secondary"
-                              onClick={() => void handleStatusChange(entry.id, "printed")}
-                            >
-                              Mark Printed
-                            </Button>
+                            <div className="flex flex-col items-end gap-1.5">
+                              <input
+                                type="text"
+                                value={pagesInputs[entry.id] ?? entry.pages_per_set ?? ""}
+                                onChange={(e) =>
+                                  setPagesInputs((prev) => ({
+                                    ...prev,
+                                    [entry.id]: e.target.value,
+                                  }))
+                                }
+                                placeholder="Pages/set (e.g. 38-79-52)"
+                                className="w-40 rounded border border-slate-300 bg-white px-2 py-1 text-[11px] text-slate-900"
+                              />
+                              <div className="flex items-center gap-1.5">
+                                {(() => {
+                                  const raw = pagesInputs[entry.id] ?? entry.pages_per_set ?? "";
+                                  const livePages = computeTotalPages(
+                                    entry.copies_text,
+                                    entry.total_copies,
+                                    raw,
+                                  );
+                                  return livePages > 0 ? (
+                                    <span className="text-[11px] font-bold text-blue-700">
+                                      Total: {livePages.toLocaleString("en-IN")} pages
+                                    </span>
+                                  ) : null;
+                                })()}
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="secondary"
+                                  onClick={() =>
+                                    void handleStatusChange(
+                                      entry.id,
+                                      "printed",
+                                      undefined,
+                                      pagesInputs[entry.id] ?? entry.pages_per_set ?? "",
+                                    )
+                                  }
+                                >
+                                  Mark Printed
+                                </Button>
+                              </div>
+                            </div>
                           ) : entry.status === "printed" ? (
-                            <Button
-                              type="button"
-                              size="sm"
-                              onClick={() => void handleStatusChange(entry.id, "handed_over")}
-                            >
-                              <CheckCircle2 className="mr-1 h-3.5 w-3.5" />
-                              Handed Over
-                            </Button>
+                            <div className="flex flex-col items-end gap-1">
+                              {entry.total_pages && entry.total_pages > 0 ? (
+                                <span className="text-[10px] font-semibold text-slate-600">
+                                  {entry.total_pages.toLocaleString("en-IN")} pages used
+                                </span>
+                              ) : null}
+                              {entry.ai_pages_check ? (
+                                <span
+                                  title={entry.ai_pages_check}
+                                  className="max-w-[180px] truncate text-[10px] text-emerald-700"
+                                >
+                                  AI: {entry.ai_pages_check}
+                                </span>
+                              ) : null}
+                              <Button
+                                type="button"
+                                size="sm"
+                                onClick={() => void handleStatusChange(entry.id, "handed_over")}
+                              >
+                                <CheckCircle2 className="mr-1 h-3.5 w-3.5" />
+                                Handed Over
+                              </Button>
+                            </div>
                           ) : entry.status === "rejected" ? (
                             <span className="text-[11px] font-semibold text-rose-700">
                               Rejected

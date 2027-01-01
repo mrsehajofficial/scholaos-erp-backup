@@ -1,6 +1,7 @@
 "use client";
 
 import { DataExportCard } from "@/components/admin/DataExportCard";
+import { RoleVisibilitySettingsCard } from "@/components/admin/RoleVisibilitySettingsCard";
 import { SubscriptionCard } from "@/components/admin/SubscriptionCard";
 import { SchoolBrandingCard } from "@/components/admin/SchoolBrandingCard";
 import { SchoolSupportAccessCard } from "@/components/admin/SchoolSupportAccessCard";
@@ -329,6 +330,8 @@ export function AdminSettingsAndProfileFields() {
           </div>
         </form>
       </Card>
+
+      <RoleVisibilitySettingsCard />
 
       <SchoolSupportAccessCard />
 

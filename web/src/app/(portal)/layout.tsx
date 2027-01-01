@@ -275,6 +275,24 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
   }, [unreadCount]);
 
   const roleConfig = getRoleWorkspaceConfig(user?.primary_role);
+  const [roleHiddenTabs, setRoleHiddenTabs] = useState<string[]>([]);
+
+  useEffect(() => {
+    if (!user?.primary_role) return;
+    const loadVis = () => {
+      apiRequest<{ visibility: Record<string, { hidden_tabs: string[] }> }>(
+        "/register/role-nav-visibility",
+      )
+        .then((res) => {
+          const h = res.visibility?.[user.primary_role]?.hidden_tabs ?? [];
+          setRoleHiddenTabs(Array.isArray(h) ? h : []);
+        })
+        .catch(() => setRoleHiddenTabs([]));
+    };
+    loadVis();
+    window.addEventListener("scholaos-role-visibility-updated", loadVis);
+    return () => window.removeEventListener("scholaos-role-visibility-updated", loadVis);
+  }, [user?.primary_role]);
   const workspaceRootPath = `/workspace/${roleConfig.routeSlug}`;
   const isStudent360Route = Boolean(
     pathname && pathname.startsWith(`${workspaceRootPath}/students/`),
@@ -302,9 +320,11 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
     roleConfig.navItems.find((n) => n.id === currentTabId) ?? roleConfig.navItems[0];
 
   const groupedNav = useMemo(() => {
+    const hiddenSet = new Set(roleHiddenTabs);
     const groups: Array<{ section: string; items: typeof roleConfig.navItems }> = [];
     for (const item of roleConfig.navItems) {
       if (item.id === "approvals" && !canApprove) continue;
+      if (hiddenSet.has(item.id)) continue;
       const last = groups[groups.length - 1];
       if (!last || last.section !== item.section) {
         groups.push({ section: item.section, items: [item] });
@@ -313,7 +333,7 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
       }
     }
     return groups;
-  }, [roleConfig.navItems, canApprove]);
+  }, [roleConfig.navItems, canApprove, roleHiddenTabs]);
 
   const navigateTo = (tabId: string) => {
     setActiveTab(tabId);
