@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { CloudExcelFeeSyncCard } from "@/components/admin/CloudExcelFeeSyncCard";
 import { FeeCollectionCounter } from "@/components/admin/FeeCollectionCounter";
+import { StudentFeeLedgerPanel } from "@/components/academics/StudentFeeLedgerPanel";
 import { apiRequest } from "@/lib/api-client";
 import { formatInr, formatInrWords } from "@/lib/format-money";
 import { notifyApprovalsChanged } from "@/lib/approvals-api";
@@ -34,8 +35,20 @@ export function AdminFeesSection({
   onOpenStudentLedger?: (studentId: string) => void;
 } = {}) {
   const [activeFeeTab, setActiveFeeTab] = useState<
-    "invoices" | "class_fee_structure" | "cloud_excel_sync"
+    "invoices" | "student_ledger" | "class_fee_structure" | "cloud_excel_sync"
   >("invoices");
+  const [ledgerStudentId, setLedgerStudentId] = useState("");
+  const [ledgerSearch, setLedgerSearch] = useState("");
+
+  const handleOpenLedger = useCallback(
+    (sid: string) => {
+      if (!sid) return;
+      setLedgerStudentId(sid);
+      setActiveFeeTab("student_ledger");
+      onOpenStudentLedger?.(sid);
+    },
+    [onOpenStudentLedger],
+  );
 
   const [invoices, setInvoices] = useState<
     Array<{
@@ -350,6 +363,18 @@ export function AdminFeesSection({
 
         <button
           type="button"
+          onClick={() => setActiveFeeTab("student_ledger")}
+          className={`inline-flex items-center gap-2 rounded-md border px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+            activeFeeTab === "student_ledger"
+              ? "border-blue-600 bg-blue-600 text-white"
+              : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+          }`}
+        >
+          <span>Student Fee Ledger</span>
+        </button>
+
+        <button
+          type="button"
           onClick={() => setActiveFeeTab("class_fee_structure")}
           className={`inline-flex items-center gap-2 rounded-md border px-3.5 py-1.5 text-xs font-semibold transition-colors ${
             activeFeeTab === "class_fee_structure"
@@ -403,7 +428,7 @@ export function AdminFeesSection({
             classes={classes}
             feeStructures={feeStructures}
             onCollected={() => void load()}
-            onOpenStudentLedger={onOpenStudentLedger}
+            onOpenStudentLedger={handleOpenLedger}
           />
 
           <div className="grid gap-4 lg:grid-cols-3">
@@ -605,6 +630,73 @@ export function AdminFeesSection({
             </Card>
           </div>
         </>
+      ) : activeFeeTab === "student_ledger" ? (
+        <div className="space-y-4">
+          <Card className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">Select Student for Fee Ledger</h3>
+                <p className="text-xs text-slate-500">
+                  Search any student by name, father name, admission no, or phone.
+                </p>
+              </div>
+              <input
+                type="text"
+                value={ledgerSearch}
+                onChange={(e) => setLedgerSearch(e.target.value)}
+                placeholder="Search student, father, adm no, phone..."
+                className="w-72 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs"
+              />
+            </div>
+            <div className="max-h-56 overflow-y-auto rounded-lg border border-slate-200">
+              {students
+                .filter((s) => {
+                  const q = ledgerSearch.trim().toLowerCase();
+                  if (!q) return true;
+                  return (
+                    s.full_name.toLowerCase().includes(q) ||
+                    (s.father_name || "").toLowerCase().includes(q) ||
+                    (s.admission_no || "").toLowerCase().includes(q) ||
+                    (s.phone || "").toLowerCase().includes(q)
+                  );
+                })
+                .slice(0, 40)
+                .map((s) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => setLedgerStudentId(s.id)}
+                    className={`flex w-full items-center justify-between border-b border-slate-100 px-3 py-2 text-left text-xs hover:bg-blue-50 last:border-b-0 ${
+                      ledgerStudentId === s.id ? "bg-blue-50 font-bold text-blue-900" : ""
+                    }`}
+                  >
+                    <span>
+                      {s.full_name}
+                      {s.father_name ? (
+                        <span className="ml-1.5 font-normal text-slate-500">
+                          • {s.father_name}
+                        </span>
+                      ) : null}
+                    </span>
+                    <span className="font-mono text-[11px] text-slate-500">
+                      {s.admission_no}
+                      {s.phone ? ` • ${s.phone}` : ""}
+                    </span>
+                  </button>
+                ))}
+            </div>
+          </Card>
+          {ledgerStudentId ? (
+            <StudentFeeLedgerPanel key={ledgerStudentId} studentId={ledgerStudentId} />
+          ) : (
+            <Card>
+              <p className="py-6 text-center text-xs text-slate-500">
+                Select a student above to view their full fee ledger, installments &amp; WhatsApp
+                reminder.
+              </p>
+            </Card>
+          )}
+        </div>
       ) : activeFeeTab === "cloud_excel_sync" ? (
         <CloudExcelFeeSyncCard onSynced={() => void load()} />
       ) : (

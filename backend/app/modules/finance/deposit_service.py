@@ -194,11 +194,53 @@ async def get_student_deposit_summary(
         fs_rows = [(r[0], r[1]) for r in rows]
 
     available_types = sorted({fs.student_type for fs, _ in fs_rows if fs.student_type})
+
+    # Pre-load invoices & Excel-synced ledger record to auto-detect NEW vs OLD student
+    inv_rows = (
+        (
+            await session.execute(
+                select(Invoice)
+                .where(
+                    Invoice.school_id == school_id,
+                    Invoice.student_id == student_id,
+                    Invoice.status != "voided",
+                )
+                .order_by(Invoice.created_at.asc())
+            )
+        )
+        .scalars()
+        .all()
+    )
+    settings_row = await _ensure_school_settings(session, school_id)
+    all_ledgers = dict((settings_row.notification_defaults or {}).get(LEDGER_KEY) or {})
+    ledger_rec = dict(all_ledgers.get(str(student_id)) or {})
+    ledger_adm = _q2(ledger_rec.get("admission_fee"))
+    ledger_new_flag = str(ledger_rec.get("student_type") or "").strip().lower()
+    existing_inv_subtotal_probe = _q2(sum((_q2(i.subtotal) for i in inv_rows), ZERO))
+
+    new_type = next((t for t in available_types if "new" in t.lower()), None)
+    old_type = next((t for t in available_types if "old" in t.lower()), None)
+
     chosen_type = ""
     if student_type and student_type.strip() in available_types:
         chosen_type = student_type.strip()
-    elif "Old Student" in available_types:
-        chosen_type = "Old Student"
+    elif new_type and (ledger_adm > ZERO or "new" in ledger_new_flag):
+        chosen_type = new_type
+    elif old_type and "old" in ledger_new_flag:
+        chosen_type = old_type
+    elif new_type and old_type and existing_inv_subtotal_probe > ZERO:
+        new_tot = _q2(
+            sum((_q2(fs.amount) for fs, _ in fs_rows if fs.student_type == new_type), ZERO)
+        )
+        old_tot = _q2(
+            sum((_q2(fs.amount) for fs, _ in fs_rows if fs.student_type == old_type), ZERO)
+        )
+        if new_tot > old_tot and existing_inv_subtotal_probe == new_tot:
+            chosen_type = new_type
+        else:
+            chosen_type = old_type
+    elif old_type:
+        chosen_type = old_type
     elif available_types:
         chosen_type = available_types[0]
 
@@ -232,34 +274,23 @@ async def get_student_deposit_summary(
 
     # Auto-derive Admission Fee for New Student when no separate Admission head is uploaded
     # e.g. New Student ₹18,000 vs Old Student ₹15,000 -> Admission ₹3,000, Tuition ₹15,000
-    if adm_target == ZERO and "new" in chosen_type.lower():
-        old_type = next((t for t in available_types if "old" in t.lower()), None)
-        if old_type:
-            old_total = _q2(
-                sum(
-                    (_q2(fs.amount) for fs, _ in fs_rows if fs.student_type == old_type),
-                    ZERO,
-                )
-            )
-            if ZERO < old_total < structure_total:
-                adm_target = _q2(structure_total - old_total)
-                tuition_target = _q2(max(ZERO, old_total - transport_target))
-
-    inv_rows = (
-        (
-            await session.execute(
-                select(Invoice)
-                .where(
-                    Invoice.school_id == school_id,
-                    Invoice.student_id == student_id,
-                    Invoice.status != "voided",
-                )
-                .order_by(Invoice.created_at.asc())
+    if adm_target == ZERO and "new" in chosen_type.lower() and old_type:
+        old_total = _q2(
+            sum(
+                (_q2(fs.amount) for fs, _ in fs_rows if fs.student_type == old_type),
+                ZERO,
             )
         )
-        .scalars()
-        .all()
-    )
+        if ZERO < old_total < structure_total:
+            adm_target = _q2(structure_total - old_total)
+            tuition_target = _q2(max(ZERO, old_total - transport_target))
+
+    # If Excel sync recorded explicit Transport fee for this student, include it
+    ledger_transport = _q2(ledger_rec.get("transport_fee"))
+    if transport_target == ZERO and ledger_transport > ZERO:
+        transport_target = ledger_transport
+        structure_total = _q2(adm_target + tuition_target + transport_target)
+
     pmt_rows = (
         (
             await session.execute(

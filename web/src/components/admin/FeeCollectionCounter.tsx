@@ -89,7 +89,10 @@ export function FeeCollectionCounter({
   const schoolBranding = useSchoolBranding();
   const [sessions, setSessions] = useState<AcademicSessionItem[]>([]);
   const [sections, setSections] = useState<SectionItem[]>([]);
+  const [allStudents, setAllStudents] = useState<StudentItem[]>([]);
   const [students, setStudents] = useState<StudentItem[]>([]);
+  const [quickSearch, setQuickSearch] = useState("");
+  const [showSearchResults, setShowSearchResults] = useState(false);
 
   const [sessionId, setSessionId] = useState("");
   const [classId, setClassId] = useState("");
@@ -113,15 +116,36 @@ export function FeeCollectionCounter({
   const [receipt, setReceipt] = useState<DepositReceipt | null>(null);
 
   useEffect(() => {
-    Promise.all([listAcademicSessions().catch(() => []), listSections().catch(() => [])]).then(
-      ([sess, secs]) => {
-        setSessions(sess);
-        setSections(secs);
-        const active = sess.find((s) => s.is_active) ?? sess[0];
-        if (active) setSessionId(active.id);
-      },
-    );
+    Promise.all([
+      listAcademicSessions().catch(() => []),
+      listSections().catch(() => []),
+      listStudents().catch(() => []),
+    ]).then(([sess, secs, allSt]) => {
+      setSessions(sess);
+      setSections(secs);
+      setAllStudents(
+        [...allSt]
+          .filter((s) => s.status === "active" || !s.status)
+          .sort((a, b) => a.full_name.localeCompare(b.full_name)),
+      );
+      const active = sess.find((s) => s.is_active) ?? sess[0];
+      if (active) setSessionId(active.id);
+    });
   }, []);
+
+  const searchMatches = useMemo(() => {
+    const q = quickSearch.trim().toLowerCase();
+    if (!q) return [];
+    return allStudents
+      .filter(
+        (s) =>
+          s.full_name.toLowerCase().includes(q) ||
+          (s.father_name || "").toLowerCase().includes(q) ||
+          (s.admission_no || "").toLowerCase().includes(q) ||
+          (s.phone || "").toLowerCase().includes(q),
+      )
+      .slice(0, 12);
+  }, [allStudents, quickSearch]);
 
   const classSections = useMemo(
     () =>
@@ -183,7 +207,10 @@ export function FeeCollectionCounter({
     }
   }, [studentId, sessionId, loadSummary]);
 
-  const selectedStudent = students.find((s) => s.id === studentId) ?? null;
+  const selectedStudent =
+    students.find((s) => s.id === studentId) ??
+    allStudents.find((s) => s.id === studentId) ??
+    null;
 
   // Live waterfall calculation: 1. Admission -> 2. Tuition+Transport -> 3. Miscellaneous
   const depositVal = num(depositAmount);
@@ -236,6 +263,8 @@ export function FeeCollectionCounter({
     setSectionId("");
     setStudentId("");
     setStudentType("");
+    setQuickSearch("");
+    setShowSearchResults(false);
     setSummary(null);
     setDepositAmount("");
     setDiscountAmount("");
@@ -381,7 +410,58 @@ export function FeeCollectionCounter({
       ) : null}
 
       <form onSubmit={handleSubmit} className="space-y-4">
-        {/* Step 1: Select Student */}
+        {/* Quick Search Student (No manual class/section selection required) */}
+        <div className="relative">
+          <label className={labelCls} htmlFor="fc-quick-search">
+            Quick Search Student (Name, Father Name, Adm No, or Phone)
+          </label>
+          <input
+            id="fc-quick-search"
+            type="text"
+            className={fieldCls}
+            value={quickSearch}
+            onFocus={() => setShowSearchResults(true)}
+            onChange={(e) => {
+              setQuickSearch(e.target.value);
+              setShowSearchResults(true);
+            }}
+            placeholder="Type student name, father name, admission no, or phone..."
+          />
+          {showSearchResults && searchMatches.length > 0 ? (
+            <div className="absolute z-30 mt-1 max-h-60 w-full overflow-y-auto rounded-lg border border-slate-200 bg-white shadow-lg">
+              {searchMatches.map((s) => {
+                const guard = (s.father_name || s.mother_name || "").trim();
+                return (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => {
+                      setStudentId(s.id);
+                      setQuickSearch(
+                        `${s.full_name} (${guard ? `${guard} • ` : ""}${s.admission_no})`,
+                      );
+                      setShowSearchResults(false);
+                    }}
+                    className="flex w-full items-center justify-between border-b border-slate-100 px-3 py-2 text-left text-xs hover:bg-blue-50 last:border-b-0"
+                  >
+                    <span className="font-semibold text-slate-900">
+                      {s.full_name}
+                      {guard ? (
+                        <span className="ml-1.5 font-normal text-slate-500">• {guard}</span>
+                      ) : null}
+                    </span>
+                    <span className="font-mono text-[11px] text-slate-500">
+                      {s.admission_no}
+                      {s.phone ? ` • ${s.phone}` : ""}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
+        </div>
+
+        {/* Optional Class / Section / Student Dropdowns */}
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div>
             <label className={labelCls} htmlFor="fc-session">
@@ -485,23 +565,10 @@ export function FeeCollectionCounter({
                       ? "From Existing Invoice"
                       : "No Fee Structure Uploaded"}
                 </span>
-                {summary.available_student_types.length > 1 ? (
-                  <select
-                    aria-label="Student Fee Type"
-                    value={studentType}
-                    onChange={(e) => {
-                      const next = e.target.value;
-                      setStudentType(next);
-                      void loadSummary(studentId, sessionId, next);
-                    }}
-                    className="rounded border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-800"
-                  >
-                    {summary.available_student_types.map((t) => (
-                      <option key={t} value={t}>
-                        {t}
-                      </option>
-                    ))}
-                  </select>
+                {summary.student_type ? (
+                  <span className="rounded bg-slate-200 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
+                    {summary.student_type} (Auto)
+                  </span>
                 ) : null}
               </div>
             </div>
