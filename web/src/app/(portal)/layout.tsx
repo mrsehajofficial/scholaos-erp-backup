@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  Activity,
   Award,
   BarChart3,
   Bell,
@@ -72,6 +73,7 @@ const NAV_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   support_access: KeyRound,
   platform_console: Building2,
   dashboard: LayoutDashboard,
+  recent_activities: Activity,
   ai_assistant: Sparkles,
   approvals: ClipboardCheck,
   security_forensics: ShieldAlert,

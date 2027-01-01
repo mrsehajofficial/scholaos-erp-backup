@@ -1,8 +1,7 @@
 "use client";
 
 import { OnboardingChecklist } from "@/components/admin/OnboardingChecklist";
-import { ArrowRight, Calendar, Sparkles } from "lucide-react";
-import { useRouter } from "next/navigation";
+import { Calendar, Sparkles } from "lucide-react";
 import React, { useEffect, useState } from "react";
 import {
   AreaChartCard,
@@ -11,10 +10,8 @@ import {
   GroupedBarChartCard,
   LineChartCard,
 } from "@/components/charts/Charts";
-import { Alert, Badge, Card, PageHeader, StatCard } from "@/components/ui/primitives";
+import { Alert, Card, PageHeader, StatCard } from "@/components/ui/primitives";
 import { apiRequest } from "@/lib/api-client";
-import { useAuth } from "@/lib/auth-context";
-import { getRoleWorkspaceConfig } from "@/lib/roles";
 
 interface DashboardPayload {
   date: string;
@@ -120,9 +117,6 @@ function SectionHeading({ title, subtitle }: { title: string; subtitle?: string 
 }
 
 export function AdminDashboard({ onNavigate }: { onNavigate: (tab: string) => void }) {
-  const { user } = useAuth();
-  const router = useRouter();
-  const routeSlug = getRoleWorkspaceConfig(user?.primary_role).routeSlug;
 
   const [data, setData] = useState<DashboardPayload | null>(null);
   const [sessions, setSessions] = useState<Array<{ id: string; name: string }>>([]);
@@ -425,119 +419,6 @@ export function AdminDashboard({ onNavigate }: { onNavigate: (tab: string) => vo
             }))}
             emptyMessage="No active staff profiles yet."
           />
-        </div>
-      </div>
-
-      {/* Section 4: Recent Operational Feeds */}
-      <div className="space-y-2.5">
-        <SectionHeading title="Recent Institutional Activity" />
-        <div className="grid gap-4 lg:grid-cols-3">
-          <Card className="space-y-3">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
-              <h3 className="text-sm font-bold tracking-tight text-slate-900">
-                Recent Admissions
-              </h3>
-              <button
-                type="button"
-                onClick={() => onNavigate("students")}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700"
-              >
-                <span>Directory</span>
-                <ArrowRight className="h-3 w-3" />
-              </button>
-            </div>
-            {(data?.recent_admissions ?? []).length === 0 ? (
-              <p className="py-6 text-center text-xs text-slate-500">
-                No recent student admissions recorded.
-              </p>
-            ) : (
-              <ul className="divide-y divide-slate-100 text-xs">
-                {data!.recent_admissions.map((s) => (
-                  <li key={s.id} className="flex items-center justify-between py-2.5">
-                    <div className="min-w-0">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          router.push(`/workspace/${routeSlug}/students/${s.id}`)
-                        }
-                        className="truncate font-semibold text-slate-900 hover:text-blue-600 hover:underline"
-                      >
-                        {s.full_name}
-                      </button>
-                      <p className="font-mono text-[11px] text-slate-500">Adm #{s.admission_no}</p>
-                    </div>
-                    <Badge tone="neutral">{s.admission_date}</Badge>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Card>
-
-          <Card className="space-y-3">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
-              <h3 className="text-sm font-bold tracking-tight text-slate-900">
-                Recent Fee Receipts
-              </h3>
-              <button
-                type="button"
-                onClick={() => onNavigate("fees")}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700"
-              >
-                <span>Fee Ledger</span>
-                <ArrowRight className="h-3 w-3" />
-              </button>
-            </div>
-            {(data?.finance.recent_payments ?? []).length === 0 ? (
-              <p className="py-6 text-center text-xs text-slate-500">
-                No fee receipts recorded yet.
-              </p>
-            ) : (
-              <ul className="divide-y divide-slate-100 text-xs">
-                {data!.finance.recent_payments.map((p) => (
-                  <li key={p.id} className="flex items-center justify-between py-2.5">
-                    <div>
-                      <p className="font-semibold text-slate-900">{p.student_name}</p>
-                      <p className="font-mono text-[11px] text-slate-500">{p.receipt_number}</p>
-                    </div>
-                    <Badge tone="green">{formatInr(p.amount)}</Badge>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Card>
-
-          <Card className="space-y-3">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
-              <h3 className="text-sm font-bold tracking-tight text-slate-900">
-                Upcoming Examinations
-              </h3>
-              <button
-                type="button"
-                onClick={() => onNavigate("examination")}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700"
-              >
-                <span>Examinations</span>
-                <ArrowRight className="h-3 w-3" />
-              </button>
-            </div>
-            {(data?.upcoming_examinations ?? []).length === 0 ? (
-              <p className="py-6 text-center text-xs text-slate-500">
-                No upcoming assessments scheduled.
-              </p>
-            ) : (
-              <ul className="divide-y divide-slate-100 text-xs">
-                {data!.upcoming_examinations.map((ex) => (
-                  <li key={ex.id} className="flex items-center justify-between py-2.5">
-                    <div>
-                      <p className="font-semibold text-slate-900">{ex.name}</p>
-                      <p className="text-[11px] text-slate-500">Max Marks: {ex.max_marks}</p>
-                    </div>
-                    <Badge tone="blue">{ex.assessment_date}</Badge>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Card>
         </div>
       </div>
     </div>

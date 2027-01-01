@@ -15,6 +15,7 @@ export interface RoleWorkspaceConfig {
 
 const ADMIN_NAV: RoleNavItem[] = [
   { id: "dashboard", label: "Dashboard", section: "Overview" },
+  { id: "recent_activities", label: "Recent Activities", section: "Overview" },
   { id: "calendar", label: "School Calendar", section: "Overview" },
   { id: "ai_assistant", label: "AI Assistant", section: "Overview" },
   { id: "approvals", label: "Approvals", section: "Overview" },

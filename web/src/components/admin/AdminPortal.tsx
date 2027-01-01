@@ -12,6 +12,7 @@ import { PrintingRegisterSection } from "@/components/register/PrintingRegisterS
 import { QuestionPaperSection } from "@/components/register/QuestionPaperSection";
 import { AdminApprovalsSection } from "@/components/admin/AdminApprovalsSection";
 import { AdminDashboard } from "@/components/admin/AdminDashboard";
+import { RecentActivitiesSection } from "@/components/admin/RecentActivitiesSection";
 import { AIAssistantWorkspace } from "@/components/ai/AIAssistantWorkspace";
 import { AdminReportsSection } from "@/components/admin/AdminReportsSection";
 import { AdminFeesSection } from "@/components/admin/AdminFeesSection";
@@ -121,6 +122,8 @@ export function AdminPortal({
         return <AdminDashboard onNavigate={onNavigate} />;
       }
       return <SuperAdminForensicsPanel />;
+    case "recent_activities":
+      return <RecentActivitiesSection onNavigate={onNavigate} />;
     case "approvals":
       if (!canManageAdmins) {
         return <AdminDashboard onNavigate={onNavigate} />;
