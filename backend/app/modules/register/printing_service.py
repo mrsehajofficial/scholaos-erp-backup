@@ -85,6 +85,15 @@ def _can_manage_status(principal: AuthPrincipal) -> bool:
     return bool(principal.user.is_platform_admin or principal.user.primary_role in ADMIN_ROLES)
 
 
+def _owns_printing_entry(principal: AuthPrincipal, entry: dict[str, Any]) -> bool:
+    uid = str(principal.user.id)
+    if str(entry.get("created_by_user_id") or "") == uid:
+        return True
+    my_name = (principal.user.full_name or "").strip().lower()
+    entry_teacher = str(entry.get("teacher_name") or "").strip().lower()
+    return bool(my_name and entry_teacher and my_name == entry_teacher)
+
+
 async def list_printing_requests(
     session: AsyncSession,
     principal: AuthPrincipal,
@@ -93,10 +102,14 @@ async def list_printing_requests(
     q: str | None = None,
 ) -> dict[str, Any]:
     school_id = _require_staff(principal)
+    can_manage = _can_manage_status(principal)
     settings_row = (
         await session.execute(select(SchoolSettings).where(SchoolSettings.school_id == school_id))
     ).scalar_one_or_none()
     all_entries = _read_entries(settings_row)
+    # Teachers only see their own printing requests (never other teachers')
+    if not can_manage:
+        all_entries = [e for e in all_entries if _owns_printing_entry(principal, e)]
 
     # Sort newest first (by created_at desc)
     all_entries.sort(key=lambda e: str(e.get("created_at") or ""), reverse=True)
@@ -340,6 +353,12 @@ async def upload_printing_pdf(
             title="Entry Not Found",
             detail="Printing register entry was not found.",
         )
+    if not _can_manage_status(principal) and not _owns_printing_entry(principal, target):
+        raise AppError(
+            status_code=status.HTTP_403_FORBIDDEN,
+            title="Permission Denied",
+            detail="You can only access your own printing requests.",
+        )
     if target.get("status") == "handed_over":
         raise AppError(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -416,6 +435,12 @@ async def get_printing_pdf_file(
             status_code=status.HTTP_404_NOT_FOUND,
             title="Entry Not Found",
             detail="Printing register entry was not found.",
+        )
+    if not _can_manage_status(principal) and not _owns_printing_entry(principal, target):
+        raise AppError(
+            status_code=status.HTTP_403_FORBIDDEN,
+            title="Permission Denied",
+            detail="You can only view or download files from your own printing requests.",
         )
     attachments = list(target.get("attachments") or [])
     if attachments:
