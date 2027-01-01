@@ -316,20 +316,76 @@ html[data-theme]:not([data-theme="classic"]) body {
   background: var(--theme-bg) fixed !important;
 }
 
-html[data-theme]:not([data-theme="classic"]) aside {
-  background: var(--theme-sidebar) !important;
+/* Override inner bg-white wrappers inside the colored sidebar */
+html[data-theme]:not([data-theme="classic"]) aside,
+html[data-ui-mode="simple"] aside {
+  background: var(--theme-sidebar, linear-gradient(180deg, #1d63dc 0%, #2563eb 60%, #1e40af 100%)) !important;
   border-color: transparent !important;
   color: #ffffff !important;
 }
 
-html[data-theme]:not([data-theme="classic"]) aside a,
-html[data-theme]:not([data-theme="classic"]) aside button {
-  color: rgba(255, 255, 255, 0.94);
+html[data-theme]:not([data-theme="classic"]) aside > div,
+html[data-theme]:not([data-theme="classic"]) aside > div > div,
+html[data-ui-mode="simple"] aside > div,
+html[data-ui-mode="simple"] aside > div > div {
+  background: transparent !important;
 }
 
+html[data-theme]:not([data-theme="classic"]) aside .border-b,
+html[data-theme]:not([data-theme="classic"]) aside .border-t,
+html[data-ui-mode="simple"] aside .border-b,
+html[data-ui-mode="simple"] aside .border-t {
+  border-color: rgba(255, 255, 255, 0.2) !important;
+}
+
+/* Brand header & footer text always crisp white on colored sidebar */
 html[data-theme]:not([data-theme="classic"]) aside p,
-html[data-theme]:not([data-theme="classic"]) aside span {
-  color: inherit;
+html[data-theme]:not([data-theme="classic"]) aside span,
+html[data-theme]:not([data-theme="classic"]) aside button,
+html[data-theme]:not([data-theme="classic"]) aside a,
+html[data-ui-mode="simple"] aside p,
+html[data-ui-mode="simple"] aside span,
+html[data-ui-mode="simple"] aside button,
+html[data-ui-mode="simple"] aside a {
+  color: #ffffff;
+}
+
+html[data-theme]:not([data-theme="classic"]) aside .bg-white,
+html[data-ui-mode="simple"] aside .bg-white {
+  background-color: rgba(255, 255, 255, 0.16) !important;
+}
+
+/* Original Mode + Fancy Theme: clean translucent hover/active nav items */
+html[data-theme]:not([data-theme="classic"]):not([data-ui-mode="simple"]) aside nav button,
+html[data-theme]:not([data-theme="classic"]):not([data-ui-mode="simple"]) aside nav a {
+  color: rgba(255, 255, 255, 0.92) !important;
+}
+html[data-theme]:not([data-theme="classic"]):not([data-ui-mode="simple"]) aside nav button:hover,
+html[data-theme]:not([data-theme="classic"]):not([data-ui-mode="simple"]) aside nav a:hover {
+  background: rgba(255, 255, 255, 0.16) !important;
+  color: #ffffff !important;
+}
+html[data-theme]:not([data-theme="classic"]):not([data-ui-mode="simple"]) aside nav button.bg-blue-50,
+html[data-theme]:not([data-theme="classic"]):not([data-ui-mode="simple"]) aside nav a.bg-blue-50,
+html[data-theme]:not([data-theme="classic"]):not([data-ui-mode="simple"]) aside nav button[aria-current="page"],
+html[data-theme]:not([data-theme="classic"]):not([data-ui-mode="simple"]) aside nav a[aria-current="page"] {
+  background: #ffffff !important;
+  color: var(--mc-1, #1d4ed8) !important;
+  font-weight: 700 !important;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.18) !important;
+}
+html[data-theme]:not([data-theme="classic"]):not([data-ui-mode="simple"]) aside nav button.bg-blue-50 svg,
+html[data-theme]:not([data-theme="classic"]):not([data-ui-mode="simple"]) aside nav button[aria-current="page"] svg,
+html[data-theme]:not([data-theme="classic"]):not([data-ui-mode="simple"]) aside nav button.bg-blue-50 span,
+html[data-theme]:not([data-theme="classic"]):not([data-ui-mode="simple"]) aside nav button[aria-current="page"] span {
+  color: var(--mc-1, #1d4ed8) !important;
+}
+
+/* Keep user card / sign-out at bottom crisp & readable on colored sidebar */
+html[data-theme]:not([data-theme="classic"]) aside .bg-slate-50,
+html[data-ui-mode="simple"] aside .bg-slate-50 {
+  background-color: rgba(255, 255, 255, 0.14) !important;
+  border-color: rgba(255, 255, 255, 0.22) !important;
 }
 
 html[data-theme]:not([data-theme="classic"]) header {
@@ -348,7 +404,7 @@ html[data-theme]:not([data-theme="classic"]) button.bg-slate-900 {
   border-color: transparent !important;
 }
 
-/* Multi-color cycling stat card numbers when a fancy theme is active */
+/* Multi-color cycling stat card numbers & icons when a fancy theme is active */
 html[data-theme]:not([data-theme="classic"]) .grid > *:nth-child(6n + 1) .text-2xl,
 html[data-theme]:not([data-theme="classic"]) .grid > *:nth-child(6n + 1) .text-xl {
   color: var(--mc-1) !important;
@@ -374,11 +430,9 @@ html[data-theme]:not([data-theme="classic"]) .grid > *:nth-child(6n) .text-xl {
   color: var(--mc-6) !important;
 }
 
-/* ── Simple UI Mode (inspired by clean pill-sidebar + colorful rounded card layout) ── */
+/* ── Simple UI Mode (matches reference: bold colored sidebar + header, white pill buttons, multi-color floating cards) ── */
 html[data-ui-mode="simple"] aside {
-  background: var(--theme-sidebar, linear-gradient(180deg, #1d63dc 0%, #2563eb 60%, #1e40af 100%)) !important;
-  border-right: none !important;
-  box-shadow: 4px 0 20px rgba(15, 23, 42, 0.1);
+  box-shadow: 4px 0 22px rgba(15, 23, 42, 0.14);
 }
 
 html[data-ui-mode="simple"] aside nav {
@@ -394,27 +448,59 @@ html[data-ui-mode="simple"] aside nav a {
   color: #0f172a !important;
   border-radius: 12px !important;
   padding: 0.72rem 0.9rem !important;
-  font-size: 0.9rem !important;
+  font-size: 0.875rem !important;
   font-weight: 700 !important;
-  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.1) !important;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.14) !important;
   border: none !important;
   transition: transform 120ms ease, box-shadow 120ms ease;
+}
+
+html[data-ui-mode="simple"] aside nav button span,
+html[data-ui-mode="simple"] aside nav a span,
+html[data-ui-mode="simple"] aside nav button svg,
+html[data-ui-mode="simple"] aside nav a svg {
+  color: #0f172a !important;
 }
 
 html[data-ui-mode="simple"] aside nav button:hover,
 html[data-ui-mode="simple"] aside nav a:hover {
   transform: translateY(-1px);
-  box-shadow: 0 5px 12px rgba(15, 23, 42, 0.16) !important;
+  box-shadow: 0 5px 14px rgba(15, 23, 42, 0.2) !important;
 }
 
 html[data-ui-mode="simple"] aside nav button[aria-current="page"],
 html[data-ui-mode="simple"] aside nav a[aria-current="page"],
 html[data-ui-mode="simple"] aside nav button.bg-blue-50,
 html[data-ui-mode="simple"] aside nav button.bg-blue-600 {
-  background: rgba(255, 255, 255, 0.2) !important;
+  background: rgba(255, 255, 255, 0.22) !important;
   color: #ffffff !important;
-  border: 1.5px solid rgba(255, 255, 255, 0.55) !important;
-  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.18) !important;
+  border: 1.5px solid rgba(255, 255, 255, 0.65) !important;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.22) !important;
+}
+
+html[data-ui-mode="simple"] aside nav button[aria-current="page"] span,
+html[data-ui-mode="simple"] aside nav button.bg-blue-50 span,
+html[data-ui-mode="simple"] aside nav button[aria-current="page"] svg,
+html[data-ui-mode="simple"] aside nav button.bg-blue-50 svg {
+  color: #ffffff !important;
+}
+
+/* Vibrant colored top header bar in Simple UI Mode (matching reference screenshot) */
+html[data-ui-mode="simple"] header {
+  background: var(--theme-sidebar, linear-gradient(90deg, #1d63dc 0%, #3b82f6 55%, #2563eb 100%)) !important;
+  border-bottom: none !important;
+  box-shadow: 0 3px 14px rgba(15, 23, 42, 0.12) !important;
+  color: #ffffff !important;
+}
+
+html[data-ui-mode="simple"] header * {
+  color: #ffffff !important;
+}
+
+html[data-ui-mode="simple"] header button {
+  background-color: rgba(255, 255, 255, 0.16) !important;
+  border-color: rgba(255, 255, 255, 0.3) !important;
+  color: #ffffff !important;
 }
 
 html[data-ui-mode="simple"] main {
@@ -427,30 +513,37 @@ html[data-ui-mode="simple"] main .rounded-xl {
 }
 
 html[data-ui-mode="simple"] main .border {
-  box-shadow: 0 3px 14px rgba(15, 23, 42, 0.05);
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.06);
 }
 
+/* Multi-color cycling stat numbers & card icons in Simple UI Mode */
 html[data-ui-mode="simple"] .grid > *:nth-child(6n + 1) .text-2xl,
-html[data-ui-mode="simple"] .grid > *:nth-child(6n + 1) .text-xl {
+html[data-ui-mode="simple"] .grid > *:nth-child(6n + 1) .text-xl,
+html[data-ui-mode="simple"] main .grid > *:nth-child(6n + 1) > svg:first-child {
   color: var(--mc-1, #2563eb) !important;
 }
 html[data-ui-mode="simple"] .grid > *:nth-child(6n + 2) .text-2xl,
-html[data-ui-mode="simple"] .grid > *:nth-child(6n + 2) .text-xl {
+html[data-ui-mode="simple"] .grid > *:nth-child(6n + 2) .text-xl,
+html[data-ui-mode="simple"] main .grid > *:nth-child(6n + 2) > svg:first-child {
   color: var(--mc-2, #4f46e5) !important;
 }
 html[data-ui-mode="simple"] .grid > *:nth-child(6n + 3) .text-2xl,
-html[data-ui-mode="simple"] .grid > *:nth-child(6n + 3) .text-xl {
+html[data-ui-mode="simple"] .grid > *:nth-child(6n + 3) .text-xl,
+html[data-ui-mode="simple"] main .grid > *:nth-child(6n + 3) > svg:first-child {
   color: var(--mc-3, #db2777) !important;
 }
 html[data-ui-mode="simple"] .grid > *:nth-child(6n + 4) .text-2xl,
-html[data-ui-mode="simple"] .grid > *:nth-child(6n + 4) .text-xl {
+html[data-ui-mode="simple"] .grid > *:nth-child(6n + 4) .text-xl,
+html[data-ui-mode="simple"] main .grid > *:nth-child(6n + 4) > svg:first-child {
   color: var(--mc-4, #9333ea) !important;
 }
 html[data-ui-mode="simple"] .grid > *:nth-child(6n + 5) .text-2xl,
-html[data-ui-mode="simple"] .grid > *:nth-child(6n + 5) .text-xl {
+html[data-ui-mode="simple"] .grid > *:nth-child(6n + 5) .text-xl,
+html[data-ui-mode="simple"] main .grid > *:nth-child(6n + 5) > svg:first-child {
   color: var(--mc-5, #d97706) !important;
 }
 html[data-ui-mode="simple"] .grid > *:nth-child(6n) .text-2xl,
-html[data-ui-mode="simple"] .grid > *:nth-child(6n) .text-xl {
+html[data-ui-mode="simple"] .grid > *:nth-child(6n) .text-xl,
+html[data-ui-mode="simple"] main .grid > *:nth-child(6n) > svg:first-child {
   color: var(--mc-6, #16a34a) !important;
 }
