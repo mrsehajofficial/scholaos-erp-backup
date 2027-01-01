@@ -2,7 +2,7 @@
 
 import { receiptBranding, useSchoolBranding } from "@/lib/school-branding";
 import { ArrowUpRight, BookOpenText } from "lucide-react";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, Button, Card } from "@/components/ui/primitives";
 import { apiRequest } from "@/lib/api-client";
 import {
@@ -16,23 +16,33 @@ import {
 import type { ClassFeeStructureItem, FeeClassOption } from "@/lib/phase6-api";
 import { openLandscapeReceiptWindow } from "@/lib/receipt-print";
 
-const SESSION_MONTHS = [
-  "April", "May", "June", "July", "August", "September",
-  "October", "November", "December", "January", "February", "March",
-];
+interface DepositSummary {
+  student_id: string;
+  student_name: string;
+  admission_no: string;
+  father_name: string;
+  phone: string;
+  class_label: string;
+  session_id: string;
+  session_name: string;
+  source: "fee_structure" | "existing_invoices" | "none";
+  student_type: string;
+  available_student_types: string[];
+  admission_fee_target: string;
+  tuition_fee_target: string;
+  transport_fee_target: string;
+  tuition_transport_target: string;
+  total_fee: string;
+  existing_discount: string;
+  net_fee: string;
+  already_paid: string;
+  allocated_admission: string;
+  allocated_tuition_transport: string;
+  allocated_misc: string;
+  pending_balance: string;
+}
 
-const FEE_CATEGORIES = [
-  "Admission Fee",
-  "Tuition Fee",
-  "Transport Fee",
-  "Miscellaneous Fee",
-  "Exam Fee",
-  "Annual Charges",
-  "Uniform / Books",
-  "Other",
-] as const;
-
-interface QuickCollectReceipt {
+interface DepositReceipt {
   receipt_number: string;
   invoice_number: string;
   student_id?: string;
@@ -42,6 +52,7 @@ interface QuickCollectReceipt {
   description: string;
   amount: string;
   misc_amount?: string;
+  discount_amount?: string;
   payment_method: string;
   cheque_no: string;
   paid_at: string;
@@ -54,19 +65,23 @@ const fieldCls =
   "w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-1 focus:ring-blue-600 disabled:bg-slate-100 disabled:text-slate-400";
 const labelCls = "mb-1 block text-xs font-semibold text-slate-700";
 
-function inr(v: number | string) {
-  return `₹${Number(v || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+function num(v: number | string | null | undefined) {
+  const n = Number(v ?? 0);
+  return Number.isFinite(n) && n >= 0 ? n : 0;
+}
+
+function inr(v: number | string | null | undefined) {
+  return `₹${num(v).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 }
 
 export function FeeCollectionCounter({
   classes,
-  feeStructures,
   schoolName,
   onCollected,
   onOpenStudentLedger,
 }: {
   classes: FeeClassOption[];
-  feeStructures: ClassFeeStructureItem[];
+  feeStructures?: ClassFeeStructureItem[];
   schoolName?: string;
   onCollected?: () => void;
   onOpenStudentLedger?: (studentId: string) => void;
@@ -80,20 +95,20 @@ export function FeeCollectionCounter({
   const [classId, setClassId] = useState("");
   const [sectionId, setSectionId] = useState("");
   const [studentId, setStudentId] = useState("");
+  const [studentType, setStudentType] = useState("");
 
-  const [feeType, setFeeType] = useState<"monthly" | "random">("monthly");
-  const [feeCategory, setFeeCategory] = useState<string>("Tuition Fee");
-  const [months, setMonths] = useState<string[]>([]);
-  const [monthlyRate, setMonthlyRate] = useState("");
-  const [randomAmount, setRandomAmount] = useState("");
-  const [miscAmount, setMiscAmount] = useState("");
-  const [description, setDescription] = useState("");
+  const [summary, setSummary] = useState<DepositSummary | null>(null);
+  const [loadingSummary, setLoadingSummary] = useState(false);
+
+  const [depositAmount, setDepositAmount] = useState("");
+  const [discountAmount, setDiscountAmount] = useState("");
+  const [note, setNote] = useState("");
   const [method, setMethod] = useState<"cash" | "cheque">("cash");
   const [chequeNo, setChequeNo] = useState("");
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [receipt, setReceipt] = useState<QuickCollectReceipt | null>(null);
+  const [receipt, setReceipt] = useState<DepositReceipt | null>(null);
 
   useEffect(() => {
     Promise.all([listAcademicSessions().catch(() => []), listSections().catch(() => [])]).then(
@@ -116,6 +131,7 @@ export function FeeCollectionCounter({
 
   useEffect(() => {
     setStudentId("");
+    setSummary(null);
     setStudents([]);
     if (!sectionId) return;
     listStudents(sectionId)
@@ -129,47 +145,99 @@ export function FeeCollectionCounter({
       .catch(() => setStudents([]));
   }, [sectionId]);
 
-  // Auto-suggest monthly rate from Class Fee Structure (annual ÷ 12), still editable.
+  const loadSummary = useCallback(
+    async (sid: string, sessId: string, stType?: string) => {
+      if (!sid) {
+        setSummary(null);
+        return;
+      }
+      setLoadingSummary(true);
+      setError(null);
+      try {
+        const qs = new URLSearchParams({ student_id: sid });
+        if (sessId) qs.set("academic_session_id", sessId);
+        if (stType) qs.set("student_type", stType);
+        const res = await apiRequest<DepositSummary>(
+          `/finance/student-deposit-summary?${qs.toString()}`,
+        );
+        setSummary(res);
+        setStudentType(res.student_type || "");
+      } catch (err) {
+        setSummary(null);
+        setError(err instanceof Error ? err.message : "Could not load student fee structure.");
+      } finally {
+        setLoadingSummary(false);
+      }
+    },
+    [],
+  );
+
   useEffect(() => {
-    if (!classId) return;
-    const matches = feeStructures.filter(
-      (f) => f.class_id === classId && (!sessionId || f.academic_session_id === sessionId),
-    );
-    const pick =
-      matches.find((f) => f.student_type === "Old Student") ?? matches[0] ?? null;
-    setMonthlyRate(pick ? (Number(pick.amount) / 12).toFixed(0) : "");
-  }, [classId, sessionId, feeStructures]);
+    if (studentId) {
+      void loadSummary(studentId, sessionId);
+    } else {
+      setSummary(null);
+      setStudentType("");
+    }
+  }, [studentId, sessionId, loadSummary]);
 
   const selectedStudent = students.find((s) => s.id === studentId) ?? null;
-  const baseTotal =
-    feeType === "monthly"
-      ? Number(monthlyRate || 0) * months.length
-      : Number(randomAmount || 0);
-  const miscAmt = Math.max(0, Number(miscAmount || 0));
-  const total = baseTotal + miscAmt;
+
+  // Live waterfall calculation: 1. Admission -> 2. Tuition+Transport -> 3. Miscellaneous
+  const depositVal = num(depositAmount);
+  const discountVal = num(discountAmount);
+  const totalFee = num(summary?.total_fee);
+  const admTarget = num(summary?.admission_fee_target);
+  const existingDiscount = num(summary?.existing_discount);
+  const alreadyPaid = num(summary?.already_paid);
+
+  const preview = useMemo(() => {
+    const totalDiscount = existingDiscount + discountVal;
+    const netFee = Math.max(0, totalFee - totalDiscount);
+    const admCap = Math.min(admTarget, netFee);
+    const ttCap = Math.max(0, netFee - admCap);
+
+    const beforeAdm = Math.min(alreadyPaid, admCap);
+    const beforeTt = Math.min(Math.max(0, alreadyPaid - admCap), ttCap);
+    const beforeMisc = Math.max(0, alreadyPaid - netFee);
+
+    const newPaid = alreadyPaid + depositVal;
+    const afterAdm = Math.min(newPaid, admCap);
+    const afterTt = Math.min(Math.max(0, newPaid - admCap), ttCap);
+    const afterMisc = Math.max(0, newPaid - netFee);
+
+    return {
+      totalDiscount,
+      netFee,
+      admCap,
+      ttCap,
+      deltaAdm: Math.max(0, afterAdm - beforeAdm),
+      deltaTt: Math.max(0, afterTt - beforeTt),
+      deltaMisc: Math.max(0, afterMisc - beforeMisc),
+      afterAdm,
+      afterTt,
+      afterMisc,
+      newPaid,
+      pendingAfter: Math.max(0, netFee - newPaid),
+    };
+  }, [totalFee, admTarget, existingDiscount, alreadyPaid, depositVal, discountVal]);
 
   const canSubmit =
     !!sessionId &&
     !!studentId &&
-    total > 0 &&
-    (method === "cash" || chequeNo.trim().length > 0) &&
+    (depositVal > 0 || discountVal > 0) &&
+    (method === "cash" || depositVal <= 0 || chequeNo.trim().length > 0) &&
     !submitting;
-
-  function toggleMonth(m: string) {
-    setMonths((prev) => (prev.includes(m) ? prev.filter((x) => x !== m) : [...prev, m]));
-  }
 
   function resetForm() {
     setClassId("");
     setSectionId("");
     setStudentId("");
-    setFeeType("monthly");
-    setFeeCategory("Tuition Fee");
-    setMonths([]);
-    setMonthlyRate("");
-    setRandomAmount("");
-    setMiscAmount("");
-    setDescription("");
+    setStudentType("");
+    setSummary(null);
+    setDepositAmount("");
+    setDiscountAmount("");
+    setNote("");
     setMethod("cash");
     setChequeNo("");
     setError(null);
@@ -182,40 +250,29 @@ export function FeeCollectionCounter({
     setSubmitting(true);
     setError(null);
     try {
-      const orderedMonths = SESSION_MONTHS.filter((m) => months.includes(m));
-      const trimmedDesc = description.trim();
-      const resolvedDesc =
-        feeCategory === "Other"
-          ? trimmedDesc || "Fee Payment"
-          : trimmedDesc
-            ? `${feeCategory} — ${trimmedDesc}`
-            : feeCategory;
-      const res = await apiRequest<QuickCollectReceipt>("/finance/quick-collect", {
+      const res = await apiRequest<DepositReceipt>("/finance/deposit", {
         method: "POST",
         body: JSON.stringify({
           student_id: studentId,
           academic_session_id: sessionId,
-          fee_type: feeType,
-          months: feeType === "monthly" ? orderedMonths : [],
-          monthly_rate: feeType === "monthly" ? monthlyRate : null,
-          amount: feeType === "random" ? (randomAmount || "0") : null,
-          misc_amount: miscAmt > 0 ? miscAmt.toFixed(2) : "0.00",
-          description: resolvedDesc,
+          amount: depositVal.toFixed(2),
+          discount_amount: discountVal.toFixed(2),
+          student_type: studentType,
+          note: note.trim(),
           payment_method: method,
           cheque_no: method === "cheque" ? chequeNo.trim() : "",
-          idempotency_key: `qc-${studentId.slice(0, 8)}-${Date.now()}`,
+          idempotency_key: `dep-${studentId.slice(0, 8)}-${Date.now()}`,
         }),
       });
-      const submittedStudentId = studentId;
-      setReceipt({ ...res, student_id: res.student_id || submittedStudentId });
-      setMonths([]);
-      setRandomAmount("");
-      setMiscAmount("");
-      setDescription("");
+      setReceipt({ ...res, student_id: res.student_id || studentId });
+      setDepositAmount("");
+      setDiscountAmount("");
+      setNote("");
       setChequeNo("");
+      await loadSummary(studentId, sessionId, studentType);
       onCollected?.();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to submit payment.");
+      setError(err instanceof Error ? err.message : "Failed to record fee deposit.");
     } finally {
       setSubmitting(false);
     }
@@ -225,7 +282,7 @@ export function FeeCollectionCounter({
     if (!receipt) return;
     const cls = classes.find((c) => c.id === classId)?.name ?? "";
     const sec = sections.find((s) => s.id === sectionId)?.name ?? "";
-    const fatherName = selectedStudent?.father_name || "—";
+    const fatherName = selectedStudent?.father_name || summary?.father_name || "—";
     const fullAddr =
       [selectedStudent?.address, selectedStudent?.city, selectedStudent?.state]
         .filter(Boolean)
@@ -244,12 +301,12 @@ export function FeeCollectionCounter({
       sectionName: sec,
       description: receipt.description,
       paymentMode:
-        receipt.payment_method === "cheque" ? "Cheque No. " + receipt.cheque_no : "Cash",
-      totalFee: inr(receipt.student_total_fee ?? receipt.amount),
-      miscFee: Number(receipt.misc_amount ?? 0) > 0 ? inr(receipt.misc_amount!) : undefined,
+        receipt.payment_method === "cheque" ? `Cheque No. ${receipt.cheque_no}` : "Cash",
+      totalFee: inr(receipt.student_total_fee ?? totalFee),
+      miscFee: num(receipt.misc_amount) > 0 ? inr(receipt.misc_amount) : undefined,
       totalPaid: inr(receipt.student_total_paid ?? receipt.amount),
       pendingFee: inr(receipt.student_pending_balance ?? 0),
-      amountLabel: "Paid Now",
+      amountLabel: "Deposited Now",
       amountFormatted: inr(receipt.amount),
     });
   }
@@ -282,20 +339,24 @@ export function FeeCollectionCounter({
   return (
     <Card className="space-y-4">
       <div>
-        <h3 className="text-sm font-semibold text-slate-900">Collect Fee</h3>
+        <h3 className="text-sm font-semibold text-slate-900">Fee Deposit</h3>
         <p className="text-xs text-slate-500">
-          Pick the student, choose Monthly Fee or a Random Amount, and submit. A receipt is
-          generated instantly.
+          Total fee is fetched automatically from the uploaded Fee Structure. Deposits allocate
+          automatically: <strong>1. Admission Fee → 2. Tuition + Transport → 3. Miscellaneous</strong>{" "}
+          (if total paid exceeds Total Fee).
         </p>
       </div>
 
-      {error ? <Alert title="Payment failed">{error}</Alert> : null}
+      {error ? <Alert title="Deposit error">{error}</Alert> : null}
       {receipt ? (
-        <Alert title="Payment recorded" tone="success">
+        <Alert title="Deposit recorded" tone="success">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span>
               Receipt <strong>{receipt.receipt_number}</strong> • {receipt.student_name} •{" "}
               <strong>{inr(receipt.amount)}</strong>
+              {num(receipt.discount_amount) > 0
+                ? ` • Discount ${inr(receipt.discount_amount)}`
+                : ""}
             </span>
             <div className="flex flex-wrap items-center gap-2">
               <Button type="button" size="sm" variant="secondary" onClick={printReceipt}>
@@ -317,9 +378,12 @@ export function FeeCollectionCounter({
       ) : null}
 
       <form onSubmit={handleSubmit} className="space-y-4">
+        {/* Step 1: Select Student */}
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div>
-            <label className={labelCls} htmlFor="fc-session">Select Session</label>
+            <label className={labelCls} htmlFor="fc-session">
+              Session
+            </label>
             <select
               id="fc-session"
               className={fieldCls}
@@ -335,7 +399,9 @@ export function FeeCollectionCounter({
             </select>
           </div>
           <div>
-            <label className={labelCls} htmlFor="fc-class">Select Class</label>
+            <label className={labelCls} htmlFor="fc-class">
+              Class
+            </label>
             <select
               id="fc-class"
               className={fieldCls}
@@ -354,7 +420,9 @@ export function FeeCollectionCounter({
             </select>
           </div>
           <div>
-            <label className={labelCls} htmlFor="fc-section">Select Section</label>
+            <label className={labelCls} htmlFor="fc-section">
+              Section
+            </label>
             <select
               id="fc-section"
               className={fieldCls}
@@ -371,7 +439,9 @@ export function FeeCollectionCounter({
             </select>
           </div>
           <div>
-            <label className={labelCls} htmlFor="fc-student">Select Student</label>
+            <label className={labelCls} htmlFor="fc-student">
+              Student
+            </label>
             <select
               id="fc-student"
               className={fieldCls}
@@ -384,7 +454,8 @@ export function FeeCollectionCounter({
                 const guard = (s.father_name || s.mother_name || "").trim();
                 return (
                   <option key={s.id} value={s.id}>
-                    {s.full_name} ({guard ? `${guard} • ` : ""}{s.admission_no})
+                    {s.full_name} ({guard ? `${guard} • ` : ""}
+                    {s.admission_no})
                   </option>
                 );
               })}
@@ -392,204 +463,235 @@ export function FeeCollectionCounter({
           </div>
         </div>
 
-        {selectedStudent ? (
-          <div className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
-            <span className="font-semibold text-slate-900">{selectedStudent.full_name}</span>
-            {` • Adm: ${selectedStudent.admission_no}`}
-            {selectedStudent.father_name || selectedStudent.mother_name
-              ? ` • Guardian: ${selectedStudent.father_name || selectedStudent.mother_name}`
-              : ""}
-            {selectedStudent.phone ? ` • ${selectedStudent.phone}` : ""}
+        {/* Auto-fetched Fee Structure Summary */}
+        {loadingSummary ? (
+          <p className="text-xs text-slate-500">Loading uploaded fee structure...</p>
+        ) : summary ? (
+          <div className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="text-slate-700">
+                <span className="font-bold text-slate-900">{summary.student_name}</span>
+                {` • ${summary.class_label} • Adm: ${summary.admission_no}`}
+                {summary.father_name ? ` • Parent: ${summary.father_name}` : ""}
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="rounded bg-blue-100 px-2 py-0.5 text-[10px] font-semibold text-blue-800">
+                  {summary.source === "fee_structure"
+                    ? "From Uploaded Fee Structure"
+                    : summary.source === "existing_invoices"
+                      ? "From Existing Invoice"
+                      : "No Fee Structure Uploaded"}
+                </span>
+                {summary.available_student_types.length > 1 ? (
+                  <select
+                    aria-label="Student Fee Type"
+                    value={studentType}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setStudentType(next);
+                      void loadSummary(studentId, sessionId, next);
+                    }}
+                    className="rounded border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-800"
+                  >
+                    {summary.available_student_types.map((t) => (
+                      <option key={t} value={t}>
+                        {t}
+                      </option>
+                    ))}
+                  </select>
+                ) : null}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+              <div className="rounded border border-slate-200 bg-white p-2">
+                <p className="text-[10px] font-semibold uppercase text-slate-500">Total Fee</p>
+                <p className="text-sm font-bold tabular-nums text-slate-900">
+                  {inr(summary.total_fee)}
+                </p>
+              </div>
+              <div className="rounded border border-slate-200 bg-white p-2">
+                <p className="text-[10px] font-semibold uppercase text-slate-500">Admission</p>
+                <p className="text-sm font-bold tabular-nums text-slate-900">
+                  {inr(summary.admission_fee_target)}
+                </p>
+              </div>
+              <div className="rounded border border-slate-200 bg-white p-2">
+                <p className="text-[10px] font-semibold uppercase text-slate-500">
+                  Tuition + Transport
+                </p>
+                <p className="text-sm font-bold tabular-nums text-slate-900">
+                  {inr(summary.tuition_transport_target)}
+                </p>
+              </div>
+              <div className="rounded border border-slate-200 bg-white p-2">
+                <p className="text-[10px] font-semibold uppercase text-emerald-700">Already Paid</p>
+                <p className="text-sm font-bold tabular-nums text-emerald-700">
+                  {inr(summary.already_paid)}
+                </p>
+              </div>
+              <div className="rounded border border-slate-200 bg-white p-2">
+                <p className="text-[10px] font-semibold uppercase text-amber-700">Pending Balance</p>
+                <p className="text-sm font-bold tabular-nums text-amber-700">
+                  {inr(summary.pending_balance)}
+                </p>
+              </div>
+            </div>
           </div>
         ) : null}
 
+        {/* Step 2: Deposit + Discount + Auto Allocation Preview */}
         <div className="grid gap-4 lg:grid-cols-2">
           <div className="space-y-3">
-            <div>
-              <label className={labelCls} htmlFor="fc-category">Payment Category (Fee Head)</label>
-              <select
-                id="fc-category"
-                className={fieldCls}
-                value={feeCategory}
-                onChange={(e) => setFeeCategory(e.target.value)}
-              >
-                {FEE_CATEGORIES.map((cat) => (
-                  <option key={cat} value={cat}>
-                    {cat === "Other" ? "Other (Custom)" : cat}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <span className={labelCls}>Fee Type</span>
-            <div className="flex gap-4 text-sm">
-              <label className="inline-flex items-center gap-2">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className={labelCls} htmlFor="fc-deposit">
+                  Deposit Amount (₹)
+                </label>
                 <input
-                  type="radio"
-                  name="fc-feetype"
-                  checked={feeType === "monthly"}
-                  onChange={() => setFeeType("monthly")}
+                  id="fc-deposit"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  className={fieldCls}
+                  value={depositAmount}
+                  onChange={(e) => setDepositAmount(e.target.value)}
+                  placeholder="e.g. 15000"
                 />
-                Monthly Fee
-              </label>
-              <label className="inline-flex items-center gap-2">
+              </div>
+              <div>
+                <label className={labelCls} htmlFor="fc-discount">
+                  Discount (₹) — Optional
+                </label>
                 <input
-                  type="radio"
-                  name="fc-feetype"
-                  checked={feeType === "random"}
-                  onChange={() => setFeeType("random")}
+                  id="fc-discount"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  className={fieldCls}
+                  value={discountAmount}
+                  onChange={(e) => setDiscountAmount(e.target.value)}
+                  placeholder="e.g. 1000"
                 />
-                Random Amount
-              </label>
+              </div>
             </div>
 
-            {feeType === "monthly" ? (
-              <div className="space-y-2">
-                <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-4">
-                  {SESSION_MONTHS.map((m) => {
-                    const on = months.includes(m);
-                    return (
-                      <button
-                        key={m}
-                        type="button"
-                        onClick={() => toggleMonth(m)}
-                        aria-pressed={on}
-                        className={`rounded-md border px-2 py-1.5 text-xs font-medium ${
-                          on
-                            ? "border-blue-600 bg-blue-600 text-white"
-                            : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
-                        }`}
-                      >
-                        {m.slice(0, 3)}
-                      </button>
-                    );
-                  })}
-                </div>
-                <div>
-                  <label className={labelCls} htmlFor="fc-rate">Monthly Fee (₹ per month)</label>
-                  <input
-                    id="fc-rate"
-                    type="number"
-                    min="0"
-                    step="1"
-                    className={fieldCls}
-                    value={monthlyRate}
-                    onChange={(e) => setMonthlyRate(e.target.value)}
-                    placeholder="Auto from Class Fee Structure"
-                  />
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <span className={labelCls}>Payment Mode</span>
+                <div className="flex h-9 items-center gap-4 text-sm">
+                  <label className="inline-flex items-center gap-2">
+                    <input
+                      type="radio"
+                      name="fc-method"
+                      checked={method === "cash"}
+                      onChange={() => setMethod("cash")}
+                    />
+                    Cash
+                  </label>
+                  <label className="inline-flex items-center gap-2">
+                    <input
+                      type="radio"
+                      name="fc-method"
+                      checked={method === "cheque"}
+                      onChange={() => setMethod("cheque")}
+                    />
+                    Cheque
+                  </label>
                 </div>
               </div>
-            ) : (
-              <div className="grid gap-3 sm:grid-cols-2">
+              {method === "cheque" ? (
                 <div>
-                  <label className={labelCls} htmlFor="fc-amount">Amount (₹)</label>
-                  <input
-                    id="fc-amount"
-                    type="number"
-                    min="1"
-                    step="0.01"
-                    className={fieldCls}
-                    value={randomAmount}
-                    onChange={(e) => setRandomAmount(e.target.value)}
-                    placeholder="e.g. 1500"
-                  />
-                </div>
-                <div>
-                  <label className={labelCls} htmlFor="fc-desc">
-                    {feeCategory === "Other" ? "Particulars" : "Note (Optional)"}
+                  <label className={labelCls} htmlFor="fc-cheque">
+                    Cheque Number
                   </label>
                   <input
-                    id="fc-desc"
+                    id="fc-cheque"
                     type="text"
-                    maxLength={120}
+                    maxLength={60}
                     className={fieldCls}
-                    value={description}
-                    onChange={(e) => setDescription(e.target.value)}
-                    placeholder={
-                      feeCategory === "Other"
-                        ? "e.g. Lab fee, Picnic, ID card"
-                        : `Optional note for ${feeCategory}`
-                    }
+                    value={chequeNo}
+                    onChange={(e) => setChequeNo(e.target.value)}
+                    placeholder="Required for cheque"
                   />
                 </div>
-              </div>
-            )}
-          </div>
-
-          <div className="space-y-3">
-            <span className={labelCls}>Payment Type</span>
-            <div className="flex gap-4 text-sm">
-              <label className="inline-flex items-center gap-2">
-                <input
-                  type="radio"
-                  name="fc-method"
-                  checked={method === "cash"}
-                  onChange={() => setMethod("cash")}
-                />
-                Cash
-              </label>
-              <label className="inline-flex items-center gap-2">
-                <input
-                  type="radio"
-                  name="fc-method"
-                  checked={method === "cheque"}
-                  onChange={() => setMethod("cheque")}
-                />
-                Cheque
-              </label>
+              ) : null}
             </div>
-            {method === "cheque" ? (
-              <div>
-                <label className={labelCls} htmlFor="fc-cheque">Cheque Number</label>
-                <input
-                  id="fc-cheque"
-                  type="text"
-                  maxLength={60}
-                  className={fieldCls}
-                  value={chequeNo}
-                  onChange={(e) => setChequeNo(e.target.value)}
-                  placeholder="Required for cheque"
-                />
-              </div>
-            ) : null}
 
             <div>
-              <label className={labelCls} htmlFor="fc-misc">Miscellaneous Amount (₹)</label>
+              <label className={labelCls} htmlFor="fc-note">
+                Note (Optional)
+              </label>
               <input
-                id="fc-misc"
-                type="number"
-                min="0"
-                step="0.01"
+                id="fc-note"
+                type="text"
+                maxLength={160}
                 className={fieldCls}
-                value={miscAmount}
-                onChange={(e) => setMiscAmount(e.target.value)}
-                placeholder="Round-off / extra amount (optional)"
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                placeholder="Optional remark for receipt"
               />
             </div>
+          </div>
 
-            <div className="rounded-md border border-slate-200 bg-white px-4 py-3">
-              <p className="text-xs font-medium text-slate-600">
-                Category: {feeCategory === "Other" ? description.trim() || "Custom" : feeCategory}
-              </p>
-              <p className="text-xs text-slate-500">
-                {feeType === "monthly"
-                  ? `${months.length} month(s) × ${inr(monthlyRate || 0)}`
-                  : `Random amount: ${inr(baseTotal)}`}
-              </p>
-              {miscAmt > 0 ? (
-                <p className="text-xs text-slate-600">
-                  Miscellaneous Amount: + {inr(miscAmt)}
-                </p>
+          {/* Auto Allocation Waterfall Preview */}
+          <div className="space-y-2 rounded-lg border border-slate-200 bg-white p-4">
+            <p className="text-xs font-bold uppercase tracking-wide text-slate-600">
+              Automatic Fee Allocation Preview
+            </p>
+            <div className="space-y-1.5 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="text-slate-600">1. Admission Fee</span>
+                <span className="font-semibold tabular-nums text-slate-900">
+                  {inr(preview.afterAdm)}
+                  {preview.deltaAdm > 0 ? (
+                    <span className="ml-1.5 text-emerald-700">(+{inr(preview.deltaAdm)})</span>
+                  ) : null}
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-slate-600">2. Tuition + Transport Fee</span>
+                <span className="font-semibold tabular-nums text-slate-900">
+                  {inr(preview.afterTt)}
+                  {preview.deltaTt > 0 ? (
+                    <span className="ml-1.5 text-emerald-700">(+{inr(preview.deltaTt)})</span>
+                  ) : null}
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-slate-600">3. Miscellaneous (Overpayment overflow)</span>
+                <span
+                  className={`font-semibold tabular-nums ${
+                    preview.afterMisc > 0 ? "text-blue-700" : "text-slate-400"
+                  }`}
+                >
+                  {inr(preview.afterMisc)}
+                  {preview.deltaMisc > 0 ? (
+                    <span className="ml-1.5 text-blue-700">(+{inr(preview.deltaMisc)})</span>
+                  ) : null}
+                </span>
+              </div>
+              {preview.totalDiscount > 0 ? (
+                <div className="flex items-center justify-between text-amber-700">
+                  <span>Total Discount Applied</span>
+                  <span className="font-semibold tabular-nums">− {inr(preview.totalDiscount)}</span>
+                </div>
               ) : null}
-              <p className="text-xl font-bold tabular-nums text-slate-900">
-                Total Amount: {inr(total)}
-              </p>
+            </div>
+            <div className="flex items-center justify-between border-t border-slate-200 pt-2">
+              <span className="text-xs font-semibold text-slate-700">
+                Net Fee: {inr(preview.netFee)} • Pending After Deposit
+              </span>
+              <span className="text-lg font-bold tabular-nums text-slate-900">
+                {inr(preview.pendingAfter)}
+              </span>
             </div>
           </div>
         </div>
 
         <div className="flex flex-wrap gap-2 border-t border-slate-200 pt-3">
           <Button type="submit" disabled={!canSubmit}>
-            {submitting ? "Submitting..." : "Submit Payment"}
+            {submitting ? "Submitting..." : "Submit Deposit"}
           </Button>
           <Button type="button" variant="secondary" onClick={resetForm}>
             Reset
@@ -599,7 +701,7 @@ export function FeeCollectionCounter({
             variant="secondary"
             onClick={printReceipt}
             disabled={!receipt}
-            title={receipt ? "Print the last receipt" : "Submit a payment first"}
+            title={receipt ? "Print the last receipt" : "Submit a deposit first"}
           >
             Print Receipt
           </Button>

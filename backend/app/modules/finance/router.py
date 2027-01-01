@@ -906,6 +906,44 @@ async def collect_payment(
     }
 
 
+@router.get("/student-deposit-summary")
+async def student_deposit_summary_route(
+    student_id: uuid.UUID = Query(...),
+    academic_session_id: uuid.UUID | None = Query(default=None),
+    student_type: str | None = Query(default=None),
+    auth: tuple[AuthPrincipal, EffectiveAccess] = Depends(require_permission("fees.view")),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Fetch uploaded Fee Structure breakdown & live waterfall balance for a student."""
+    from app.modules.finance.deposit_service import get_student_deposit_summary
+
+    principal, _ = auth
+    school_id = _require_school(principal)
+    return await get_student_deposit_summary(
+        session,
+        school_id,
+        student_id,
+        academic_session_id=academic_session_id,
+        student_type=student_type,
+    )
+
+
+@router.post("/deposit", status_code=status.HTTP_201_CREATED)
+async def collect_fee_deposit_route(
+    payload: dict[str, Any],
+    request: Request,
+    auth: tuple[AuthPrincipal, EffectiveAccess] = Depends(require_permission("fees.collect")),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Collect a fee deposit with auto waterfall (Admission -> Tuition+Transport -> Misc)."""
+    from app.modules.finance.deposit_service import FeeDepositRequest, collect_fee_deposit
+
+    principal, _ = auth
+    school_id = _require_school(principal)
+    parsed = FeeDepositRequest.model_validate(payload)
+    return await collect_fee_deposit(session, principal, school_id, parsed, request)
+
+
 class QuickCollectRequest(BaseModel):
     """One-step counter fee collection: Session → Class → Section → Student → Pay."""
 
