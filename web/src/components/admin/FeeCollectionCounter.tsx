@@ -2,7 +2,7 @@
 
 import { receiptBranding, useSchoolBranding } from "@/lib/school-branding";
 import { ArrowUpRight, BookOpenText } from "lucide-react";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Button, Card } from "@/components/ui/primitives";
 import { apiRequest } from "@/lib/api-client";
 import {
@@ -22,6 +22,8 @@ interface DepositSummary {
   admission_no: string;
   father_name: string;
   phone: string;
+  class_id?: string;
+  section_id?: string;
   class_label: string;
   session_id: string;
   session_name: string;
@@ -102,6 +104,7 @@ export function FeeCollectionCounter({
 
   const [summary, setSummary] = useState<DepositSummary | null>(null);
   const [loadingSummary, setLoadingSummary] = useState(false);
+  const skipSectionResetRef = useRef<string | null>(null);
 
   const todayIso = new Date().toISOString().slice(0, 10);
   const [paymentDate, setPaymentDate] = useState(todayIso);
@@ -156,6 +159,22 @@ export function FeeCollectionCounter({
   );
 
   useEffect(() => {
+    const keepId = skipSectionResetRef.current;
+    if (keepId) {
+      skipSectionResetRef.current = null;
+      if (sectionId) {
+        listStudents(sectionId)
+          .then((list) =>
+            setStudents(
+              [...list]
+                .filter((s) => s.status === "active" || !s.status)
+                .sort((a, b) => a.full_name.localeCompare(b.full_name)),
+            ),
+          )
+          .catch(() => {});
+      }
+      return;
+    }
     setStudentId("");
     setSummary(null);
     setStudents([]);
@@ -188,6 +207,18 @@ export function FeeCollectionCounter({
         );
         setSummary(res);
         setStudentType(res.student_type || "");
+        if (res.session_id) setSessionId(res.session_id);
+        if (res.class_id) setClassId(res.class_id);
+        if (res.section_id) {
+          const nextSec = res.section_id;
+          setSectionId((prev) => {
+            if (prev !== nextSec) {
+              skipSectionResetRef.current = res.student_id;
+              return nextSec;
+            }
+            return prev;
+          });
+        }
       } catch (err) {
         setSummary(null);
         setError(err instanceof Error ? err.message : "Could not load student fee structure.");

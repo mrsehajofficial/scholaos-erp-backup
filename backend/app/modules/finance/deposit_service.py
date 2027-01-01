@@ -148,6 +148,7 @@ async def get_student_deposit_summary(
             SchoolClass.id,
             SchoolClass.name,
             Section.name,
+            Section.id,
         )
         .select_from(Enrollment)
         .join(Section, Section.id == Enrollment.section_id)
@@ -162,6 +163,7 @@ async def get_student_deposit_summary(
     enr = (await session.execute(enr_stmt)).first()
     eff_session_id = academic_session_id or (enr[0] if enr else None)
     class_id = enr[2] if enr else None
+    section_id = enr[5] if enr else None
     class_label = f"{enr[3]} - {enr[4]}" if enr else "Unassigned"
     session_name = enr[1] if enr else ""
 
@@ -337,6 +339,8 @@ async def get_student_deposit_summary(
         "admission_no": student.admission_no,
         "father_name": student.father_name or "",
         "phone": student.phone or "",
+        "class_id": str(class_id) if class_id else "",
+        "section_id": str(section_id) if section_id else "",
         "class_label": class_label,
         "session_id": str(eff_session_id) if eff_session_id else "",
         "session_name": session_name,
