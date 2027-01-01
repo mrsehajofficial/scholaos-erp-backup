@@ -3,6 +3,7 @@
 import {
   CheckCircle2,
   Download,
+  Eye,
   MessageCircle,
   Phone,
   Plus,
@@ -10,6 +11,10 @@ import {
   RefreshCw,
 } from "lucide-react";
 import React, { useCallback, useEffect, useState } from "react";
+import {
+  PrintFilePreviewModal,
+  type PreviewFileTarget,
+} from "@/components/register/PrintFilePreviewModal";
 import { Alert, Badge, Button, Card, Input } from "@/components/ui/primitives";
 import { apiRequest, getCsrfToken } from "@/lib/api-client";
 
@@ -115,6 +120,7 @@ export function PrintingRegisterSection() {
   const [notes, setNotes] = useState("");
   const [directText, setDirectText] = useState("");
   const [pdfFiles, setPdfFiles] = useState<File[]>([]);
+  const [previewFile, setPreviewFile] = useState<PreviewFileTarget | null>(null);
 
   const loadRegister = useCallback(async () => {
     setLoading(true);
@@ -642,29 +648,66 @@ export function PrintingRegisterSection() {
                         <div className="font-medium text-slate-900">{entry.material_details}</div>
                         {entry.pdf_has_file && entry.attachments && entry.attachments.length > 0 ? (
                           <div className="mt-1 flex flex-wrap gap-1 print:hidden">
-                            {entry.attachments.map((att) => (
-                              <a
-                                key={att.id}
-                                href={`/api/v1/register/printing/${entry.id}/file?file_id=${encodeURIComponent(att.id)}`}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1 rounded border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700 hover:bg-blue-100"
-                              >
-                                <Download className="h-3 w-3" />
-                                <span>{att.filename}</span>
-                              </a>
-                            ))}
+                            {entry.attachments.map((att) => {
+                              const dlUrl = `/api/v1/register/printing/${entry.id}/file?file_id=${encodeURIComponent(att.id)}`;
+                              const viewUrl = `${dlUrl}&inline=1`;
+                              return (
+                                <span
+                                  key={att.id}
+                                  className="inline-flex items-center overflow-hidden rounded border border-blue-200 bg-blue-50 text-[11px] font-semibold text-blue-700"
+                                >
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setPreviewFile({
+                                        filename: att.filename,
+                                        mimeType: att.mime_type,
+                                        viewUrl,
+                                        downloadUrl: dlUrl,
+                                      })
+                                    }
+                                    className="inline-flex items-center gap-1 border-r border-blue-200 px-2 py-0.5 hover:bg-blue-100"
+                                    title={`View ${att.filename}`}
+                                  >
+                                    <Eye className="h-3 w-3" />
+                                    <span>View</span>
+                                  </button>
+                                  <a
+                                    href={dlUrl}
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 hover:bg-blue-100"
+                                    title={`Download ${att.filename}`}
+                                  >
+                                    <Download className="h-3 w-3" />
+                                    <span className="max-w-[140px] truncate">{att.filename}</span>
+                                  </a>
+                                </span>
+                              );
+                            })}
                           </div>
                         ) : entry.pdf_has_file ? (
-                          <a
-                            href={`/api/v1/register/printing/${entry.id}/file`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="mt-1 inline-flex items-center gap-1 rounded border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700 hover:bg-blue-100 print:hidden"
-                          >
-                            <Download className="h-3 w-3" />
-                            <span>{entry.pdf_filename || "Download File"}</span>
-                          </a>
+                          <span className="mt-1 inline-flex items-center overflow-hidden rounded border border-blue-200 bg-blue-50 text-[11px] font-semibold text-blue-700 print:hidden">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setPreviewFile({
+                                  filename: entry.pdf_filename || "document.pdf",
+                                  viewUrl: `/api/v1/register/printing/${entry.id}/file?inline=1`,
+                                  downloadUrl: `/api/v1/register/printing/${entry.id}/file`,
+                                })
+                              }
+                              className="inline-flex items-center gap-1 border-r border-blue-200 px-2 py-0.5 hover:bg-blue-100"
+                            >
+                              <Eye className="h-3 w-3" />
+                              <span>View</span>
+                            </button>
+                            <a
+                              href={`/api/v1/register/printing/${entry.id}/file`}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 hover:bg-blue-100"
+                            >
+                              <Download className="h-3 w-3" />
+                              <span>{entry.pdf_filename || "Download File"}</span>
+                            </a>
+                          </span>
                         ) : entry.pdf_deleted_at ? (
                           <div className="mt-1 text-[10px] font-medium text-slate-400">
                             File(s) auto-deleted after handover ({entry.pdf_filename || "file"})
@@ -803,6 +846,7 @@ export function PrintingRegisterSection() {
           </div>
         )}
       </Card>
+      <PrintFilePreviewModal file={previewFile} onClose={() => setPreviewFile(null)} />
     </div>
   );
 }

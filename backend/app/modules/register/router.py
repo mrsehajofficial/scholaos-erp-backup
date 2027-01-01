@@ -579,10 +579,11 @@ async def upload_printing_request_pdf(
 async def download_printing_request_pdf(
     entry_id: str,
     file_id: str | None = Query(default=None),
+    inline: bool = Query(default=False),
     principal: AuthPrincipal = Depends(get_current_principal),
     session: AsyncSession = Depends(get_db),
 ):
-    """Download/view an attached file for a printing request."""
+    """Download or inline-view an attached file for a printing request."""
     from fastapi.responses import FileResponse
 
     from app.modules.register.printing_service import get_printing_pdf_file
@@ -590,7 +591,12 @@ async def download_printing_request_pdf(
     path, filename, mime_type = await get_printing_pdf_file(
         session, principal, entry_id, file_id=file_id
     )
-    return FileResponse(path, media_type=mime_type, filename=filename)
+    return FileResponse(
+        path,
+        media_type=mime_type,
+        filename=filename,
+        content_disposition_type="inline" if inline else "attachment",
+    )
 
 
 @router.get("/question-papers")
@@ -675,10 +681,11 @@ async def upload_question_paper_route(
 async def download_question_paper_file_route(
     qp_id: str,
     file_id: str | None = Query(default=None),
+    inline: bool = Query(default=False),
     principal: AuthPrincipal = Depends(get_current_principal),
     session: AsyncSession = Depends(get_db),
 ):
-    """Download/view an uploaded question paper file."""
+    """Download or inline-view an uploaded question paper file."""
     from fastapi.responses import FileResponse
 
     from app.modules.register.question_paper_service import get_question_paper_file
@@ -686,7 +693,12 @@ async def download_question_paper_file_route(
     path, filename, mime_type = await get_question_paper_file(
         session, principal, qp_id, file_id=file_id
     )
-    return FileResponse(path, media_type=mime_type, filename=filename)
+    return FileResponse(
+        path,
+        media_type=mime_type,
+        filename=filename,
+        content_disposition_type="inline" if inline else "attachment",
+    )
 
 
 @router.post("/question-papers/{qp_id}/review")

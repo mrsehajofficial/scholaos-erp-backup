@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   Download,
+  Eye,
   FileText,
   Plus,
   Printer,
@@ -13,6 +14,10 @@ import {
   XCircle,
 } from "lucide-react";
 import React, { useCallback, useEffect, useState } from "react";
+import {
+  PrintFilePreviewModal,
+  type PreviewFileTarget,
+} from "@/components/register/PrintFilePreviewModal";
 import { Alert, Badge, Button, Card, Input, StatCard } from "@/components/ui/primitives";
 import { apiRequest, getCsrfToken } from "@/lib/api-client";
 
@@ -106,6 +111,7 @@ export function QuestionPaperSection() {
   const [rejectReason, setRejectReason] = useState("");
   const [approveCopies, setApproveCopies] = useState<Record<string, string>>({});
   const [applyingPenalties, setApplyingPenalties] = useState(false);
+  const [previewFile, setPreviewFile] = useState<PreviewFileTarget | null>(null);
 
   // Teacher direct upload form
   const [tExamName, setTExamName] = useState("UT-I");
@@ -690,18 +696,41 @@ export function QuestionPaperSection() {
                   {/* Attachments */}
                   {item.attachments && item.attachments.length > 0 ? (
                     <div className="mt-2.5 flex flex-wrap gap-1.5">
-                      {item.attachments.map((att) => (
-                        <a
-                          key={att.id}
-                          href={`/api/v1/register/question-papers/${item.id}/file?file_id=${encodeURIComponent(att.id)}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 rounded border border-blue-200 bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-100"
-                        >
-                          <Download className="h-3.5 w-3.5" />
-                          <span>{att.filename}</span>
-                        </a>
-                      ))}
+                      {item.attachments.map((att) => {
+                        const dlUrl = `/api/v1/register/question-papers/${item.id}/file?file_id=${encodeURIComponent(att.id)}`;
+                        const viewUrl = `${dlUrl}&inline=1`;
+                        return (
+                          <span
+                            key={att.id}
+                            className="inline-flex items-center overflow-hidden rounded border border-blue-200 bg-blue-50 text-xs font-semibold text-blue-700"
+                          >
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setPreviewFile({
+                                  filename: att.filename,
+                                  mimeType: att.mime_type,
+                                  viewUrl,
+                                  downloadUrl: dlUrl,
+                                })
+                              }
+                              className="inline-flex items-center gap-1 border-r border-blue-200 px-2.5 py-1 hover:bg-blue-100"
+                              title={`View ${att.filename}`}
+                            >
+                              <Eye className="h-3.5 w-3.5" />
+                              <span>View</span>
+                            </button>
+                            <a
+                              href={dlUrl}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 hover:bg-blue-100"
+                              title={`Download ${att.filename}`}
+                            >
+                              <Download className="h-3.5 w-3.5" />
+                              <span className="max-w-[180px] truncate">{att.filename}</span>
+                            </a>
+                          </span>
+                        );
+                      })}
                     </div>
                   ) : null}
 
@@ -806,6 +835,7 @@ export function QuestionPaperSection() {
           </div>
         )}
       </Card>
+      <PrintFilePreviewModal file={previewFile} onClose={() => setPreviewFile(null)} />
     </div>
   );
 }
