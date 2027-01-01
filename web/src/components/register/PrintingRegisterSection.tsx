@@ -237,6 +237,10 @@ export function PrintingRegisterSection() {
       setError("Please enter a reason when rejecting a printing request.");
       return;
     }
+    if (nextStatus === "printed" && !(pagesPerSet ?? "").trim()) {
+      setError("Please enter the number of pages per set before marking as Printed.");
+      return;
+    }
     try {
       await apiRequest(`/register/printing/${entryId}/status`, {
         method: "PATCH",
@@ -786,50 +790,66 @@ export function PrintingRegisterSection() {
                               </div>
                             )
                           ) : entry.status === "approved" ? (
-                            <div className="flex flex-col items-end gap-1.5">
-                              <input
-                                type="text"
-                                value={pagesInputs[entry.id] ?? entry.pages_per_set ?? ""}
-                                onChange={(e) =>
-                                  setPagesInputs((prev) => ({
-                                    ...prev,
-                                    [entry.id]: e.target.value,
-                                  }))
-                                }
-                                placeholder="Pages/set (e.g. 38-79-52)"
-                                className="w-40 rounded border border-slate-300 bg-white px-2 py-1 text-[11px] text-slate-900"
-                              />
-                              <div className="flex items-center gap-1.5">
-                                {(() => {
-                                  const raw = pagesInputs[entry.id] ?? entry.pages_per_set ?? "";
-                                  const livePages = computeTotalPages(
-                                    entry.copies_text,
-                                    entry.total_copies,
-                                    raw,
-                                  );
-                                  return livePages > 0 ? (
-                                    <span className="text-[11px] font-bold text-blue-700">
-                                      Total: {livePages.toLocaleString("en-IN")} pages
-                                    </span>
-                                  ) : null;
-                                })()}
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  variant="secondary"
-                                  onClick={() =>
-                                    void handleStatusChange(
-                                      entry.id,
-                                      "printed",
-                                      undefined,
-                                      pagesInputs[entry.id] ?? entry.pages_per_set ?? "",
-                                    )
-                                  }
-                                >
-                                  Mark Printed
-                                </Button>
-                              </div>
-                            </div>
+                            (() => {
+                              const rawPages = pagesInputs[entry.id] ?? entry.pages_per_set ?? "";
+                              const livePages = computeTotalPages(
+                                entry.copies_text,
+                                entry.total_copies,
+                                rawPages,
+                              );
+                              const canMarkPrinted = rawPages.trim().length > 0 && livePages > 0;
+                              return (
+                                <div className="flex flex-col items-end gap-1.5">
+                                  <input
+                                    type="text"
+                                    value={rawPages}
+                                    onChange={(e) =>
+                                      setPagesInputs((prev) => ({
+                                        ...prev,
+                                        [entry.id]: e.target.value,
+                                      }))
+                                    }
+                                    placeholder="Pages/set (e.g. 38-79-52)"
+                                    required
+                                    className={`w-40 rounded border bg-white px-2 py-1 text-[11px] text-slate-900 ${
+                                      canMarkPrinted ? "border-slate-300" : "border-amber-400"
+                                    }`}
+                                  />
+                                  <div className="flex items-center gap-1.5">
+                                    {livePages > 0 ? (
+                                      <span className="text-[11px] font-bold text-blue-700">
+                                        Total: {livePages.toLocaleString("en-IN")} pages
+                                      </span>
+                                    ) : (
+                                      <span className="text-[10px] font-medium text-amber-700">
+                                        Enter pages required
+                                      </span>
+                                    )}
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      variant="secondary"
+                                      disabled={!canMarkPrinted}
+                                      title={
+                                        canMarkPrinted
+                                          ? "Mark as Printed"
+                                          : "Enter pages per set first"
+                                      }
+                                      onClick={() =>
+                                        void handleStatusChange(
+                                          entry.id,
+                                          "printed",
+                                          undefined,
+                                          rawPages,
+                                        )
+                                      }
+                                    >
+                                      Mark Printed
+                                    </Button>
+                                  </div>
+                                </div>
+                              );
+                            })()
                           ) : entry.status === "printed" ? (
                             <div className="flex flex-col items-end gap-1">
                               {entry.total_pages && entry.total_pages > 0 ? (

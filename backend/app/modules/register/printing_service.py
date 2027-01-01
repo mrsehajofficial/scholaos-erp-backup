@@ -590,6 +590,23 @@ async def update_printing_request_status(
             detail="Please enter a reason when rejecting a printing request.",
         )
 
+    effective_pps = payload.pages_per_set.strip() or str(target.get("pages_per_set") or "").strip()
+    if payload.status == "printed":
+        check_pages = compute_total_pages(
+            str(target.get("copies_text") or ""),
+            int(target.get("total_copies") or 0),
+            effective_pps,
+        )
+        if not effective_pps or check_pages <= 0:
+            raise AppError(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                title="Pages Required",
+                detail=(
+                    "Please enter the number of pages per set (e.g. 4 or 38-79-52) "
+                    "before marking this request as Printed."
+                ),
+            )
+
     prev_status = target.get("status")
     now_iso = datetime.now(UTC).isoformat()
     target["status"] = payload.status
