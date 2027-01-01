@@ -53,6 +53,7 @@ class FeeDepositRequest(BaseModel):
     academic_session_id: uuid.UUID
     amount: Decimal = Field(default=ZERO, ge=ZERO)
     discount_amount: Decimal = Field(default=ZERO, ge=ZERO)
+    payment_date: date | None = None
     student_type: str = Field(default="", max_length=40)
     note: str = Field(default="", max_length=160)
     payment_method: Literal["cash", "cheque"] = "cash"
@@ -405,7 +406,8 @@ async def collect_fee_deposit(
         session, school_id, code="MISC", name="Miscellaneous Fee"
     )
 
-    today = date.today()
+    today = payload.payment_date or date.today()
+    paid_at_dt = datetime(today.year, today.month, today.day, 12, 0, tzinfo=UTC)
     target_inv: Invoice | None = None
 
     if inv_rows:
@@ -535,6 +537,7 @@ async def collect_fee_deposit(
             reference_no=payload.cheque_no.strip(),
             collected_by=principal.user.id,
             status="completed",
+            paid_at=paid_at_dt,
         )
         session.add(pmt)
         await session.flush()
@@ -631,7 +634,7 @@ async def collect_fee_deposit(
         "discount_amount": str(discount_amt),
         "payment_method": payload.payment_method,
         "cheque_no": payload.cheque_no.strip(),
-        "paid_at": datetime.now(UTC).isoformat(),
+        "paid_at": today.isoformat(),
         "student_total_fee": str(_q2(wf["net_fee"] + wf["after_misc"])),
         "student_total_paid": str(wf["new_total_paid"]),
         "student_pending_balance": str(wf["pending_balance"]),

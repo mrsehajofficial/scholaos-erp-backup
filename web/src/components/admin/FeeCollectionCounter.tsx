@@ -100,6 +100,8 @@ export function FeeCollectionCounter({
   const [summary, setSummary] = useState<DepositSummary | null>(null);
   const [loadingSummary, setLoadingSummary] = useState(false);
 
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const [paymentDate, setPaymentDate] = useState(todayIso);
   const [depositAmount, setDepositAmount] = useState("");
   const [discountAmount, setDiscountAmount] = useState("");
   const [note, setNote] = useState("");
@@ -237,6 +239,7 @@ export function FeeCollectionCounter({
     setSummary(null);
     setDepositAmount("");
     setDiscountAmount("");
+    setPaymentDate(todayIso);
     setNote("");
     setMethod("cash");
     setChequeNo("");
@@ -257,6 +260,7 @@ export function FeeCollectionCounter({
           academic_session_id: sessionId,
           amount: depositVal.toFixed(2),
           discount_amount: discountVal.toFixed(2),
+          payment_date: paymentDate || todayIso,
           student_type: studentType,
           note: note.trim(),
           payment_method: method,
@@ -541,7 +545,20 @@ export function FeeCollectionCounter({
         {/* Step 2: Deposit + Discount + Auto Allocation Preview */}
         <div className="grid gap-4 lg:grid-cols-2">
           <div className="space-y-3">
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div>
+                <label className={labelCls} htmlFor="fc-date">
+                  Deposit Date
+                </label>
+                <input
+                  id="fc-date"
+                  type="date"
+                  className={fieldCls}
+                  value={paymentDate}
+                  onChange={(e) => setPaymentDate(e.target.value)}
+                  required
+                />
+              </div>
               <div>
                 <label className={labelCls} htmlFor="fc-deposit">
                   Deposit Amount (₹)
