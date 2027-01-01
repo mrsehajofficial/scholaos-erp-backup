@@ -249,7 +249,7 @@ async def list_printing_requests(
         "is_printing_staff": is_printing_staff,
         "current_user_name": principal.user.full_name,
         "summary": counts,
-        "entries": filtered,
+        "entries": [_hydrate_live_file_state(school_id, e) for e in filtered],
         "staff_options": [
             {"id": str(r[0]), "name": r[1], "phone": (r[2] or "").strip()} for r in staff_rows
         ],
@@ -401,6 +401,39 @@ def _entry_pdf_path(
         safe_fid = "".join(ch for ch in file_id if ch.isalnum() or ch in {"-", "_"})
         return PRINTING_UPLOAD_DIR / str(school_id) / f"{safe_id}_{safe_fid}{safe_ext}"
     return PRINTING_UPLOAD_DIR / str(school_id) / f"{safe_id}{safe_ext}"
+
+
+def _hydrate_live_file_state(school_id: uuid.UUID, entry: dict[str, Any]) -> dict[str, Any]:
+    """Ensure pdf_has_file & attachments only reflect files that actually exist on disk."""
+    if not entry.get("pdf_has_file") and not entry.get("attachments"):
+        return entry
+    out = dict(entry)
+    entry_id = str(entry.get("id") or "")
+    attachments = list(entry.get("attachments") or [])
+    if attachments:
+        live_atts = []
+        for att in attachments:
+            att_ext = str(att.get("stored_ext") or ".pdf")
+            att_id = str(att.get("id") or "")
+            p = _entry_pdf_path(
+                school_id,
+                entry_id,
+                att_ext,
+                file_id=None if att_id == "legacy" else att_id,
+            )
+            if p.exists():
+                live_atts.append(att)
+        out["attachments"] = live_atts
+        out["pdf_has_file"] = len(live_atts) > 0
+        if not live_atts and not out.get("pdf_deleted_at"):
+            out["pdf_deleted_at"] = entry.get("handed_over_at") or "deleted"
+        return out
+    ext = str(entry.get("pdf_stored_ext") or ".pdf")
+    if not _entry_pdf_path(school_id, entry_id, ext).exists():
+        out["pdf_has_file"] = False
+        if not out.get("pdf_deleted_at"):
+            out["pdf_deleted_at"] = entry.get("handed_over_at") or "deleted"
+    return out
 
 
 async def upload_printing_pdf(
@@ -660,9 +693,11 @@ async def update_printing_request_status(
                 with contextlib.suppress(OSError):
                     file_path.unlink()
                 deleted_any = True
-        if deleted_any:
-            target["pdf_deleted_at"] = now_iso
+        had_file = bool(target.get("pdf_has_file") or target.get("attachments"))
+        if deleted_any or had_file:
+            target["pdf_deleted_at"] = target.get("pdf_deleted_at") or now_iso
             target["pdf_has_file"] = False
+            target["attachments"] = []
 
     nd = dict(settings_row.notification_defaults or {})
     nd["printing_register_entries"] = entries
