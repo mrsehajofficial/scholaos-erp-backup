@@ -129,6 +129,7 @@ export function PrintingRegisterSection() {
   const [teacherName, setTeacherName] = useState("");
   const [classLabel, setClassLabel] = useState("");
   const [subjectLabel, setSubjectLabel] = useState("");
+  const [materialType, setMaterialType] = useState("");
   const [materialDetails, setMaterialDetails] = useState("");
   const [copiesText, setCopiesText] = useState("");
   const [totalCopies, setTotalCopies] = useState("");
@@ -163,8 +164,10 @@ export function PrintingRegisterSection() {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     const cleanCopies = copiesText.trim();
-    if (!teacherName.trim() || !materialDetails.trim() || !cleanCopies) {
-      setError("Teacher Name, Material to Print, and Copies are required.");
+    const resolvedMaterial =
+      materialType === "Other" ? materialDetails.trim() : materialType.trim();
+    if (!teacherName.trim() || !resolvedMaterial || !cleanCopies) {
+      setError("Teacher Name, What to Print, and Copies are required.");
       return;
     }
     if (!/^\d+(-\d+)*$/.test(cleanCopies)) {
@@ -184,7 +187,7 @@ export function PrintingRegisterSection() {
           teacher_name: teacherName.trim(),
           class_label: classLabel.trim(),
           subject_label: subjectLabel.trim(),
-          material_details: materialDetails.trim(),
+          material_details: resolvedMaterial,
           copies_text: copiesText.trim(),
           total_copies: Number.isFinite(parsedTotal) && parsedTotal > 0 ? Math.round(parsedTotal) : 0,
           notes: notes.trim(),
@@ -215,6 +218,7 @@ export function PrintingRegisterSection() {
           pdfMsg = " (Note: File upload failed — please re-upload from the row.)";
         }
       }
+      setMaterialType("");
       setMaterialDetails("");
       setCopiesText("");
       setTotalCopies("");
@@ -441,14 +445,42 @@ export function PrintingRegisterSection() {
             placeholder="e.g. Foundation, English, SSt"
           />
 
-          <div className="sm:col-span-2">
-            <Input
-              label="What to Print (Material / Files / Chapter)"
-              value={materialDetails}
-              onChange={(e) => setMaterialDetails(e.target.value)}
-              placeholder="e.g. Ch-12 Summary, Notes, Activity, Mind map (3 files)"
-              required
-            />
+          <div className="space-y-1 sm:col-span-2">
+            <label className="block text-xs font-semibold text-slate-700">
+              What to Print{" "}
+              <span className="ml-1 font-bold text-rose-600">
+                (Don&apos;t add Question Papers Here)
+              </span>
+            </label>
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <select
+                aria-label="What to Print"
+                value={materialType}
+                onChange={(e) => {
+                  setMaterialType(e.target.value);
+                  if (e.target.value !== "Other") setMaterialDetails("");
+                }}
+                required
+                className="h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-900"
+              >
+                <option value="">Select what to print...</option>
+                <option value="Summary">Summary</option>
+                <option value="Activities">Activities</option>
+                <option value="Overview">Overview</option>
+                <option value="Chapter wise Foundation">Chapter wise Foundation</option>
+                <option value="Other">Other</option>
+              </select>
+              {materialType === "Other" ? (
+                <input
+                  type="text"
+                  value={materialDetails}
+                  onChange={(e) => setMaterialDetails(e.target.value)}
+                  placeholder="Specify material to print..."
+                  required
+                  className="h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-900"
+                />
+              ) : null}
+            </div>
           </div>
 
           <Input
