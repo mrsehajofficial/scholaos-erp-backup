@@ -1,6 +1,7 @@
 "use client";
 
 import { DataExportCard } from "@/components/admin/DataExportCard";
+import { DeviceThemeSettingsCard } from "@/components/admin/DeviceThemeSettingsCard";
 import { RoleVisibilitySettingsCard } from "@/components/admin/RoleVisibilitySettingsCard";
 import { SubscriptionCard } from "@/components/admin/SubscriptionCard";
 import { SchoolBrandingCard } from "@/components/admin/SchoolBrandingCard";
@@ -110,6 +111,7 @@ export function AdminSettingsAndProfileFields() {
         subtitle="Configure school defaults and customize Teacher & Student profile fields safely"
       />
 
+      <DeviceThemeSettingsCard />
       <SchoolBrandingCard />
       <SubscriptionCard />
       <DataExportCard />

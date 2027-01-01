@@ -811,6 +811,97 @@ async def put_role_nav_visibility_route(
     return {"visibility": clean_vis}
 
 
+_ALLOWED_DEVICE_THEMES = {
+    "classic",
+    "ocean",
+    "sunset",
+    "emerald",
+    "royal",
+    "cyber",
+    "sakura",
+    "gold",
+}
+
+
+def _extract_client_ip(request: Request) -> str:
+    xff = (request.headers.get("x-forwarded-for") or "").strip()
+    if xff:
+        first = xff.split(",")[0].strip()
+        if first:
+            return first[:64]
+    xri = (request.headers.get("x-real-ip") or "").strip()
+    if xri:
+        return xri[:64]
+    if request.client and request.client.host:
+        return str(request.client.host)[:64]
+    return "unknown"
+
+
+@router.get("/device-theme")
+async def get_device_theme_route(
+    request: Request,
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, str]:
+    """Return the saved UI theme specific to the caller's device IP."""
+    from sqlalchemy import select
+
+    from app.modules.register.service import require_school_id
+    from app.modules.tenancy.models import SchoolSettings
+
+    school_id = require_school_id(principal)
+    client_ip = _extract_client_ip(request)
+    row = (
+        await session.execute(select(SchoolSettings).where(SchoolSettings.school_id == school_id))
+    ).scalar_one_or_none()
+    nd = (row.notification_defaults if row else None) or {}
+    themes = nd.get("device_themes") if isinstance(nd.get("device_themes"), dict) else {}
+    saved = str(themes.get(client_ip) or "classic").strip().lower()
+    if saved not in _ALLOWED_DEVICE_THEMES:
+        saved = "classic"
+    return {"ip": client_ip, "theme": saved}
+
+
+@router.put("/device-theme")
+async def put_device_theme_route(
+    request: Request,
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, str]:
+    """Persist a fancy UI theme for this specific device IP."""
+    import copy
+
+    from fastapi import status as http_status
+    from sqlalchemy.orm.attributes import flag_modified
+
+    from app.core.exceptions import AppError
+    from app.modules.academics.homework_whatsapp import _ensure_school_settings
+    from app.modules.register.service import require_school_id
+
+    school_id = require_school_id(principal)
+    client_ip = _extract_client_ip(request)
+    body = await request.json()
+    theme = str(body.get("theme") or "classic").strip().lower()
+    if theme not in _ALLOWED_DEVICE_THEMES:
+        raise AppError(
+            status_code=http_status.HTTP_422_UNPROCESSABLE_ENTITY,
+            title="Invalid Theme",
+            detail=f"Theme must be one of: {', '.join(sorted(_ALLOWED_DEVICE_THEMES))}.",
+        )
+
+    settings_row = await _ensure_school_settings(session, school_id)
+    nd = copy.deepcopy(dict(settings_row.notification_defaults or {}))
+    raw_themes = nd.get("device_themes")
+    themes = dict(raw_themes) if isinstance(raw_themes, dict) else {}
+    themes[client_ip] = theme
+    nd["device_themes"] = themes
+    settings_row.notification_defaults = nd
+    flag_modified(settings_row, "notification_defaults")
+    await session.flush()
+    await session.commit()
+    return {"ip": client_ip, "theme": theme}
+
+
 @router.get("/class-test-performance")
 async def get_class_test_performance_route(
     principal: AuthPrincipal = Depends(get_current_principal),

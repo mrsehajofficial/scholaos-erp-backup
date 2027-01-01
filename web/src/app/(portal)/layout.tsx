@@ -53,6 +53,7 @@ import {
 } from "@/lib/platform-school-context";
 import { getUnreadSummary } from "@/lib/phase7-api";
 import { getRoleWorkspaceConfig } from "@/lib/roles";
+import { THEME_STORAGE_KEY, applyDeviceTheme, isValidThemeId } from "@/lib/themes";
 
 const NAV_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   overview: LayoutDashboard,
@@ -294,6 +295,23 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
     window.addEventListener("scholaos-role-visibility-updated", loadVis);
     return () => window.removeEventListener("scholaos-role-visibility-updated", loadVis);
   }, [user?.primary_role]);
+
+  useEffect(() => {
+    try {
+      const cached = window.localStorage.getItem(THEME_STORAGE_KEY);
+      if (isValidThemeId(cached)) {
+        document.documentElement.setAttribute("data-theme", cached);
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+    if (!user?.id) return;
+    apiRequest<{ ip: string; theme: string }>("/register/device-theme")
+      .then((res) => {
+        if (isValidThemeId(res.theme)) applyDeviceTheme(res.theme);
+      })
+      .catch(() => {});
+  }, [user?.id]);
   const workspaceRootPath = `/workspace/${roleConfig.routeSlug}`;
   const isStudent360Route = Boolean(
     pathname && pathname.startsWith(`${workspaceRootPath}/students/`),
