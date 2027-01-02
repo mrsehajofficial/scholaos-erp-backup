@@ -1,12 +1,10 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { MarksEntryPanel } from "@/components/examinations/marks-entry-panel";
 import { Alert, Badge, Button, Card } from "@/components/ui/primitives";
 import {
   type AcademicSessionItem,
   type AllocationItem,
-  type HomeworkItem,
   type RosterStudentItem,
   type SectionItem,
   type StaffAttendanceItem,
@@ -16,7 +14,6 @@ import {
   getStudentAttendanceDraft,
   listAcademicSessions,
   listAllocations,
-  listHomework,
   listMyOrSchoolStaffAttendance,
   listSections,
   markStudentAttendance,
@@ -76,7 +73,6 @@ export function TeacherWorkspace() {
   const [sessions, setSessions] = useState<AcademicSessionItem[]>([]);
   const [sections, setSections] = useState<SectionItem[]>([]);
   const [allocations, setAllocations] = useState<AllocationItem[]>([]);
-  const [homework, setHomework] = useState<HomeworkItem[]>([]);
   const [staffAttendance, setStaffAttendance] = useState<StaffAttendanceItem[]>([]);
   const [classFilter, setClassFilter] = useState("all");
   const [selectedSectionId, setSelectedSectionId] = useState("");
@@ -93,10 +89,6 @@ export function TeacherWorkspace() {
     "all" | "homework_incomplete" | "book_incomplete" | "uniform_improper"
   >("all");
 
-  // Homework Search & Filter
-  const [hwSearch, setHwSearch] = useState("");
-  const [hwSectionFilter, setHwSectionFilter] = useState("all");
-
   const [saving, setSaving] = useState(false);
   const [savingDraft, setSavingDraft] = useState(false);
   const [draftMeta, setDraftMeta] = useState<{ savedAt: string; savedBy: string } | null>(null);
@@ -106,18 +98,16 @@ export function TeacherWorkspace() {
   const loadBase = useCallback(async () => {
     setError(null);
     try {
-      const [sess, secs, allocs, hws, stAtt, todayInfo] = await Promise.all([
+      const [sess, secs, allocs, stAtt, todayInfo] = await Promise.all([
         listAcademicSessions(),
         listSections(),
         listAllocations(),
-        listHomework(),
         listMyOrSchoolStaffAttendance(),
         getAttendanceToday().catch(() => null),
       ]);
       setSessions(sess);
       setSections(secs);
       setAllocations(allocs);
-      setHomework(hws);
       setStaffAttendance(stAtt);
       if (todayInfo?.today) {
         setTodayDate(todayInfo.today);
@@ -249,24 +239,6 @@ export function TeacherWorkspace() {
     }
     return { present, absent, other, hwIncomplete, uniformImproper };
   }, [roster, statuses, checks]);
-
-  const filteredHomework = useMemo(() => {
-    const q = hwSearch.trim().toLowerCase();
-    return homework.filter((hw) => {
-      if (hwSectionFilter !== "all" && hw.section_label !== hwSectionFilter) return false;
-      if (!q) return true;
-      return (
-        hw.title.toLowerCase().includes(q) ||
-        hw.subject_name.toLowerCase().includes(q) ||
-        hw.section_label.toLowerCase().includes(q)
-      );
-    });
-  }, [homework, hwSearch, hwSectionFilter]);
-
-  const homeworkSections = useMemo(
-    () => Array.from(new Set(homework.map((h) => h.section_label).filter(Boolean))),
-    [homework],
-  );
 
   const buildAttendanceEntries = () =>
     roster.map((r) => {
@@ -819,59 +791,6 @@ export function TeacherWorkspace() {
           </div>
         )}
       </Card>
-
-      <Card className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <h2 className="text-base font-bold">Assigned Class Homework</h2>
-            <Badge>{filteredHomework.length} active</Badge>
-          </div>
-          {homework.length > 0 ? (
-            <div className="flex flex-wrap gap-2">
-              <input
-                type="text"
-                value={hwSearch}
-                onChange={(e) => setHwSearch(e.target.value)}
-                placeholder="Search homework or subject..."
-                className="w-56 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs"
-              />
-              <select
-                value={hwSectionFilter}
-                onChange={(e) => setHwSectionFilter(e.target.value)}
-                className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs"
-              >
-                <option value="all">All Sections</option>
-                {homeworkSections.map((sl) => (
-                  <option key={sl} value={sl}>
-                    {sl}
-                  </option>
-                ))}
-              </select>
-            </div>
-          ) : null}
-        </div>
-        {filteredHomework.length === 0 ? (
-          <p className="text-sm text-slate-500">No homework posted yet.</p>
-        ) : (
-          <div className="space-y-2">
-            {filteredHomework.map((hw) => (
-              <div
-                key={hw.id}
-                className="rounded-lg border border-slate-200 p-3 text-sm"
-              >
-                <div className="flex items-center justify-between">
-                  <p className="font-semibold">{hw.title}</p>
-                  <Badge>Due {hw.due_date}</Badge>
-                </div>
-                <p className="text-xs text-slate-500">
-                  {hw.subject_name} • {hw.section_label}
-                </p>
-              </div>
-            ))}
-          </div>
-        )}
-      </Card>
-      <MarksEntryPanel />
     </div>
   );
 }
