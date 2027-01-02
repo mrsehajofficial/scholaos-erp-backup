@@ -433,7 +433,8 @@ export function MarksEntryPanel({
       setError("Enter an examination name (e.g. Unit Test 1, 1st Semester).");
       return;
     }
-    if (scope !== "whole_school" && checkedSubjectIds.length === 0) {
+    const effectiveScope: "section" | "class" | "whole_school" = isTeacher ? "section" : scope;
+    if (effectiveScope !== "whole_school" && checkedSubjectIds.length === 0) {
       setError("Select at least one subject for this examination.");
       return;
     }
@@ -445,10 +446,10 @@ export function MarksEntryPanel({
         academic_session_id: activeSess.id,
         assessment_type_id: useTypeId,
         name: name.trim(),
-        scope,
-        section_id: scope === "section" ? sectionId : null,
-        class_id: scope === "class" ? classId : null,
-        subject_ids: scope === "whole_school" ? null : checkedSubjectIds,
+        scope: effectiveScope,
+        section_id: effectiveScope === "section" ? sectionId : null,
+        class_id: effectiveScope === "class" ? classId : null,
+        subject_ids: effectiveScope === "whole_school" ? null : checkedSubjectIds,
         max_marks: maxMarks,
         passing_marks: passingMarks,
         assessment_date: assessDate,
@@ -927,26 +928,7 @@ export function MarksEntryPanel({
                   </select>
                 )}
               </label>
-              <label className="space-y-1 text-xs font-medium text-slate-700">
-                <span>Apply Examination To</span>
-                <select
-                  value={scope}
-                  onChange={(e) =>
-                    setScope(e.target.value as "section" | "class" | "whole_school")
-                  }
-                  className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
-                >
-                  <option value="section">Single Class Section</option>
-                  <option value="class">
-                    {isTeacher ? "Class (My Assigned Sections)" : "Entire Class (All Sections)"}
-                  </option>
-                  <option value="whole_school">
-                    {isTeacher ? "All My Assigned Sections" : "Whole School (All Classes)"}
-                  </option>
-                </select>
-              </label>
-
-              {scope === "section" ? (
+              {isTeacher ? (
                 <label className="space-y-1 text-xs font-medium text-slate-700">
                   <span>Class &amp; Section</span>
                   <select
@@ -962,27 +944,62 @@ export function MarksEntryPanel({
                     ))}
                   </select>
                 </label>
-              ) : scope === "class" ? (
-                <label className="space-y-1 text-xs font-medium text-slate-700">
-                  <span>Select Class</span>
-                  <select
-                    aria-label="Class"
-                    value={classId}
-                    onChange={(e) => setClassId(e.target.value)}
-                    className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
-                  >
-                    {teacherAvailableClasses.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
               ) : (
-                <div className="flex flex-col justify-end pb-1 text-xs text-slate-500">
-                  <span>All {sections.length} active sections</span>
-                  <span className="text-[11px]">Auto-assigns each grade&apos;s subjects</span>
-                </div>
+                <>
+                  <label className="space-y-1 text-xs font-medium text-slate-700">
+                    <span>Apply Examination To</span>
+                    <select
+                      value={scope}
+                      onChange={(e) =>
+                        setScope(e.target.value as "section" | "class" | "whole_school")
+                      }
+                      className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+                    >
+                      <option value="section">Single Class Section</option>
+                      <option value="class">Entire Class (All Sections)</option>
+                      <option value="whole_school">Whole School (All Classes)</option>
+                    </select>
+                  </label>
+
+                  {scope === "section" ? (
+                    <label className="space-y-1 text-xs font-medium text-slate-700">
+                      <span>Class &amp; Section</span>
+                      <select
+                        aria-label="Section"
+                        value={sectionId}
+                        onChange={(e) => setSectionId(e.target.value)}
+                        className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+                      >
+                        {sections.map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.class_name} - {s.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  ) : scope === "class" ? (
+                    <label className="space-y-1 text-xs font-medium text-slate-700">
+                      <span>Select Class</span>
+                      <select
+                        aria-label="Class"
+                        value={classId}
+                        onChange={(e) => setClassId(e.target.value)}
+                        className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+                      >
+                        {teacherAvailableClasses.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  ) : (
+                    <div className="flex flex-col justify-end pb-1 text-xs text-slate-500">
+                      <span>All {sections.length} active sections</span>
+                      <span className="text-[11px]">Auto-assigns each grade&apos;s subjects</span>
+                    </div>
+                  )}
+                </>
               )}
 
               <Input
