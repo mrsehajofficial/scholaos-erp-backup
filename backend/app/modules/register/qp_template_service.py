@@ -151,13 +151,50 @@ def _infer_field_type(key: str) -> str:
     return "text"
 
 
-def _register_xml_namespaces(xml_bytes: bytes) -> None:
-    ET.register_namespace("", W_NS)
-    for m in XMLNS_RE.finditer(xml_bytes):
+def _capture_root_namespaces(xml_bytes: bytes) -> list[tuple[str, str]]:
+    """Extract xmlns:prefix='uri' declarations from the root element opening tag."""
+    m_root = re.search(rb"<(?![?!])[^>]+>", xml_bytes)
+    header = m_root.group(0) if m_root else xml_bytes[:4096]
+    pairs: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for m in XMLNS_RE.finditer(header):
         prefix = m.group(1).decode("ascii", errors="ignore")
         uri = m.group(2).decode("utf-8", errors="ignore")
-        if prefix and uri:
-            ET.register_namespace(prefix, uri)
+        if prefix and uri and prefix not in seen:
+            pairs.append((prefix, uri))
+            seen.add(prefix)
+    return pairs
+
+
+def _register_xml_namespaces(xml_bytes: bytes) -> list[tuple[str, str]]:
+    # Always keep the explicit 'w:' prefix (never register default "" for W_NS).
+    pairs = _capture_root_namespaces(xml_bytes)
+    ET.register_namespace("w", W_NS)
+    for prefix, uri in pairs:
+        if prefix == "w":
+            continue
+        ET.register_namespace(prefix, uri)
+    return pairs
+
+
+def _restore_dropped_namespaces(serialized: bytes, original_pairs: list[tuple[str, str]]) -> bytes:
+    """Re-inject any xmlns:prefix attrs dropped by ElementTree (keeps mc:Ignorable valid)."""
+    m_root = re.search(rb"<[A-Za-z_][\w:.-]*([^>]*?)(/?)>", serialized[serialized.find(b"?>") + 2 if b"?>" in serialized else 0 :])
+    if not m_root:
+        return serialized
+    offset = serialized.find(b"?>") + 2 if b"?>" in serialized else 0
+    tag_start = offset + m_root.start()
+    attrs_start = offset + m_root.start(1)
+    attrs_end = offset + m_root.end(1)
+    attrs_bytes = serialized[attrs_start:attrs_end]
+    missing: list[bytes] = []
+    for prefix, uri in original_pairs:
+        needle = f'xmlns:{prefix}="'.encode("utf-8")
+        if needle not in attrs_bytes:
+            missing.append(f' xmlns:{prefix}="{uri}"'.encode("utf-8"))
+    if not missing or tag_start < 0:
+        return serialized
+    return serialized[:attrs_end] + b"".join(missing) + serialized[attrs_end:]
 
 
 def _split_segments(text: str, field_map: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
@@ -378,14 +415,15 @@ def fill_docx_template(docx_bytes: bytes, values_by_key: dict[str, str]) -> byte
         for info in zin.infolist():
             raw = zin.read(info.filename)
             if re.match(r"^word/(document|header\d*|footer\d*)\.xml$", info.filename):
-                _register_xml_namespaces(raw)
+                orig_ns = _register_xml_namespaces(raw)
                 root = ET.fromstring(raw)
                 modified = False
                 for p in root.iter(W_P):
                     if _replace_tokens_in_paragraph(p, values_by_key):
                         modified = True
                 if modified:
-                    raw = ET.tostring(root, encoding="utf-8", xml_declaration=True)
+                    serialized = ET.tostring(root, encoding="utf-8", xml_declaration=True)
+                    raw = _restore_dropped_namespaces(serialized, orig_ns)
             zout.writestr(info, raw)
     return out_buf.getvalue()
 

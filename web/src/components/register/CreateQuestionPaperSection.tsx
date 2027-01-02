@@ -6,7 +6,6 @@ import {
   FilePlus2,
   FileText,
   Lock,
-  Printer,
   RefreshCw,
   Send,
   SlidersHorizontal,
@@ -90,32 +89,6 @@ function classMatchesLevel(className: string, levelType: string): boolean {
   if (levelType === "type_2") return num >= 1 && num <= 4;
   if (levelType === "type_3") return num >= 5 && num <= 10;
   return true;
-}
-
-function escapeHtml(raw: string): string {
-  return raw
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
-}
-
-function renderSegmentsHtml(
-  segments: QpPreviewSegment[],
-  values: Record<string, string>,
-): string {
-  return segments
-    .map((seg) => {
-      if (seg.kind === "locked") {
-        return escapeHtml(seg.text || "").replaceAll("\n", "<br/>");
-      }
-      const val = (values[seg.key || ""] || "").trim();
-      if (!val) {
-        return `<span style="color:#64748b;font-style:italic">[${escapeHtml(seg.label || seg.key || "")}]</span>`;
-      }
-      return escapeHtml(val).replaceAll("\n", "<br/>");
-    })
-    .join("");
 }
 
 export function CreateQuestionPaperSection({
@@ -437,46 +410,6 @@ export function CreateQuestionPaperSection({
     } finally {
       setBusyAction(null);
     }
-  }
-
-  function handlePrintPreview() {
-    if (!matchedTemplate) return;
-    const win = window.open("", "_blank", "width=900,height=700");
-    if (!win) {
-      setError("Allow pop-ups to print the formatted preview.");
-      return;
-    }
-    const bodyHtml = (matchedTemplate.blocks || [])
-      .map((block) => {
-        if (block.type === "table") {
-          const rowsHtml = block.rows
-            .map(
-              (r) =>
-                `<tr>${r
-                  .map(
-                    (c) =>
-                      `<td style="border:1px solid #334155;padding:6px 8px;vertical-align:top">${renderSegmentsHtml(c.segments, values)}</td>`,
-                  )
-                  .join("")}</tr>`,
-            )
-            .join("");
-          return `<table style="width:100%;border-collapse:collapse;margin:10px 0;font-size:13px">${rowsHtml}</table>`;
-        }
-        const style =
-          block.type === "header"
-            ? "text-align:center;font-weight:700;border-bottom:1px solid #cbd5e1;padding-bottom:6px;margin-bottom:10px"
-            : block.type === "footer"
-              ? "text-align:center;font-size:11px;color:#475569;border-top:1px solid #cbd5e1;padding-top:6px;margin-top:12px"
-              : "margin:6px 0;font-size:13px;line-height:1.5";
-        return `<div style="${style}">${renderSegmentsHtml(block.segments, values)}</div>`;
-      })
-      .join("");
-    win.document.write(
-      `<!doctype html><html><head><title>${escapeHtml(matchedTemplate.name)}</title></head><body style="font-family:Arial,sans-serif;padding:24px;max-width:800px;margin:auto;color:#0f172a">${bodyHtml}</body></html>`,
-    );
-    win.document.close();
-    win.focus();
-    win.print();
   }
 
   return (
@@ -1073,43 +1006,50 @@ export function CreateQuestionPaperSection({
                   </div>
                 </div>
 
-                <div className="flex flex-wrap gap-2">
-                  <Button
-                    type="button"
-                    disabled={busyAction !== null}
-                    onClick={() => void handleSubmitToAdmin()}
-                  >
-                    <Send className="h-3.5 w-3.5" />
-                    <span>
-                      {busyAction === "submit" ? "Submitting..." : "Submit to Admin"}
-                    </span>
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    disabled={busyAction !== null}
-                    onClick={() => void handleDownloadFilled()}
-                  >
-                    <Download className="h-3.5 w-3.5" />
-                    <span>
-                      {busyAction === "download" ? "Generating..." : "Download .docx"}
-                    </span>
-                  </Button>
-                  <Button type="button" variant="secondary" onClick={handlePrintPreview}>
-                    <Printer className="h-3.5 w-3.5" />
-                    <span>Print Preview</span>
-                  </Button>
+                <div className="space-y-2">
+                  <p className="text-[11px] text-slate-600">
+                    Outputs the <strong>exact original .docx</strong> with only the editable fields
+                    replaced — logo, cursive header, borders, fonts, spacing &amp; tables stay untouched.
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      type="button"
+                      disabled={busyAction !== null}
+                      onClick={() => void handleDownloadFilled()}
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      <span>
+                        {busyAction === "download" ? "Generating .docx..." : "Download Exact .docx"}
+                      </span>
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      disabled={busyAction !== null}
+                      onClick={() => void handleSubmitToAdmin()}
+                    >
+                      <Send className="h-3.5 w-3.5" />
+                      <span>
+                        {busyAction === "submit" ? "Submitting..." : "Submit .docx to Admin"}
+                      </span>
+                    </Button>
+                  </div>
                 </div>
               </Card>
 
-              {/* Right: Live Locked Format Preview */}
-              <Card className="space-y-3 bg-slate-50/50">
+              {/* Right: Live Field Placement Guide */}
+              <Card className="space-y-3 self-start bg-slate-50/50 lg:sticky lg:top-4">
                 <div className="flex items-center justify-between border-b border-slate-200 pb-2.5">
-                  <div className="flex items-center gap-1.5">
-                    <Lock className="h-3.5 w-3.5 text-slate-600" />
-                    <h3 className="text-sm font-bold text-slate-900">
-                      Locked Format Preview
-                    </h3>
+                  <div>
+                    <div className="flex items-center gap-1.5">
+                      <Lock className="h-3.5 w-3.5 text-slate-600" />
+                      <h3 className="text-sm font-bold text-slate-900">
+                        Field Placement Guide
+                      </h3>
+                    </div>
+                    <p className="text-[10px] text-slate-500">
+                      Exact logo, borders, fonts &amp; spacing are kept inside the downloaded .docx
+                    </p>
                   </div>
                   <Badge tone="neutral">{matchedTemplate.filename}</Badge>
                 </div>
@@ -1127,7 +1067,7 @@ export function CreateQuestionPaperSection({
                           return (
                             <table
                               key={bIdx}
-                              className="w-full border-collapse border border-slate-400 text-xs"
+                              className="w-full border-collapse text-xs"
                             >
                               <tbody>
                                 {block.rows.map((row, rIdx) => (
@@ -1135,7 +1075,7 @@ export function CreateQuestionPaperSection({
                                     {row.map((cell, cIdx) => (
                                       <td
                                         key={cIdx}
-                                        className="border border-slate-400 px-2.5 py-1.5 align-top"
+                                        className="border border-dashed border-slate-200 px-2 py-1 align-top"
                                       >
                                         {cell.segments.map((seg, sIdx) =>
                                           seg.kind === "locked" ? (
