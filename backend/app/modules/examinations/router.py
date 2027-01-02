@@ -165,9 +165,37 @@ async def create_grading_system(
 DEFAULT_ASSESSMENT_TYPES = (
     ("unit_test", "Unit Test", "1.00"),
     ("weekly_test", "Weekly Test", "1.00"),
+    ("class_test", "Class Test", "1.00"),
     ("term_1_exam", "Term 1 Examination (2x/Session)", "1.00"),
     ("term_2_exam", "Term 2 Examination (2x/Session)", "1.00"),
 )
+
+
+async def _assert_teacher_class_test_only(
+    session: AsyncSession,
+    principal: AuthPrincipal,
+    school_id: uuid.UUID,
+    assessment_type_id: uuid.UUID,
+) -> None:
+    if principal.user.primary_role not in {"teacher", "class_teacher"}:
+        return
+    a_type = (
+        await session.execute(
+            select(AssessmentType).where(
+                AssessmentType.id == assessment_type_id,
+                AssessmentType.school_id == school_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if a_type is None or a_type.code.strip().lower() != "class_test":
+        raise AppError(
+            status_code=status.HTTP_403_FORBIDDEN,
+            title="Class Test Only",
+            detail=(
+                "Teachers can only schedule Class Tests. "
+                "Unit Tests and Term / SA exams are managed by Admin via the Datesheet."
+            ),
+        )
 
 
 @router.get("/assessment-types", response_model=list[AssessmentTypeItem])
@@ -176,24 +204,26 @@ async def list_assessment_types(
     session: AsyncSession = Depends(get_db),
 ) -> list[AssessmentTypeItem]:
     school_id = _require_school(principal)
-    rows = (
+    rows = list(
         (await session.execute(select(AssessmentType).where(AssessmentType.school_id == school_id)))
         .scalars()
         .all()
     )
-    if not rows:
-        created = [
-            AssessmentType(
-                school_id=school_id,
-                code=code,
-                name=name,
-                default_weight=weight,
-            )
-            for code, name, weight in DEFAULT_ASSESSMENT_TYPES
-        ]
-        session.add_all(created)
+    existing_codes = {r.code.strip().lower() for r in rows}
+    missing = [
+        AssessmentType(
+            school_id=school_id,
+            code=code,
+            name=name,
+            default_weight=weight,
+        )
+        for code, name, weight in DEFAULT_ASSESSMENT_TYPES
+        if code not in existing_codes
+    ]
+    if missing:
+        session.add_all(missing)
         await session.flush()
-        rows = created
+        rows.extend(missing)
     return [
         AssessmentTypeItem(id=r.id, code=r.code, name=r.name, default_weight=str(r.default_weight))
         for r in rows
@@ -313,6 +343,7 @@ async def create_assessment(
 ) -> AssessmentItem:
     principal, access = auth
     school_id = _require_school(principal)
+    await _assert_teacher_class_test_only(session, principal, school_id, payload.assessment_type_id)
     await assert_can_access_section(session, principal, access, payload.section_id)
     if payload.passing_marks > payload.max_marks:
         raise AppError(
@@ -464,6 +495,7 @@ async def schedule_multi_subject_examination(
 
     principal, access = auth
     school_id = _require_school(principal)
+    await _assert_teacher_class_test_only(session, principal, school_id, payload.assessment_type_id)
     if payload.passing_marks > payload.max_marks:
         raise AppError(
             status_code=422,
@@ -1232,6 +1264,7 @@ async def upsert_student_exam_draft(
 
     principal, access = auth
     school_id = _require_school(principal)
+    await _assert_teacher_class_test_only(session, principal, school_id, payload.assessment_type_id)
     await assert_can_access_section(session, principal, access, payload.section_id)
     if payload.passing_marks > payload.max_marks:
         raise AppError(
@@ -1915,3 +1948,36 @@ async def get_class_toppers(
     for idx, row in enumerate(ranked[:limit], start=1):
         row["rank"] = idx
     return ranked[:limit]
+
+
+@router.get("/datesheets")
+async def list_exam_datesheets_route(
+    exam_type: str | None = Query(default=None),
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, object]:
+    from app.modules.examinations.datesheet_service import list_datesheets
+
+    return await list_datesheets(session, principal, exam_type=exam_type)
+
+
+@router.post("/datesheets")
+async def upsert_exam_datesheet_route(
+    body: dict[str, object],
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, object]:
+    from app.modules.examinations.datesheet_service import upsert_datesheet
+
+    return await upsert_datesheet(session, principal, body)
+
+
+@router.delete("/datesheets/{datesheet_id}")
+async def delete_exam_datesheet_route(
+    datesheet_id: str,
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, object]:
+    from app.modules.examinations.datesheet_service import delete_datesheet
+
+    return await delete_datesheet(session, principal, datesheet_id)

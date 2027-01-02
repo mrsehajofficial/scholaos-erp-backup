@@ -20,6 +20,7 @@ import {
 } from "@/components/register/PrintFilePreviewModal";
 import { Alert, Badge, Button, Card, Input, StatCard } from "@/components/ui/primitives";
 import { apiRequest, getCsrfToken } from "@/lib/api-client";
+import { QP_PREFILL_STORAGE_KEY, type QuestionPaperPrefill } from "@/lib/phase4-api";
 
 interface QpAttachment {
   id: string;
@@ -117,10 +118,30 @@ export function QuestionPaperSection() {
   const [tExamName, setTExamName] = useState("UT-I");
   const [tClassLabel, setTClassLabel] = useState("");
   const [tSubject, setTSubject] = useState("");
+  const [tDeadlineAt, setTDeadlineAt] = useState("");
   const [tCopies, setTCopies] = useState("");
   const [tNote, setTNote] = useState("");
   const [tFiles, setTFiles] = useState<File[]>([]);
   const [tSubmitting, setTSubmitting] = useState(false);
+  const [prefillBanner, setPrefillBanner] = useState<string | null>(null);
+
+  useEffect(() => {
+    try {
+      const raw = window.sessionStorage.getItem(QP_PREFILL_STORAGE_KEY);
+      if (!raw) return;
+      window.sessionStorage.removeItem(QP_PREFILL_STORAGE_KEY);
+      const parsed = JSON.parse(raw) as Partial<QuestionPaperPrefill>;
+      if (parsed.exam_name) setTExamName(parsed.exam_name);
+      if (parsed.class_label) setTClassLabel(parsed.class_label);
+      if (parsed.subject) setTSubject(parsed.subject);
+      if (parsed.deadline_at) setTDeadlineAt(parsed.deadline_at);
+      setPrefillBanner(
+        `Pre-filled for ${parsed.exam_name || "Exam"}${parsed.class_label ? ` • ${parsed.class_label}` : ""}${parsed.subject ? ` • ${parsed.subject}` : ""}${parsed.deadline_at ? ` (Deadline: ${parsed.deadline_at.replace("T", " ").slice(0, 16)})` : ""}. Attach your file below and submit for Admin approval.`,
+      );
+    } catch {
+      // ignore invalid storage payload
+    }
+  }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -195,6 +216,7 @@ export function QuestionPaperSection() {
           exam_name: tExamName.trim(),
           class_label: tClassLabel.trim(),
           subject: tSubject.trim(),
+          deadline_at: tDeadlineAt.trim(),
           copies: Number(tCopies) || 0,
           submission_note: tNote.trim(),
         }),
@@ -214,9 +236,11 @@ export function QuestionPaperSection() {
         else failed += 1;
       }
       setTSubject("");
+      setTDeadlineAt("");
       setTCopies("");
       setTNote("");
       setTFiles([]);
+      setPrefillBanner(null);
       setNotice(
         `Question paper sent to Admin for approval (${ok} file(s) uploaded${failed > 0 ? `, ${failed} failed` : ""}).`,
       );
@@ -495,6 +519,11 @@ export function QuestionPaperSection() {
                 Select exam, class, subject &amp; attach PDF/DOCX/Photo — Admin can Approve or
                 Reject with feedback.
               </p>
+              {prefillBanner ? (
+                <div className="mt-2 rounded-lg border border-blue-300 bg-white px-3 py-2 text-[11px] font-medium text-blue-900">
+                  {prefillBanner}
+                </div>
+              ) : null}
             </div>
             <Input
               label="Exam Name"
@@ -512,6 +541,9 @@ export function QuestionPaperSection() {
                 className="h-10 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-900"
               >
                 <option value="">Select Class...</option>
+                {tClassLabel && !data.class_options.includes(tClassLabel) ? (
+                  <option value={tClassLabel}>{tClassLabel}</option>
+                ) : null}
                 {data.class_options.map((c) => (
                   <option key={c} value={c}>
                     {c}

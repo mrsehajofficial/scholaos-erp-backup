@@ -13,6 +13,7 @@ import { QuestionPaperSection } from "@/components/register/QuestionPaperSection
 import { getRoleWorkspaceConfig } from "@/lib/roles";
 import { AttendanceCalendar } from "@/components/attendance/AttendanceCalendar";
 import { BarChartCard, LineChartCard } from "@/components/charts/Charts";
+import { ExamDatesheetSection } from "@/components/examinations/ExamDatesheetSection";
 import { MarksEntryPanel } from "@/components/examinations/marks-entry-panel";
 import { NotificationsView } from "@/components/shared/NotificationsView";
 import { PerformanceAnalyticsView } from "@/components/shared/PerformanceAnalyticsView";
@@ -423,10 +424,11 @@ export function TeacherPortal({
     return (
       <div className="space-y-5">
         <PageHeader
-          title="Examinations & Marks Entry"
-          subtitle="Unit tests, weekly tests, and session exams for your assigned classes"
+          title="Examinations & Class Tests"
+          subtitle="View UT & Term/SA datesheets, schedule Class Tests, and submit question papers for Admin approval"
         />
-        <MarksEntryPanel />
+        <ExamDatesheetSection roleMode="teacher" onNavigateTab={onNavigate} />
+        <MarksEntryPanel roleMode="teacher" onNavigateTab={onNavigate} />
       </div>
     );
   }

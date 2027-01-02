@@ -40,6 +40,7 @@ import { SchoolCalendarSection } from "@/components/calendar/SchoolCalendarSecti
 import { TeacherAdjustmentSection } from "@/components/academics/TeacherAdjustmentSection";
 import { TimetableManagerSection } from "@/components/academics/TimetableManagerSection";
 import { AppointmentLettersSection } from "@/components/register/AppointmentLettersSection";
+import { ExamDatesheetSection } from "@/components/examinations/ExamDatesheetSection";
 import { MarksEntryPanel } from "@/components/examinations/marks-entry-panel";
 import { NotificationsView } from "@/components/shared/NotificationsView";
 import { ProfileHub } from "@/components/shared/ProfileHub";
@@ -200,11 +201,16 @@ export function AdminPortal({
       return (
         <div className="space-y-5">
           <PageHeader
-            title="Examinations & Result Approvals"
-            subtitle="Unit tests, weekly tests, session exams, marks verification, and publication"
+            title="Examinations, Datesheet & Result Approvals"
+            subtitle="Publish UT & Term/SA datesheets as tables, manage marks verification, and approve question papers"
           />
+          <ExamDatesheetSection roleMode="admin" onNavigateTab={onNavigate} />
           <ExamControllerWorkspace roleSlug="school-admin" />
-          <MarksEntryPanel canManageSubjects={canManageAdmins} />
+          <MarksEntryPanel
+            roleMode="admin"
+            canManageSubjects={canManageAdmins}
+            onNavigateTab={onNavigate}
+          />
           <AdminToppersAndOldPapersPanel />
         </div>
       );

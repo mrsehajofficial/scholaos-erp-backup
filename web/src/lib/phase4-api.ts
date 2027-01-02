@@ -300,3 +300,87 @@ export async function upsertStudentExamDraft(payload: {
     },
   );
 }
+
+export interface ExamDatesheetRow {
+  id: string;
+  subject_id: string;
+  subject_name: string;
+  exam_date: string;
+  deadline_date: string;
+  max_marks: string;
+  timing: string;
+  notes: string;
+}
+
+export interface ExamDatesheetItem {
+  id: string;
+  exam_type: "UT" | "TERM_SA";
+  exam_name: string;
+  class_id: string;
+  class_label: string;
+  default_max_marks: string;
+  status: "draft" | "published";
+  rows: ExamDatesheetRow[];
+  created_by?: string;
+  created_at?: string;
+  updated_by?: string;
+  updated_at?: string;
+}
+
+export interface QuestionPaperPrefill {
+  exam_name: string;
+  class_label: string;
+  subject: string;
+  deadline_at: string;
+}
+
+export const QP_PREFILL_STORAGE_KEY = "scholaos_qp_prefill";
+
+export function computeDayBeforeDate(isoDate: string): string {
+  const raw = (isoDate || "").trim().slice(0, 10);
+  const parts = raw.split("-").map(Number);
+  if (parts.length !== 3 || parts.some((n) => Number.isNaN(n))) return "";
+  const dt = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2]));
+  if (Number.isNaN(dt.getTime())) return "";
+  dt.setUTCDate(dt.getUTCDate() - 1);
+  return dt.toISOString().slice(0, 10);
+}
+
+export async function listExamDatesheets(
+  examType?: "UT" | "TERM_SA",
+): Promise<{ is_admin: boolean; items: ExamDatesheetItem[] }> {
+  const qs = examType ? `?exam_type=${encodeURIComponent(examType)}` : "";
+  return apiRequest<{ is_admin: boolean; items: ExamDatesheetItem[] }>(
+    `/examinations/datesheets${qs}`,
+  );
+}
+
+export async function saveExamDatesheet(payload: {
+  id?: string;
+  exam_type: "UT" | "TERM_SA";
+  exam_name: string;
+  class_id: string;
+  class_label: string;
+  default_max_marks: string;
+  status: "draft" | "published";
+  rows: Array<{
+    id?: string;
+    subject_id?: string;
+    subject_name: string;
+    exam_date: string;
+    max_marks: string;
+    timing?: string;
+    notes?: string;
+  }>;
+}): Promise<ExamDatesheetItem> {
+  return apiRequest<ExamDatesheetItem>("/examinations/datesheets", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function deleteExamDatesheet(datesheetId: string): Promise<void> {
+  await apiRequest(`/examinations/datesheets/${encodeURIComponent(datesheetId)}`, {
+    method: "DELETE",
+  });
+}

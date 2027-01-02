@@ -23,8 +23,10 @@ import {
   type AssessmentItem,
   type ClassExamMatrixResponse,
   type GroupedSectionExam,
+  QP_PREFILL_STORAGE_KEY,
   batchDeleteAssessments,
   batchTransitionAssessments,
+  computeDayBeforeDate,
   getClassExamMatrix,
   getSectionSubjects,
   getStudentSubjects,
@@ -42,6 +44,14 @@ interface AssessmentTypeItem {
   name: string;
 }
 
+interface QpStatusLite {
+  exam_name: string;
+  class_label: string;
+  subject: string;
+  status: "pending" | "submitted" | "approved" | "rejected";
+  deadline_at?: string;
+}
+
 type MarkStatus = "present" | "absent" | "exempted" | "missing";
 
 const EXAM_NAME_PRESETS = [
@@ -53,11 +63,24 @@ const EXAM_NAME_PRESETS = [
   "Term 2 / Annual Exam",
 ];
 
+const TEACHER_CLASS_TEST_PRESETS = [
+  "Class Test 1",
+  "Class Test 2",
+  "Class Test 3",
+  "Chapter Test",
+  "Surprise Test",
+];
+
 export function MarksEntryPanel({
   canManageSubjects = false,
+  roleMode = "admin",
+  onNavigateTab,
 }: {
   canManageSubjects?: boolean;
+  roleMode?: "admin" | "teacher";
+  onNavigateTab?: (tab: string) => void;
 }) {
+  const isTeacher = roleMode === "teacher";
   const [assessments, setAssessments] = useState<AssessmentItem[]>([]);
   const [sessions, setSessions] = useState<AcademicSessionItem[]>([]);
   const [classes, setClasses] = useState<ClassItem[]>([]);
@@ -65,6 +88,7 @@ export function MarksEntryPanel({
   const [allStudents, setAllStudents] = useState<StudentItem[]>([]);
   const [subjects, setSubjects] = useState<SubjectItem[]>([]);
   const [types, setTypes] = useState<AssessmentTypeItem[]>([]);
+  const [qpItems, setQpItems] = useState<QpStatusLite[]>([]);
 
   // Admin & Super Admin Subject Catalog Controls
   const [showManageSubjects, setShowManageSubjects] = useState(false);
@@ -76,7 +100,7 @@ export function MarksEntryPanel({
   const [entryTab, setEntryTab] = useState<"schedule_exam" | "student_marks">("schedule_exam");
 
   // Shared Exam Metadata
-  const [name, setName] = useState("Unit Test 1");
+  const [name, setName] = useState(isTeacher ? "Class Test 1" : "Unit Test 1");
   const [scope, setScope] = useState<"section" | "class" | "whole_school">("section");
   const [classId, setClassId] = useState("");
   const [sectionId, setSectionId] = useState("");
@@ -103,7 +127,7 @@ export function MarksEntryPanel({
   const [savingDraft, setSavingDraft] = useState(false);
 
   const [categoryFilter, setCategoryFilter] = useState<
-    "all" | "unit_test" | "weekly_test" | "session_exam"
+    "all" | "class_test" | "unit_test" | "weekly_test" | "session_exam"
   >("all");
   const [examSearch, setExamSearch] = useState("");
   const [examSectionFilter, setExamSectionFilter] = useState("all");
@@ -124,7 +148,7 @@ export function MarksEntryPanel({
 
   const loadAll = useCallback(async () => {
     try {
-      const [a, sess, clsList, sec, stList, sub, t] = await Promise.all([
+      const [a, sess, clsList, sec, stList, sub, t, qpRes] = await Promise.all([
         listAssessments(),
         listAcademicSessions(),
         listClasses().catch(() => [] as ClassItem[]),
@@ -132,6 +156,9 @@ export function MarksEntryPanel({
         apiRequest<StudentItem[]>("/academics/students").catch(() => [] as StudentItem[]),
         listSubjects(),
         apiRequest<AssessmentTypeItem[]>("/examinations/assessment-types"),
+        apiRequest<{ items: QpStatusLite[] }>("/register/question-papers").catch(() => ({
+          items: [] as QpStatusLite[],
+        })),
       ]);
       setAssessments(a);
       setSessions(sess);
@@ -140,13 +167,22 @@ export function MarksEntryPanel({
       setAllStudents(stList);
       setSubjects(sub);
       setTypes(t);
+      setQpItems(qpRes.items ?? []);
       if (clsList.length) setClassId((prev) => prev || clsList[0].id);
       if (sec.length) setSectionId((prev) => prev || sec[0].id);
-      if (t.length) setTypeId((prev) => prev || t[0].id);
+      if (t.length) {
+        if (isTeacher) {
+          const ct = t.find((x) => x.code.toLowerCase() === "class_test");
+          if (ct) setTypeId(ct.id);
+          else setTypeId((prev) => prev || t[0].id);
+        } else {
+          setTypeId((prev) => prev || t[0].id);
+        }
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load examination data.");
     }
-  }, []);
+  }, [isTeacher]);
 
   useEffect(() => {
     void loadAll();
@@ -309,6 +345,19 @@ export function MarksEntryPanel({
   }, [entryTab, studentId, subjects, name, typeId, sectionId, assessments]);
 
   async function ensureTypeId(): Promise<string> {
+    if (isTeacher) {
+      const ct = types.find((x) => x.code.toLowerCase() === "class_test");
+      if (ct) return ct.id;
+      const createdType = await apiRequest<AssessmentTypeItem>(
+        "/examinations/assessment-types",
+        {
+          method: "POST",
+          body: JSON.stringify({ code: "class_test", name: "Class Test" }),
+        },
+      );
+      setTypeId(createdType.id);
+      return createdType.id;
+    }
     if (typeId) return typeId;
     const createdType = await apiRequest<AssessmentTypeItem>(
       "/examinations/assessment-types",
@@ -638,6 +687,50 @@ export function MarksEntryPanel({
     });
   }, [groupedExams, categoryFilter, examSearch, examSectionFilter, examStatusFilter]);
 
+  const findGroupQpStatus = useCallback(
+    (g: GroupedSectionExam): QpStatusLite | null => {
+      const en = g.name.trim().toLowerCase();
+      const cl = g.section_label.trim().toLowerCase();
+      const subSet = new Set(g.subject_names.map((sn) => sn.trim().toLowerCase()));
+      const matches = qpItems.filter((q) => {
+        const qe = (q.exam_name || "").trim().toLowerCase();
+        const qc = (q.class_label || "").trim().toLowerCase();
+        const examMatch = qe === en || qe.includes(en) || en.includes(qe);
+        const classMatch = !qc || qc === cl || qc.includes(cl) || cl.includes(qc);
+        return examMatch && classMatch;
+      });
+      if (matches.length === 0) return null;
+      const exactSubj = matches.find((q) => subSet.has((q.subject || "").trim().toLowerCase()));
+      if (exactSubj) return exactSubj;
+      return (
+        matches.find((q) => q.status === "approved") ??
+        matches.find((q) => q.status === "submitted") ??
+        matches.find((q) => q.status === "rejected") ??
+        matches[0]
+      );
+    },
+    [qpItems],
+  );
+
+  function openQuestionPaperForGroup(g: GroupedSectionExam) {
+    const deadlineDate = computeDayBeforeDate(g.assessment_date);
+    try {
+      window.sessionStorage.setItem(
+        QP_PREFILL_STORAGE_KEY,
+        JSON.stringify({
+          exam_name: g.name,
+          class_label: g.section_label,
+          subject: g.subject_names.length === 1 ? g.subject_names[0] : "",
+          deadline_at: deadlineDate ? `${deadlineDate}T23:59` : "",
+        }),
+      );
+    } catch {
+      // ignore storage errors
+    }
+    onNavigateTab?.("question_papers");
+  }
+
+  const todayIso = new Date().toISOString().slice(0, 10);
   const selectedStudentObj = selectableStudents.find((s) => s.id === studentId);
 
   return (
@@ -653,10 +746,14 @@ export function MarksEntryPanel({
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
           <div>
             <h3 className="text-base font-bold">
-              Multi-Subject Examination Setup &amp; Marks Entry
+              {isTeacher
+                ? "Class Test Setup & Marks Entry"
+                : "Multi-Subject Examination Setup & Marks Entry"}
             </h3>
             <p className="text-xs text-slate-500">
-              Every examination (Unit Test, Weekly Test, Semester / Annual Exam) automatically includes all curriculum subjects of the class.
+              {isTeacher
+                ? "Teachers can only schedule Class Test dates. Unit Tests (UT) and Term / SA exams are managed by Admin in the Datesheet above."
+                : "Every examination (Unit Test, Weekly Test, Semester / Annual Exam) automatically includes all curriculum subjects of the class."}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -767,7 +864,7 @@ export function MarksEntryPanel({
         {/* Quick Exam Title Presets */}
         <div className="flex flex-wrap items-center gap-1.5 text-xs">
           <span className="font-medium text-slate-500">Quick Exam Name:</span>
-          {EXAM_NAME_PRESETS.map((preset) => (
+          {(isTeacher ? TEACHER_CLASS_TEST_PRESETS : EXAM_NAME_PRESETS).map((preset) => (
             <button
               key={preset}
               type="button"
@@ -795,18 +892,24 @@ export function MarksEntryPanel({
               />
               <label className="space-y-1 text-xs font-medium text-slate-700">
                 <span>Examination Category</span>
-                <select
-                  aria-label="Examination Category"
-                  value={typeId}
-                  onChange={(e) => setTypeId(e.target.value)}
-                  className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
-                >
-                  {types.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name}
-                    </option>
-                  ))}
-                </select>
+                {isTeacher ? (
+                  <div className="flex h-[38px] items-center rounded-md border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-700">
+                    Class Test (Locked for Teachers)
+                  </div>
+                ) : (
+                  <select
+                    aria-label="Examination Category"
+                    value={typeId}
+                    onChange={(e) => setTypeId(e.target.value)}
+                    className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+                  >
+                    {types.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
               </label>
               <label className="space-y-1 text-xs font-medium text-slate-700">
                 <span>Apply Examination To</span>
@@ -958,18 +1061,24 @@ export function MarksEntryPanel({
               />
               <label className="space-y-1 text-xs font-medium text-slate-700">
                 <span>Examination Category</span>
-                <select
-                  aria-label="Assessment Category"
-                  value={typeId}
-                  onChange={(e) => setTypeId(e.target.value)}
-                  className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
-                >
-                  {types.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name}
-                    </option>
-                  ))}
-                </select>
+                {isTeacher ? (
+                  <div className="flex h-[38px] items-center rounded-md border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-700">
+                    Class Test (Locked for Teachers)
+                  </div>
+                ) : (
+                  <select
+                    aria-label="Assessment Category"
+                    value={typeId}
+                    onChange={(e) => setTypeId(e.target.value)}
+                    className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+                  >
+                    {types.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
               </label>
               <label className="space-y-1 text-xs font-medium text-slate-700">
                 <span>Class &amp; Section</span>
@@ -1165,6 +1274,7 @@ export function MarksEntryPanel({
             {(
               [
                 { id: "all", label: "All" },
+                { id: "class_test", label: "Class Tests" },
                 { id: "unit_test", label: "Unit Tests" },
                 { id: "weekly_test", label: "Weekly Tests" },
                 { id: "session_exam", label: "Session Exams (2x/yr)" },
@@ -1232,68 +1342,115 @@ export function MarksEntryPanel({
                 <tr className="border-b border-slate-200 uppercase text-slate-500">
                   <th className="py-2 pr-3">Examination</th>
                   <th className="py-2 pr-3">Class / Section</th>
-                  <th className="py-2 pr-3">Subjects Covered</th>
-                  <th className="py-2 pr-3">Category</th>
+                  {!isTeacher ? <th className="py-2 pr-3">Subjects Covered</th> : null}
+                  {!isTeacher ? <th className="py-2 pr-3">Category</th> : null}
                   <th className="py-2 pr-3">Date</th>
-                  <th className="py-2 pr-3">Max</th>
+                  <th className="py-2 pr-3">MM</th>
+                  <th className="py-2 pr-3">Deadline</th>
+                  <th className="py-2 pr-3">Note</th>
                   <th className="py-2 pr-3">Status</th>
                   <th className="py-2">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {filteredGroups.map((g) => (
-                  <tr key={g.group_key}>
-                    <td className="py-2.5 pr-3 font-semibold text-slate-900">
-                      {g.name}
-                    </td>
-                    <td className="py-2.5 pr-3 font-medium">{g.section_label}</td>
-                    <td className="py-2.5 pr-3">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <Badge tone="blue">{g.assessments.length} Subjects</Badge>
+                {filteredGroups.map((g) => {
+                  const deadlineDate = computeDayBeforeDate(g.assessment_date);
+                  const qp = findGroupQpStatus(g);
+                  const qpSubmitted =
+                    qp && (qp.status === "submitted" || qp.status === "approved");
+                  const isOverdue =
+                    !qpSubmitted && deadlineDate && todayIso > deadlineDate;
+                  const qpLabel =
+                    qp?.status === "approved"
+                      ? "Approved"
+                      : qp?.status === "submitted"
+                        ? "Submitted"
+                        : qp?.status === "rejected"
+                          ? "Rejected"
+                          : "Not Submitted";
+                  const qpTone =
+                    qp?.status === "approved"
+                      ? "green"
+                      : qp?.status === "submitted"
+                        ? "blue"
+                        : qp?.status === "rejected"
+                          ? "red"
+                          : "amber";
+                  const noteText =
+                    qp?.status === "approved"
+                      ? "Question paper approved by Admin"
+                      : qp?.status === "submitted"
+                        ? "Submitted — awaiting Admin approval"
+                        : qp?.status === "rejected"
+                          ? "Rejected — please re-upload question paper"
+                          : "Please upload your question paper";
+
+                  return (
+                    <tr key={g.group_key}>
+                      <td className="py-2.5 pr-3">
+                        <div className="font-semibold text-slate-900">{g.name}</div>
+                        {isTeacher ? (
+                          <div className="text-[10px] text-slate-500">{g.category_name}</div>
+                        ) : null}
+                      </td>
+                      <td className="py-2.5 pr-3 font-medium">{g.section_label}</td>
+                      {!isTeacher ? (
+                        <td className="py-2.5 pr-3">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Badge tone="blue">{g.assessments.length} Subjects</Badge>
+                            <span
+                              className="max-w-xs truncate text-slate-600"
+                              title={g.subject_names.join(", ")}
+                            >
+                              {g.subject_names.join(", ")}
+                            </span>
+                          </div>
+                        </td>
+                      ) : null}
+                      {!isTeacher ? (
+                        <td className="py-2.5 pr-3 text-slate-500">{g.category_name}</td>
+                      ) : null}
+                      <td className="py-2.5 pr-3 tabular-nums">{g.assessment_date}</td>
+                      <td className="py-2.5 pr-3 tabular-nums">{g.max_marks}</td>
+                      <td className="py-2.5 pr-3 tabular-nums">
                         <span
-                          className="max-w-xs truncate text-slate-600"
-                          title={g.subject_names.join(", ")}
+                          className={
+                            isOverdue ? "font-semibold text-rose-600" : "text-slate-700"
+                          }
                         >
-                          {g.subject_names.join(", ")}
+                          {deadlineDate || "—"}
                         </span>
-                      </div>
-                    </td>
-                    <td className="py-2.5 pr-3 text-slate-500">{g.category_name}</td>
-                    <td className="py-2.5 pr-3 tabular-nums">{g.assessment_date}</td>
-                    <td className="py-2.5 pr-3 tabular-nums">{g.max_marks}</td>
-                    <td className="py-2.5 pr-3">
-                      <Badge
-                        tone={
-                          g.overall_status === "published"
-                            ? "green"
-                            : g.overall_status === "mixed"
-                              ? "amber"
-                              : "neutral"
-                        }
-                      >
-                        {g.overall_status}
-                      </Badge>
-                    </td>
-                    <td className="py-2.5">
-                      {g.overall_status === "published" ? (
-                        <div className="flex items-center gap-2">
-                          <Button
-                            variant="secondary"
-                            size="sm"
-                            onClick={() => void openGroupMatrix(g)}
-                          >
-                            View Sheet
-                          </Button>
-                          <span className="text-slate-400">Published</span>
+                      </td>
+                      <td className="py-2.5 pr-3 text-slate-600">{noteText}</td>
+                      <td className="py-2.5 pr-3">
+                        <div className="flex flex-col items-start gap-1">
+                          <Badge tone={qpTone}>{qpLabel}</Badge>
+                          <span className="text-[10px] uppercase tracking-wide text-slate-400">
+                            Marks: {g.overall_status}
+                          </span>
                         </div>
-                      ) : (
+                      </td>
+                      <td className="py-2.5">
                         <div className="flex flex-wrap items-center gap-1.5">
+                          {onNavigateTab ? (
+                            <Button
+                              variant={qpSubmitted ? "secondary" : "primary"}
+                              size="sm"
+                              onClick={() => openQuestionPaperForGroup(g)}
+                            >
+                              {qp?.status === "rejected"
+                                ? "Re-submit Paper"
+                                : qpSubmitted
+                                  ? "View Paper"
+                                  : "Submit Question Paper"}
+                            </Button>
+                          ) : null}
                           <Button
                             variant="secondary"
                             size="sm"
                             onClick={() => void openGroupMatrix(g)}
                           >
-                            Enter Marks (All Subjects)
+                            {g.overall_status === "published" ? "View Sheet" : "Enter Marks"}
                           </Button>
                           {!g.assessments.some((a) => a.status === "published") ? (
                             <Button
@@ -1305,10 +1462,10 @@ export function MarksEntryPanel({
                             </Button>
                           ) : null}
                         </div>
-                      )}
-                    </td>
-                  </tr>
-                ))}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

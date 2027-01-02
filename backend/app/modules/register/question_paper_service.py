@@ -312,6 +312,9 @@ async def self_submit_question_paper(
     subject = str(payload.get("subject") or "").strip()[:80]
     copies = max(0, int(payload.get("copies") or 0))
     submission_note = str(payload.get("submission_note") or "").strip()[:500]
+    raw_deadline = str(payload.get("deadline_at") or "").strip()[:40]
+    if raw_deadline and len(raw_deadline) == 10:
+        raw_deadline = f"{raw_deadline}T23:59"
 
     if not exam_name or not class_label or not subject:
         raise AppError(
@@ -327,7 +330,9 @@ async def self_submit_question_paper(
         )
     ).scalar_one_or_none()
 
-    now_iso = datetime.now(UTC).isoformat()
+    now_utc = datetime.now(UTC)
+    now_iso = now_utc.isoformat()
+    is_late_submit = _is_overdue(raw_deadline, now_utc) if raw_deadline else False
     qp_id = str(uuid.uuid4())
     record: dict[str, Any] = {
         "id": qp_id,
@@ -338,7 +343,7 @@ async def self_submit_question_paper(
         "teacher_phone": (staff_row.phone or "") if staff_row else "",
         "class_label": class_label,
         "subject": subject,
-        "deadline_at": "",
+        "deadline_at": raw_deadline,
         "penalty_points": 0.0,
         "copies": copies,
         "instructions": "",
@@ -346,7 +351,7 @@ async def self_submit_question_paper(
         "attachments": [],
         "submission_note": submission_note,
         "submitted_at": now_iso,
-        "is_late": False,
+        "is_late": is_late_submit,
         "penalty_applied": False,
         "penalty_at": None,
         "reviewed_by": None,
