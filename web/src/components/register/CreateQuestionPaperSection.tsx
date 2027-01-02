@@ -91,6 +91,16 @@ function classMatchesLevel(className: string, levelType: string): boolean {
   return true;
 }
 
+function isAutoSubjectKey(key: string): boolean {
+  const kl = key.trim().toLowerCase();
+  return kl === "subject" || kl === "subject_name";
+}
+
+function isAutoClassKey(key: string): boolean {
+  const kl = key.trim().toLowerCase();
+  return kl === "class" || kl === "class_name" || kl === "grade";
+}
+
 export function CreateQuestionPaperSection({
   roleMode = "teacher",
   onNavigateTab,
@@ -188,7 +198,7 @@ export function CreateQuestionPaperSection({
   }, [paperType]);
 
   const fetchMatch = useCallback(async () => {
-    setMatchingLoading(true);
+    setMatchingLoading((prev) => (matchedTemplate ? prev : true));
     try {
       const qs = new URLSearchParams({
         paper_type: paperType,
@@ -199,30 +209,34 @@ export function CreateQuestionPaperSection({
       const res = await apiRequest<QpTemplateMatchResponse>(
         `/register/qp-templates/match?${qs.toString()}`,
       );
-      setMatchedTemplate(res.matched ? res.template : null);
+      const nextTpl = res.matched ? res.template : null;
+      setMatchedTemplate(nextTpl);
       setMatchScore(res.match_score ?? -1);
-      if (res.matched && res.template) {
-        const init: Record<string, string> = {};
-        for (const fld of res.template.fields || []) {
-          const k = fld.key;
-          const kl = k.toLowerCase();
-          if (fld.default_value) {
-            init[k] = fld.default_value;
-          } else if (kl === "class" || kl === "class_name" || kl === "grade") {
-            init[k] = classLabel;
-          } else if (kl === "subject" || kl === "subject_name") {
-            init[k] = effectiveSubject;
-          } else if (kl === "exam" || kl === "exam_name" || kl === "paper_type") {
-            init[k] = paperType;
-          } else if (kl.includes("date")) {
-            init[k] = new Date().toISOString().slice(0, 10);
-          } else {
-            init[k] = "";
+      if (nextTpl) {
+        setValues((prev) => {
+          const next: Record<string, string> = {};
+          for (const fld of nextTpl.fields || []) {
+            const k = fld.key;
+            const kl = k.toLowerCase();
+            if (isAutoSubjectKey(k)) {
+              next[k] = effectiveSubject;
+            } else if (isAutoClassKey(k)) {
+              next[k] = classLabel || prev[k] || fld.default_value || "";
+            } else if (prev[k] !== undefined && prev[k] !== "") {
+              // Preserve everything the user already typed when selecting/changing Subject
+              next[k] = prev[k];
+            } else if (fld.default_value) {
+              next[k] = fld.default_value;
+            } else if (kl === "exam" || kl === "exam_name" || kl === "paper_type") {
+              next[k] = paperType;
+            } else if (kl.includes("date")) {
+              next[k] = new Date().toISOString().slice(0, 10);
+            } else {
+              next[k] = prev[k] ?? "";
+            }
           }
-        }
-        setValues(init);
-      } else {
-        setValues({});
+          return next;
+        });
       }
     } catch {
       setMatchedTemplate(null);
@@ -230,7 +244,27 @@ export function CreateQuestionPaperSection({
     } finally {
       setMatchingLoading(false);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [paperType, levelType, classLabel, effectiveSubject]);
+
+  // Keep auto-filled Subject/Class synced immediately without resetting form fields
+  useEffect(() => {
+    if (!matchedTemplate) return;
+    setValues((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      for (const fld of matchedTemplate.fields || []) {
+        if (isAutoSubjectKey(fld.key) && next[fld.key] !== effectiveSubject) {
+          next[fld.key] = effectiveSubject;
+          changed = true;
+        } else if (isAutoClassKey(fld.key) && classLabel && next[fld.key] !== classLabel) {
+          next[fld.key] = classLabel;
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [effectiveSubject, classLabel, matchedTemplate]);
 
   useEffect(() => {
     if (loading) return;
@@ -321,10 +355,29 @@ export function CreateQuestionPaperSection({
     }
   }
 
+  function buildEffectiveValues(): Record<string, string> {
+    const merged: Record<string, string> = { ...values };
+    for (const fld of matchedTemplate?.fields || []) {
+      if (isAutoSubjectKey(fld.key)) {
+        merged[fld.key] = effectiveSubject;
+      } else if (isAutoClassKey(fld.key) && classLabel) {
+        merged[fld.key] = classLabel;
+      }
+    }
+    return merged;
+  }
+
   function validateRequiredFields(): string | null {
     if (!matchedTemplate) return "No matching format found.";
+    const effective = buildEffectiveValues();
     for (const fld of matchedTemplate.fields || []) {
-      if (fld.required && !(values[fld.key] || "").trim()) {
+      if (isAutoSubjectKey(fld.key)) {
+        if (fld.required && !effectiveSubject) {
+          return "Please select a Subject from selector 4 above.";
+        }
+        continue;
+      }
+      if (fld.required && !(effective[fld.key] || "").trim()) {
         return `Please fill in "${fld.label}".`;
       }
     }
@@ -349,7 +402,7 @@ export function CreateQuestionPaperSection({
           "Content-Type": "application/json",
           "X-CSRF-Token": getCsrfToken() ?? "",
         },
-        body: JSON.stringify({ values }),
+        body: JSON.stringify({ values: buildEffectiveValues() }),
       });
       if (!res.ok) {
         const errBody = await res.json().catch(() => ({}));
@@ -399,7 +452,7 @@ export function CreateQuestionPaperSection({
           copies: Number(copies) || 0,
           deadline_at: deadlineAt.trim(),
           submission_note: submissionNote.trim(),
-          values,
+          values: buildEffectiveValues(),
         }),
       });
       setNotice(
@@ -930,17 +983,25 @@ export function CreateQuestionPaperSection({
                       Template: <strong>{matchedTemplate.name}</strong> •{" "}
                       <Lock className="inline h-3 w-3" /> All school formatting is locked
                     </p>
+                    <p className="mt-1 text-[11px] text-slate-600">
+                      Auto-filled Subject:{" "}
+                      <strong className={effectiveSubject ? "text-blue-700" : "text-amber-700"}>
+                        {effectiveSubject || "Select Subject in step 4 above"}
+                      </strong>
+                    </p>
                   </div>
                 </div>
 
-                {matchedTemplate.fields.length === 0 ? (
+                {matchedTemplate.fields.filter((f) => !isAutoSubjectKey(f.key)).length === 0 ? (
                   <p className="text-xs text-slate-500">
                     This DOCX template has no marked editable fields. Admin should mark fields
                     using <code>{"{{FIELD_NAME}}"}</code> and re-upload.
                   </p>
                 ) : (
                   <div className="space-y-3">
-                    {matchedTemplate.fields.map((fld) => (
+                    {matchedTemplate.fields
+                      .filter((fld) => !isAutoSubjectKey(fld.key))
+                      .map((fld) => (
                       <label key={fld.key} className="block space-y-1 text-xs font-medium text-slate-700">
                         <span>
                           {fld.label}{" "}
