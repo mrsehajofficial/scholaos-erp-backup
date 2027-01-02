@@ -730,6 +730,22 @@ export function MarksEntryPanel({
     onNavigateTab?.("question_papers");
   }
 
+  const teacherAvailableClasses = useMemo(() => {
+    if (!isTeacher) return classes;
+    const assignedClassIds = new Set(sections.map((s) => s.class_id));
+    const filtered = classes.filter((c) => assignedClassIds.has(c.id));
+    return filtered.length > 0 ? filtered : classes;
+  }, [isTeacher, classes, sections]);
+
+  useEffect(() => {
+    if (
+      teacherAvailableClasses.length > 0 &&
+      !teacherAvailableClasses.some((c) => c.id === classId)
+    ) {
+      setClassId(teacherAvailableClasses[0].id);
+    }
+  }, [teacherAvailableClasses, classId]);
+
   const todayIso = new Date().toISOString().slice(0, 10);
   const selectedStudentObj = selectableStudents.find((s) => s.id === studentId);
 
@@ -921,8 +937,12 @@ export function MarksEntryPanel({
                   className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
                 >
                   <option value="section">Single Class Section</option>
-                  <option value="class">Entire Class (All Sections)</option>
-                  <option value="whole_school">Whole School (All Classes)</option>
+                  <option value="class">
+                    {isTeacher ? "Class (My Assigned Sections)" : "Entire Class (All Sections)"}
+                  </option>
+                  <option value="whole_school">
+                    {isTeacher ? "All My Assigned Sections" : "Whole School (All Classes)"}
+                  </option>
                 </select>
               </label>
 
@@ -951,7 +971,7 @@ export function MarksEntryPanel({
                     onChange={(e) => setClassId(e.target.value)}
                     className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
                   >
-                    {classes.map((c) => (
+                    {teacherAvailableClasses.map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.name}
                       </option>

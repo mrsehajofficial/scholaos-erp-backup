@@ -544,8 +544,18 @@ async def schedule_multi_subject_examination(
             .scalars()
             .all()
         )
-        for s in sec_rows:
-            await assert_can_access_section(session, principal, access, s.id)
+        if principal.user.primary_role in {"teacher", "class_teacher"}:
+            assigned = await get_teacher_assigned_section_ids(session, school_id, principal.user.id)
+            sec_rows = [s for s in sec_rows if s.id in assigned]
+            if not sec_rows:
+                raise AppError(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    title="Section Access Denied",
+                    detail="You are not assigned to any section in this class.",
+                )
+        else:
+            for s in sec_rows:
+                await assert_can_access_section(session, principal, access, s.id)
         target_sections = sec_rows
     else:
         stmt = (
