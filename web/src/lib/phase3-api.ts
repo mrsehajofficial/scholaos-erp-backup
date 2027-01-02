@@ -113,16 +113,20 @@ export function listAcademicSessions() {
   return apiRequest<AcademicSessionItem[]>("/academics/sessions");
 }
 
-export function listSections() {
-  return apiRequest<SectionItem[]>("/academics/sections");
+export function listSections(includeAll = false) {
+  const qs = includeAll ? "?include_all=true" : "";
+  return apiRequest<SectionItem[]>(`/academics/sections${qs}`);
 }
 
 export function listAllocations() {
   return apiRequest<AllocationItem[]>("/academics/allocations");
 }
 
-export function listStudents(sectionId?: string) {
-  const qs = sectionId ? `?section_id=${encodeURIComponent(sectionId)}` : "";
+export function listStudents(sectionId?: string, includeAll = false) {
+  const params = new URLSearchParams();
+  if (sectionId) params.set("section_id", sectionId);
+  if (includeAll) params.set("include_all", "true");
+  const qs = params.toString() ? `?${params.toString()}` : "";
   return apiRequest<StudentItem[]>(`/academics/students${qs}`);
 }
 

@@ -109,6 +109,7 @@ async def mark_student_attendance(
         access,
         payload.section_id,
         class_subject_id=payload.class_subject_id,
+        allow_all_teachers=True,
     )
 
     today_date, tz_name = await _get_school_today(session, school_id)
@@ -279,7 +280,9 @@ async def get_student_attendance_draft(
 
     principal, access = auth
     school_id = _require_school(principal)
-    await assert_can_access_section(session, principal, access, section_id)
+    await assert_can_access_section(
+        session, principal, access, section_id, allow_all_teachers=True
+    )
     today_date, _ = await _get_school_today(session, school_id)
 
     settings_obj = (
@@ -323,7 +326,9 @@ async def save_student_attendance_draft(
 
     principal, access = auth
     school_id = _require_school(principal)
-    await assert_can_access_section(session, principal, access, payload.section_id)
+    await assert_can_access_section(
+        session, principal, access, payload.section_id, allow_all_teachers=True
+    )
     today_date, tz_name = await _get_school_today(session, school_id)
 
     target_date = payload.attendance_date or today_date
@@ -630,7 +635,12 @@ async def get_class_attendance(
     principal, access = auth
     school_id = _require_school(principal)
     await assert_can_access_section(
-        session, principal, access, section_id, class_subject_id=class_subject_id
+        session,
+        principal,
+        access,
+        section_id,
+        class_subject_id=class_subject_id,
+        allow_all_teachers=True,
     )
     resolved_date = attendance_date
     if resolved_date is None:
@@ -684,7 +694,9 @@ async def get_student_attendance_summary(
     """Return a student's attendance history and percentage (strictly isolated by role & scope)."""
     principal, access = auth
     school_id = _require_school(principal)
-    await assert_can_access_student(session, principal, access, student_id)
+    await assert_can_access_student(
+        session, principal, access, student_id, allow_all_teachers=True
+    )
 
     rows = (
         await session.execute(
@@ -753,7 +765,9 @@ async def get_section_roster_for_marking(
     """Return active students enrolled in a section for attendance marking."""
     principal, access = auth
     school_id = _require_school(principal)
-    await assert_can_access_section(session, principal, access, section_id)
+    await assert_can_access_section(
+        session, principal, access, section_id, allow_all_teachers=True
+    )
     rows = (
         await session.execute(
             select(

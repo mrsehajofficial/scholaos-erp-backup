@@ -118,6 +118,7 @@ async def assert_can_access_section(
     section_id: uuid.UUID,
     *,
     class_subject_id: uuid.UUID | None = None,
+    allow_all_teachers: bool = False,
 ) -> None:
     school_id = principal.school_id
     if school_id is None:
@@ -131,6 +132,22 @@ async def assert_can_access_section(
         return
 
     if principal.user.primary_role in {"teacher", "class_teacher"}:
+        if allow_all_teachers and class_subject_id is None:
+            sec_exists = (
+                await session.execute(
+                    select(Section.id).where(
+                        Section.id == section_id,
+                        Section.school_id == school_id,
+                    )
+                )
+            ).scalar_one_or_none()
+            if sec_exists is not None:
+                return
+            raise AppError(
+                status_code=status.HTTP_404_NOT_FOUND,
+                title="Section Not Found",
+                detail="Section does not exist in this school.",
+            )
         teacher = await get_teacher_profile(session, school_id, principal.user.id)
         if teacher is None:
             raise AppError(
@@ -170,6 +187,8 @@ async def assert_can_access_student(
     principal: AuthPrincipal,
     access: EffectiveAccess,
     student_id: uuid.UUID,
+    *,
+    allow_all_teachers: bool = False,
 ) -> None:
     school_id = principal.school_id
     if school_id is None:
@@ -209,6 +228,22 @@ async def assert_can_access_student(
         )
 
     if role in {"teacher", "class_teacher"}:
+        if allow_all_teachers:
+            st_exists = (
+                await session.execute(
+                    select(Student.id).where(
+                        Student.id == student_id,
+                        Student.school_id == school_id,
+                    )
+                )
+            ).scalar_one_or_none()
+            if st_exists is not None:
+                return
+            raise AppError(
+                status_code=status.HTTP_404_NOT_FOUND,
+                title="Student Not Found",
+                detail="Student does not exist in this school.",
+            )
         assigned_sections = await get_teacher_assigned_section_ids(
             session, school_id, principal.user.id
         )

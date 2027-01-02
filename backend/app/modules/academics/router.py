@@ -255,6 +255,7 @@ async def create_class(
 
 @router.get("/sections", response_model=list[SectionItem])
 async def list_sections(
+    include_all: bool = Query(default=False),
     principal: AuthPrincipal = Depends(get_current_principal),
     session: AsyncSession = Depends(get_db),
 ) -> list[SectionItem]:
@@ -265,7 +266,7 @@ async def list_sections(
         .where(Section.school_id == school_id)
         .order_by(SchoolClass.numeric_order, Section.name)
     )
-    if principal.user.primary_role in {"teacher", "class_teacher"}:
+    if principal.user.primary_role in {"teacher", "class_teacher"} and not include_all:
         assigned = await get_teacher_assigned_section_ids(session, school_id, principal.user.id)
         if not assigned:
             return []
@@ -1343,6 +1344,7 @@ async def create_staff(
 @router.get("/students", response_model=list[StudentItem])
 async def list_students(
     section_id: uuid.UUID | None = Query(default=None),
+    include_all: bool = Query(default=False),
     auth: tuple[AuthPrincipal, EffectiveAccess] = Depends(require_permission("students.view")),
     session: AsyncSession = Depends(get_db),
 ) -> list[StudentItem]:
@@ -1377,7 +1379,7 @@ async def list_students(
         if not child_ids:
             return []
         stmt = stmt.where(Student.id.in_(child_ids))
-    elif role in {"teacher", "class_teacher"}:
+    elif role in {"teacher", "class_teacher"} and not include_all:
         assigned = await get_teacher_assigned_section_ids(session, school_id, principal.user.id)
         if not assigned:
             return []
@@ -1775,7 +1777,9 @@ async def get_student(
 ) -> StudentItem:
     principal, access = auth
     school_id = _require_school(principal)
-    await assert_can_access_student(session, principal, access, student_id)
+    await assert_can_access_student(
+        session, principal, access, student_id, allow_all_teachers=True
+    )
     row = (
         await session.execute(
             select(
@@ -2178,7 +2182,9 @@ async def get_student_360_profile(
             detail="Missing required permission: students.view.",
             error_type="https://scholaos.dev/errors/permission-denied",
         )
-    await assert_can_access_student(session, principal, access, student_id)
+    await assert_can_access_student(
+        session, principal, access, student_id, allow_all_teachers=True
+    )
 
     st = (
         await session.execute(

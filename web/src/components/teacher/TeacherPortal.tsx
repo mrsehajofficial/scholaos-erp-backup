@@ -26,16 +26,16 @@ import { TeacherWorkspace } from "@/components/workspaces/teacher-workspace";
 import { useAuth } from "@/lib/auth-context";
 import { getSyllabusOverview, type SyllabusOverviewResponse } from "@/lib/syllabus-api";
 import {
-  getSectionRoster,
   listAllocations,
   listHomework,
   listMyOrSchoolStaffAttendance,
   listSections,
+  listStudents,
   type AllocationItem,
   type HomeworkItem,
-  type RosterStudentItem,
   type SectionItem,
   type StaffAttendanceItem,
+  type StudentItem,
 } from "@/lib/phase3-api";
 import { listAssessments, type AssessmentItem } from "@/lib/phase4-api";
 import {
@@ -56,18 +56,19 @@ export function TeacherPortal({
   const router = useRouter();
   const routeSlug = getRoleWorkspaceConfig(user?.primary_role).routeSlug;
   const [sections, setSections] = useState<SectionItem[]>([]);
+  const [allSections, setAllSections] = useState<SectionItem[]>([]);
   const [allocations, setAllocations] = useState<AllocationItem[]>([]);
   const [homework, setHomework] = useState<HomeworkItem[]>([]);
   const [staffAtt, setStaffAtt] = useState<StaffAttendanceItem[]>([]);
   const [assessments, setAssessments] = useState<AssessmentItem[]>([]);
-  const [assignedStudents, setAssignedStudents] = useState<
-    Array<RosterStudentItem & { sectionLabel: string }>
-  >([]);
+  const [allStudents, setAllStudents] = useState<StudentItem[]>([]);
+  const [assignedStudents, setAssignedStudents] = useState<StudentItem[]>([]);
   const [perf, setPerf] = useState<PerformanceExplorerResponse | null>(null);
   const [syllabusOv, setSyllabusOv] = useState<SyllabusOverviewResponse | null>(null);
   const [inchargeFees, setInchargeFees] = useState<InchargeFeeReportResponse | null>(null);
   const [attMode, setAttMode] = useState<"register" | "calendar">("calendar");
   const [studentSearch, setStudentSearch] = useState("");
+  const [studentClassFilter, setStudentClassFilter] = useState("all");
   const [studentSectionFilter, setStudentSectionFilter] = useState("all");
   const [feeSearch, setFeeSearch] = useState("");
   const [feeStatusFilter, setFeeStatusFilter] = useState<"all" | "pending" | "paid">("all");
@@ -76,6 +77,8 @@ export function TeacherPortal({
   useEffect(() => {
     Promise.all([
       listSections().catch(() => []),
+      listSections(true).catch(() => []),
+      listStudents(undefined, true).catch(() => []),
       listAllocations().catch(() => []),
       listHomework().catch(() => []),
       listMyOrSchoolStaffAttendance().catch(() => []),
@@ -83,8 +86,16 @@ export function TeacherPortal({
       getPerformanceExplorer({ category: "overall" }).catch(() => null),
       getSyllabusOverview().catch(() => null),
       getTeacherInchargeFeeReport().catch(() => null),
-    ]).then(async ([secs, allocs, hws, sAtt, assess, perfRes, sylRes, feeRes]) => {
+    ]).then(([secs, everySec, everyStudent, allocs, hws, sAtt, assess, perfRes, sylRes, feeRes]) => {
       setSections(secs);
+      setAllSections(everySec);
+      setAllStudents(everyStudent);
+      const assignedIds = new Set(secs.map((s) => s.id));
+      setAssignedStudents(
+        everyStudent.filter(
+          (st) => st.status === "active" && st.section_id !== null && assignedIds.has(st.section_id),
+        ),
+      );
       setAllocations(allocs);
       setHomework(hws);
       setStaffAtt(sAtt);
@@ -92,19 +103,6 @@ export function TeacherPortal({
       setPerf(perfRes);
       setSyllabusOv(sylRes);
       setInchargeFees(feeRes);
-
-      const rosterAll: Array<RosterStudentItem & { sectionLabel: string }> = [];
-      const seen = new Set<string>();
-      for (const sec of secs) {
-        const r = await getSectionRoster(sec.id).catch(() => []);
-        for (const st of r) {
-          if (!seen.has(st.student_id)) {
-            seen.add(st.student_id);
-            rosterAll.push({ ...st, sectionLabel: `${sec.class_name} - ${sec.name}` });
-          }
-        }
-      }
-      setAssignedStudents(rosterAll);
     });
   }, []);
 
@@ -116,35 +114,54 @@ export function TeacherPortal({
 
   if (tab === "my_students") {
     const q = studentSearch.trim().toLowerCase();
-    const sectionLabels = Array.from(
-      new Set(assignedStudents.map((s) => s.sectionLabel).filter(Boolean)),
+    const classNames = Array.from(
+      new Set(allSections.map((s) => s.class_name).filter(Boolean)),
     );
-    const filteredAssigned = assignedStudents.filter((st) => {
-      if (studentSectionFilter !== "all" && st.sectionLabel !== studentSectionFilter) {
-        return false;
-      }
-      if (!q) return true;
-      return (
-        st.full_name.toLowerCase().includes(q) ||
-        (st.guardian_name ?? st.father_name ?? "").toLowerCase().includes(q) ||
-        st.admission_no.toLowerCase().includes(q) ||
-        String(st.roll_number ?? "").includes(q) ||
-        st.sectionLabel.toLowerCase().includes(q)
-      );
-    });
+    const visibleSections =
+      studentClassFilter === "all"
+        ? allSections
+        : allSections.filter((s) => s.class_name === studentClassFilter);
+    const visibleSectionIds = new Set(visibleSections.map((s) => s.id));
+    const filteredStudents = allStudents
+      .filter((st) => {
+        if (st.status !== "active") return false;
+        if (studentSectionFilter !== "all") {
+          if (st.section_id !== studentSectionFilter) return false;
+        } else if (studentClassFilter !== "all") {
+          if (!st.section_id || !visibleSectionIds.has(st.section_id)) return false;
+        }
+        if (!q) return true;
+        const guardian = st.father_name || st.mother_name || "";
+        return (
+          st.full_name.toLowerCase().includes(q) ||
+          guardian.toLowerCase().includes(q) ||
+          st.admission_no.toLowerCase().includes(q) ||
+          String(st.roll_number ?? "").includes(q) ||
+          (st.section_label ?? "").toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => {
+        const secCmp = (a.section_label ?? "").localeCompare(b.section_label ?? "");
+        if (studentSectionFilter === "all" && secCmp !== 0) return secCmp;
+        const ra = a.roll_number ?? Number.MAX_SAFE_INTEGER;
+        const rb = b.roll_number ?? Number.MAX_SAFE_INTEGER;
+        if (ra !== rb) return ra - rb;
+        return a.full_name.localeCompare(b.full_name);
+      });
+    const activeTotal = allStudents.filter((st) => st.status === "active").length;
 
     return (
       <div className="space-y-5">
         <PageHeader
-          title="My Assigned Students"
-          subtitle="Read-only roster restricted to your assigned classes and subjects"
+          title="My Students"
+          subtitle="Browse all students across school classes using the Class and Section selectors"
           actions={
             <Badge tone="blue">
-              {filteredAssigned.length} / {assignedStudents.length} student(s)
+              {filteredStudents.length} / {activeTotal} student(s)
             </Badge>
           }
         />
-        <Card className="grid gap-3 sm:grid-cols-2">
+        <Card className="grid gap-3 sm:grid-cols-3">
           <input
             type="text"
             value={studentSearch}
@@ -153,22 +170,41 @@ export function TeacherPortal({
             className="rounded-md border border-slate-300 bg-white px-3 py-2 text-xs"
           />
           <select
+            aria-label="Filter by class"
+            value={studentClassFilter}
+            onChange={(e) => {
+              setStudentClassFilter(e.target.value);
+              setStudentSectionFilter("all");
+            }}
+            className="rounded-md border border-slate-300 bg-white px-3 py-2 text-xs"
+          >
+            <option value="all">All Classes</option>
+            {classNames.map((cn) => (
+              <option key={cn} value={cn}>
+                Class: {cn}
+              </option>
+            ))}
+          </select>
+          <select
+            aria-label="Filter by section"
             value={studentSectionFilter}
             onChange={(e) => setStudentSectionFilter(e.target.value)}
             className="rounded-md border border-slate-300 bg-white px-3 py-2 text-xs"
           >
-            <option value="all">All Assigned Sections</option>
-            {sectionLabels.map((sl) => (
-              <option key={sl} value={sl}>
-                {sl}
+            <option value="all">
+              {studentClassFilter === "all" ? "All Sections" : `All ${studentClassFilter} Sections`}
+            </option>
+            {visibleSections.map((sec) => (
+              <option key={sec.id} value={sec.id}>
+                {sec.class_name} - {sec.name}
               </option>
             ))}
           </select>
         </Card>
         <Card className="overflow-x-auto p-0">
-          {filteredAssigned.length === 0 ? (
+          {filteredStudents.length === 0 ? (
             <p className="p-6 text-xs text-slate-500">
-              No assigned students match the current filter.
+              No students match the current class, section, or search filter.
             </p>
           ) : (
             <table className="w-full text-left text-xs">
@@ -183,15 +219,15 @@ export function TeacherPortal({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
-                {filteredAssigned.map((st) => (
-                  <tr key={st.student_id} className="hover:bg-slate-50/60">
+                {filteredStudents.map((st) => (
+                  <tr key={st.id} className="hover:bg-slate-50/60">
                     <td className="px-3 py-2 tabular-nums">{st.roll_number ?? "—"}</td>
                     <td className="px-3 py-2 text-slate-500">{st.admission_no}</td>
                     <td className="px-3 py-2 font-medium text-slate-900">
                       <button
                         type="button"
                         onClick={() =>
-                          router.push(`/workspace/${routeSlug}/students/${st.student_id}`)
+                          router.push(`/workspace/${routeSlug}/students/${st.id}`)
                         }
                         className="text-left text-blue-600 hover:underline"
                       >
@@ -199,15 +235,15 @@ export function TeacherPortal({
                       </button>
                     </td>
                     <td className="px-3 py-2 text-slate-700">
-                      {st.guardian_name || st.father_name || "—"}
+                      {st.father_name || st.mother_name || "—"}
                     </td>
-                    <td className="px-3 py-2">{st.sectionLabel}</td>
+                    <td className="px-3 py-2">{st.section_label ?? "Unassigned"}</td>
                     <td className="px-3 py-2 text-right">
                       <Button
                         size="sm"
                         variant="secondary"
                         onClick={() =>
-                          router.push(`/workspace/${routeSlug}/students/${st.student_id}`)
+                          router.push(`/workspace/${routeSlug}/students/${st.id}`)
                         }
                       >
                         View Profile

@@ -100,7 +100,7 @@ export function TeacherWorkspace() {
     try {
       const [sess, secs, allocs, stAtt, todayInfo] = await Promise.all([
         listAcademicSessions(),
-        listSections(),
+        listSections(true),
         listAllocations(),
         listMyOrSchoolStaffAttendance(),
         getAttendanceToday().catch(() => null),
@@ -113,7 +113,9 @@ export function TeacherWorkspace() {
         setTodayDate(todayInfo.today);
       }
       if (secs.length > 0 && !selectedSectionId) {
-        setSelectedSectionId(secs[0].id);
+        const allocatedIds = new Set(allocs.map((a) => a.section_id));
+        const preferred = secs.find((s) => allocatedIds.has(s.id)) ?? secs[0];
+        setSelectedSectionId(preferred.id);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load teacher workspace.");
@@ -363,9 +365,9 @@ export function TeacherWorkspace() {
 
       <div className="grid gap-4 md:grid-cols-3">
         <Card className="space-y-1">
-          <p className="text-xs font-medium uppercase text-slate-500">Assigned Sections</p>
+          <p className="text-xs font-medium uppercase text-slate-500">School Sections</p>
           <p className="text-2xl font-bold tabular-nums">{sections.length}</p>
-          <p className="text-xs text-slate-500">Unassigned classes are strictly blocked</p>
+          <p className="text-xs text-slate-500">Select any class &amp; section below</p>
         </Card>
         <Card className="space-y-1">
           <p className="text-xs font-medium uppercase text-slate-500">Subject Allocations</p>
@@ -392,7 +394,7 @@ export function TeacherWorkspace() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {distinctClasses.length > 1 ? (
+            {distinctClasses.length > 0 ? (
               <select
                 aria-label="Filter class"
                 value={classFilter}
@@ -408,7 +410,7 @@ export function TeacherWorkspace() {
               </select>
             ) : null}
             <select
-              aria-label="Select assigned section"
+              aria-label="Select section"
               value={selectedSectionId}
               onChange={(e) => setSelectedSectionId(e.target.value)}
               className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
