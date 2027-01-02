@@ -18,6 +18,9 @@ import copy
 import io
 import os
 import re
+import shutil
+import subprocess
+import tempfile
 import uuid
 import zipfile
 from datetime import UTC, datetime
@@ -40,6 +43,7 @@ from app.modules.register.service import require_school_id
 from app.modules.tenancy.models import SchoolSettings
 
 STORE_KEY = "qp_templates"
+DRAFTS_STORE_KEY = "qp_drafts"
 TEMPLATE_UPLOAD_DIR = Path(os.getenv("QP_TEMPLATE_UPLOAD_DIR", "/tmp/scholaos_qp_templates"))
 MAX_TEMPLATE_BYTES = 10 * 1024 * 1024  # 10 MB
 MAX_UNCOMPRESSED_BYTES = 50 * 1024 * 1024  # ZIP-bomb guard
@@ -771,3 +775,277 @@ async def generate_and_submit_to_admin(
         submission_note=note or f"Created using locked format: {tpl.get('name')}",
     )
     return updated_qp
+
+
+def convert_docx_bytes_to_pdf(docx_bytes: bytes, base_stem: str = "question_paper") -> bytes:
+    """Write temp DOCX, convert to PDF via LibreOffice headless, and delete temp files."""
+    soffice = shutil.which("soffice") or shutil.which("libreoffice")
+    if not soffice:
+        raise AppError(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            title="PDF Converter Unavailable",
+            detail=(
+                "LibreOffice is not installed in the backend container yet. "
+                "Rebuild the backend image to enable exact DOCX-to-PDF conversion, "
+                "or download the .docx directly."
+            ),
+        )
+    safe_stem = re.sub(r"[^A-Za-z0-9_-]+", "_", base_stem).strip("_")[:60] or "question_paper"
+    with tempfile.TemporaryDirectory(prefix="scholaos_qp_") as tmpdir:
+        tmp_path = Path(tmpdir)
+        docx_path = tmp_path / f"{safe_stem}.docx"
+        pdf_path = tmp_path / f"{safe_stem}.pdf"
+        lo_profile = tmp_path / "lo_profile"
+        lo_profile.mkdir(parents=True, exist_ok=True)
+        docx_path.write_bytes(docx_bytes)
+        cmd = [
+            soffice,
+            f"-env:UserInstallation=file://{lo_profile}",
+            "--headless",
+            "--norestore",
+            "--nodefault",
+            "--convert-to",
+            "pdf",
+            "--outdir",
+            str(tmp_path),
+            str(docx_path),
+        ]
+        try:
+            proc = subprocess.run(
+                cmd,
+                capture_output=True,
+                text=True,
+                timeout=60,
+                check=False,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise AppError(
+                status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+                title="PDF Conversion Timeout",
+                detail="LibreOffice took too long converting the question paper. Try again or download .docx.",
+            ) from exc
+        if proc.returncode != 0 or not pdf_path.is_file():
+            err_msg = (proc.stderr or proc.stdout or "").strip()[:300]
+            raise AppError(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                title="PDF Conversion Failed",
+                detail=f"Failed to convert DOCX to PDF.{f' ({err_msg})' if err_msg else ''}",
+            )
+        return pdf_path.read_bytes()
+
+
+async def generate_filled_pdf(
+    session: AsyncSession,
+    principal: AuthPrincipal,
+    template_id: str,
+    values: dict[str, Any],
+) -> tuple[bytes, str, dict[str, Any]]:
+    import asyncio
+
+    docx_bytes, docx_name, tpl = await generate_filled_docx(
+        session, principal, template_id, values
+    )
+    stem = docx_name[:-5] if docx_name.lower().endswith(".docx") else docx_name
+    pdf_bytes = await asyncio.to_thread(convert_docx_bytes_to_pdf, docx_bytes, stem)
+    return pdf_bytes, f"{stem}.pdf", tpl
+
+
+async def generate_and_submit_to_admin_v2(
+    session: AsyncSession,
+    principal: AuthPrincipal,
+    template_id: str,
+    payload: dict[str, Any],
+) -> dict[str, Any]:
+    """Generate filled DOCX, convert to PDF (deleting temp DOCX) when LibreOffice is available, and submit."""
+    import asyncio
+
+    values = payload.get("values") if isinstance(payload.get("values"), dict) else {}
+    docx_bytes, docx_name, tpl = await generate_filled_docx(
+        session, principal, template_id, values
+    )
+    stem = docx_name[:-5] if docx_name.lower().endswith(".docx") else docx_name
+    attach_name = docx_name
+    attach_bytes = docx_bytes
+    used_pdf = False
+    if shutil.which("soffice") or shutil.which("libreoffice"):
+        try:
+            attach_bytes = await asyncio.to_thread(convert_docx_bytes_to_pdf, docx_bytes, stem)
+            attach_name = f"{stem}.pdf"
+            used_pdf = True
+        except AppError:
+            used_pdf = False
+
+    exam_name = str(payload.get("exam_name") or tpl.get("paper_type") or "Question Paper").strip()
+    class_label = str(payload.get("class_label") or tpl.get("class_label") or "").strip()
+    subject = str(payload.get("subject") or tpl.get("subject") or "").strip()
+    copies = max(0, int(payload.get("copies") or 0))
+    deadline_at = str(payload.get("deadline_at") or "").strip()
+    note = str(payload.get("submission_note") or "").strip()
+    default_note = (
+        f"Created using locked format: {tpl.get('name')} ({'PDF from DOCX' if used_pdf else 'DOCX'})"
+    )
+
+    if not class_label or not subject:
+        raise AppError(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            title="Missing Class or Subject",
+            detail="Please select both Class and Subject before submitting to Admin.",
+        )
+
+    qp = await self_submit_question_paper(
+        session,
+        principal,
+        {
+            "exam_name": exam_name,
+            "class_label": class_label,
+            "subject": subject,
+            "copies": copies,
+            "deadline_at": deadline_at,
+            "submission_note": note or default_note,
+        },
+    )
+    updated_qp = await upload_question_paper_file(
+        session,
+        principal,
+        str(qp["id"]),
+        filename=attach_name,
+        content=attach_bytes,
+        submission_note=note or default_note,
+    )
+    draft_id = str(payload.get("draft_id") or "").strip()
+    if draft_id:
+        await delete_draft(session, principal, draft_id, ignore_missing=True)
+    return {**updated_qp, "submitted_format": "pdf" if used_pdf else "docx"}
+
+
+def _read_drafts(settings_row: SchoolSettings) -> list[dict[str, Any]]:
+    nd = settings_row.notification_defaults
+    if not isinstance(nd, dict):
+        return []
+    raw = nd.get(DRAFTS_STORE_KEY)
+    return [dict(x) for x in raw if isinstance(x, dict)] if isinstance(raw, list) else []
+
+
+async def list_drafts(
+    session: AsyncSession,
+    principal: AuthPrincipal,
+) -> dict[str, Any]:
+    school_id = _require_staff(principal)
+    uid = str(principal.user.id)
+    settings_row = await _ensure_settings(session, school_id)
+    mine = [d for d in _read_drafts(settings_row) if str(d.get("user_id") or "") == uid]
+    mine.sort(key=lambda x: str(x.get("updated_at") or ""), reverse=True)
+    return {"items": mine}
+
+
+async def save_draft(
+    session: AsyncSession,
+    principal: AuthPrincipal,
+    template_id: str,
+    payload: dict[str, Any],
+) -> dict[str, Any]:
+    school_id = _require_staff(principal)
+    uid = str(principal.user.id)
+    settings_row = await _ensure_settings(session, school_id)
+    tpl = next((x for x in _read_items(settings_row) if str(x.get("id")) == template_id), None)
+    if tpl is None:
+        raise AppError(status_code=404, title="Not Found", detail="Template not found.")
+
+    nd = copy.deepcopy(dict(settings_row.notification_defaults or {}))
+    all_drafts = _read_drafts(settings_row)
+    now_iso = datetime.now(UTC).isoformat()
+
+    req_draft_id = str(payload.get("draft_id") or "").strip()
+    class_label = str(payload.get("class_label") or "").strip()[:80]
+    subject = str(payload.get("subject") or "").strip()[:80]
+    raw_values = payload.get("values") if isinstance(payload.get("values"), dict) else {}
+    clean_values = {str(k): str(v if v is not None else "")[:8000] for k, v in raw_values.items()}
+
+    existing_idx: int | None = None
+    if req_draft_id:
+        existing_idx = next(
+            (
+                i
+                for i, d in enumerate(all_drafts)
+                if str(d.get("id")) == req_draft_id and str(d.get("user_id")) == uid
+            ),
+            None,
+        )
+    if existing_idx is None:
+        existing_idx = next(
+            (
+                i
+                for i, d in enumerate(all_drafts)
+                if str(d.get("user_id")) == uid
+                and str(d.get("template_id")) == template_id
+                and str(d.get("class_label") or "").strip().lower() == class_label.lower()
+                and str(d.get("subject") or "").strip().lower() == subject.lower()
+            ),
+            None,
+        )
+
+    record: dict[str, Any] = {
+        "id": str(all_drafts[existing_idx]["id"]) if existing_idx is not None else str(uuid.uuid4()),
+        "user_id": uid,
+        "template_id": template_id,
+        "template_name": str(tpl.get("name") or ""),
+        "paper_type": str(payload.get("paper_type") or tpl.get("paper_type") or ""),
+        "level_type": str(payload.get("level_type") or tpl.get("level_type") or ""),
+        "class_label": class_label,
+        "subject": subject,
+        "exam_name": str(payload.get("exam_name") or "")[:120],
+        "copies": str(payload.get("copies") or "")[:20],
+        "deadline_at": str(payload.get("deadline_at") or "")[:30],
+        "submission_note": str(payload.get("submission_note") or "")[:500],
+        "values": clean_values,
+        "updated_at": now_iso,
+    }
+
+    if existing_idx is not None:
+        all_drafts[existing_idx] = record
+    else:
+        all_drafts.insert(0, record)
+
+    # Keep at most 40 drafts per user
+    mine_kept: list[dict[str, Any]] = []
+    others: list[dict[str, Any]] = []
+    for d in all_drafts:
+        if str(d.get("user_id") or "") == uid:
+            mine_kept.append(d)
+        else:
+            others.append(d)
+    mine_kept.sort(key=lambda x: str(x.get("updated_at") or ""), reverse=True)
+    nd[DRAFTS_STORE_KEY] = mine_kept[:40] + others
+    settings_row.notification_defaults = nd
+    flag_modified(settings_row, "notification_defaults")
+    await session.flush()
+    return record
+
+
+async def delete_draft(
+    session: AsyncSession,
+    principal: AuthPrincipal,
+    draft_id: str,
+    *,
+    ignore_missing: bool = False,
+) -> dict[str, Any]:
+    school_id = _require_staff(principal)
+    uid = str(principal.user.id)
+    settings_row = await _ensure_settings(session, school_id)
+    nd = copy.deepcopy(dict(settings_row.notification_defaults or {}))
+    all_drafts = _read_drafts(settings_row)
+    kept = [
+        d
+        for d in all_drafts
+        if not (str(d.get("id")) == draft_id and str(d.get("user_id") or "") == uid)
+    ]
+    if len(kept) == len(all_drafts):
+        if ignore_missing:
+            return {"deleted": False, "id": draft_id}
+        raise AppError(status_code=404, title="Not Found", detail="Draft not found.")
+
+    nd[DRAFTS_STORE_KEY] = kept
+    settings_row.notification_defaults = nd
+    flag_modified(settings_row, "notification_defaults")
+    await session.flush()
+    return {"deleted": True, "id": draft_id}

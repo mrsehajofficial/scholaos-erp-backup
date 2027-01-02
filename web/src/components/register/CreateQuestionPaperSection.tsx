@@ -7,12 +7,13 @@ import {
   FileText,
   Lock,
   RefreshCw,
+  Save,
   Send,
   SlidersHorizontal,
   Trash2,
   Upload,
 } from "lucide-react";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Badge, Button, Card, Input, PageHeader } from "@/components/ui/primitives";
 import { apiRequest, getCsrfToken } from "@/lib/api-client";
 import { type ClassItem, type SubjectItem, listClasses, listSubjects } from "@/lib/erp-api";
@@ -71,6 +72,22 @@ interface QpTemplateMatchResponse {
   matched: boolean;
   match_score: number;
   template: QpTemplateItem | null;
+}
+
+interface QpDraftItem {
+  id: string;
+  template_id: string;
+  template_name: string;
+  paper_type: string;
+  level_type: string;
+  class_label: string;
+  subject: string;
+  exam_name: string;
+  copies: string;
+  deadline_at: string;
+  submission_note: string;
+  values: Record<string, string>;
+  updated_at: string;
 }
 
 function classMatchesLevel(className: string, levelType: string): boolean {
@@ -135,7 +152,16 @@ export function CreateQuestionPaperSection({
   const [copies, setCopies] = useState("");
   const [deadlineAt, setDeadlineAt] = useState("");
   const [submissionNote, setSubmissionNote] = useState("");
-  const [busyAction, setBusyAction] = useState<"download" | "submit" | null>(null);
+  const [busyAction, setBusyAction] = useState<"download" | "pdf" | "submit" | "draft" | null>(null);
+
+  // Drafts & Auto-save
+  const [drafts, setDrafts] = useState<QpDraftItem[]>([]);
+  const [activeDraftId, setActiveDraftId] = useState<string | null>(null);
+  const [autoSaveState, setAutoSaveState] = useState<"idle" | "dirty" | "saving" | "saved" | "error">("idle");
+  const [lastSavedAt, setLastSavedAt] = useState<string>("");
+  const skipAutosaveRef = useRef(true);
+  const skipExamNameResetRef = useRef(false);
+  const lastSavedSigRef = useRef<string>("");
 
   // Admin format upload form
   const [uName, setUName] = useState("");
@@ -157,15 +183,19 @@ export function CreateQuestionPaperSection({
     setLoading(true);
     setError(null);
     try {
-      const [tplRes, clsList, subList] = await Promise.all([
+      const [tplRes, clsList, subList, draftsRes] = await Promise.all([
         apiRequest<QpTemplateListResponse>("/register/qp-templates"),
         listClasses().catch(() => [] as ClassItem[]),
         listSubjects().catch(() => [] as SubjectItem[]),
+        apiRequest<{ items: QpDraftItem[] }>("/register/qp-templates/drafts").catch(() => ({
+          items: [] as QpDraftItem[],
+        })),
       ]);
       setIsAdmin(Boolean(tplRes.is_admin || roleMode === "admin"));
       setTemplates(tplRes.items ?? []);
       setClasses(clsList);
       setSubjects(subList);
+      setDrafts(draftsRes.items ?? []);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load question paper formats.");
     } finally {
@@ -194,6 +224,10 @@ export function CreateQuestionPaperSection({
   }, [filteredClasses, classLabel]);
 
   useEffect(() => {
+    if (skipExamNameResetRef.current) {
+      skipExamNameResetRef.current = false;
+      return;
+    }
     setExamName(paperType === "UT" ? "UT-1" : paperType === "TERM" ? "Term 1 / SA-1" : paperType);
   }, [paperType]);
 
@@ -428,6 +462,172 @@ export function CreateQuestionPaperSection({
     }
   }
 
+  async function handleSaveDraft(isAuto = false) {
+    if (!matchedTemplate) return;
+    const effective = buildEffectiveValues();
+    const hasContent = Object.entries(effective).some(
+      ([k, v]) => !isAutoSubjectKey(k) && !isAutoClassKey(k) && String(v || "").trim().length > 0,
+    );
+    if (isAuto && !hasContent) return;
+
+    const sig = JSON.stringify({
+      tid: matchedTemplate.id,
+      classLabel,
+      effectiveSubject,
+      examName,
+      copies,
+      deadlineAt,
+      submissionNote,
+      effective,
+    });
+    if (isAuto && sig === lastSavedSigRef.current) return;
+
+    setAutoSaveState("saving");
+    if (!isAuto) {
+      setBusyAction("draft");
+      setError(null);
+      setNotice(null);
+    }
+    try {
+      const saved = await apiRequest<QpDraftItem>(
+        `/register/qp-templates/${matchedTemplate.id}/draft`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            draft_id: activeDraftId ?? undefined,
+            paper_type: paperType,
+            level_type: levelType,
+            class_label: classLabel,
+            subject: effectiveSubject,
+            exam_name: examName,
+            copies,
+            deadline_at: deadlineAt,
+            submission_note: submissionNote,
+            values: effective,
+          }),
+        },
+      );
+      lastSavedSigRef.current = sig;
+      setActiveDraftId(saved.id);
+      setLastSavedAt(
+        new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+      );
+      setAutoSaveState("saved");
+      setDrafts((prev) => [saved, ...prev.filter((d) => d.id !== saved.id)]);
+      if (!isAuto) setNotice(`Draft saved for ${saved.exam_name || saved.paper_type}.`);
+    } catch (err) {
+      setAutoSaveState("error");
+      if (!isAuto) {
+        setError(err instanceof Error ? err.message : "Failed to save draft.");
+      }
+    } finally {
+      if (!isAuto) setBusyAction(null);
+    }
+  }
+
+  function handleResumeDraft(d: QpDraftItem) {
+    skipAutosaveRef.current = true;
+    if ((d.paper_type || "UT") !== paperType) {
+      skipExamNameResetRef.current = true;
+    }
+    setActiveDraftId(d.id);
+    setPaperType(d.paper_type || "UT");
+    setLevelType(d.level_type || "type_1");
+    setClassLabel(d.class_label || "");
+    if (d.subject && subjects.some((s) => s.name === d.subject)) {
+      setSubject(d.subject);
+      setCustomSubject("");
+    } else if (d.subject) {
+      setSubject("__custom__");
+      setCustomSubject(d.subject);
+    } else {
+      setSubject("");
+      setCustomSubject("");
+    }
+    setExamName(d.exam_name || d.paper_type || "UT-1");
+    setCopies(d.copies || "");
+    setDeadlineAt(d.deadline_at || "");
+    setSubmissionNote(d.submission_note || "");
+    setValues(d.values || {});
+    setAutoSaveState("saved");
+    setLastSavedAt((d.updated_at || "").replace("T", " ").slice(11, 16));
+    setActiveView("builder");
+    setNotice(`Resumed draft "${d.exam_name || d.paper_type}${d.subject ? ` • ${d.subject}` : ""}".`);
+  }
+
+  async function handleDeleteDraft(draftId: string) {
+    try {
+      await apiRequest(`/register/qp-templates/drafts/${draftId}`, { method: "DELETE" });
+      setDrafts((prev) => prev.filter((d) => d.id !== draftId));
+      if (activeDraftId === draftId) setActiveDraftId(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to delete draft.");
+    }
+  }
+
+  // Debounced auto-save (2.5s after user stops typing)
+  useEffect(() => {
+    if (!matchedTemplate || activeView !== "builder") return;
+    if (skipAutosaveRef.current) {
+      skipAutosaveRef.current = false;
+      return;
+    }
+    const hasContent = Object.entries(values).some(
+      ([k, v]) => !isAutoSubjectKey(k) && !isAutoClassKey(k) && String(v || "").trim().length > 0,
+    );
+    if (!hasContent) return;
+    setAutoSaveState("dirty");
+    const timer = window.setTimeout(() => {
+      void handleSaveDraft(true);
+    }, 2500);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [values, examName, copies, deadlineAt, submissionNote, classLabel, effectiveSubject, matchedTemplate?.id, activeView]);
+
+  async function handleDownloadPdf() {
+    if (!matchedTemplate) return;
+    const missingErr = validateRequiredFields();
+    if (missingErr) {
+      setError(missingErr);
+      return;
+    }
+    setBusyAction("pdf");
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await fetch(`/api/v1/register/qp-templates/${matchedTemplate.id}/generate-pdf`, {
+        method: "POST",
+        credentials: "include",
+        headers: {
+          "Content-Type": "application/json",
+          "X-CSRF-Token": getCsrfToken() ?? "",
+        },
+        body: JSON.stringify({ values: buildEffectiveValues() }),
+      });
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => ({}));
+        throw new Error(errBody.detail || "Failed to generate PDF from .docx.");
+      }
+      const blob = await res.blob();
+      const disp = res.headers.get("content-disposition") || "";
+      const nameMatch = disp.match(/filename="([^"]+)"/);
+      const dlName = nameMatch ? nameMatch[1] : `${paperType}_question_paper.pdf`;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = dlName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      setNotice(`Downloaded "${dlName}" (converted from exact .docx; temporary .docx deleted automatically).`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to convert DOCX to PDF.");
+    } finally {
+      setBusyAction(null);
+    }
+  }
+
   async function handleSubmitToAdmin() {
     if (!matchedTemplate) return;
     const missingErr = validateRequiredFields();
@@ -443,20 +643,33 @@ export function CreateQuestionPaperSection({
     setError(null);
     setNotice(null);
     try {
-      await apiRequest(`/register/qp-templates/${matchedTemplate.id}/submit`, {
-        method: "POST",
-        body: JSON.stringify({
-          exam_name: examName.trim() || paperType,
-          class_label: classLabel,
-          subject: effectiveSubject,
-          copies: Number(copies) || 0,
-          deadline_at: deadlineAt.trim(),
-          submission_note: submissionNote.trim(),
-          values: buildEffectiveValues(),
-        }),
-      });
+      const res = await apiRequest<{ submitted_format?: string }>(
+        `/register/qp-templates/${matchedTemplate.id}/submit`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            draft_id: activeDraftId ?? undefined,
+            exam_name: examName.trim() || paperType,
+            class_label: classLabel,
+            subject: effectiveSubject,
+            copies: Number(copies) || 0,
+            deadline_at: deadlineAt.trim(),
+            submission_note: submissionNote.trim(),
+            values: buildEffectiveValues(),
+          }),
+        },
+      );
+      if (activeDraftId) {
+        setDrafts((prev) => prev.filter((d) => d.id !== activeDraftId));
+        setActiveDraftId(null);
+      }
+      setAutoSaveState("idle");
+      const fmtNote =
+        res.submitted_format === "pdf"
+          ? "exact PDF converted from .docx (temp .docx deleted)"
+          : "exact filled .docx";
       setNotice(
-        `Submitted "${examName.trim() || paperType} — ${classLabel} (${effectiveSubject})" to Admin for approval in Question Papers.`,
+        `Submitted "${examName.trim() || paperType} — ${classLabel} (${effectiveSubject})" as ${fmtNote} to Admin for approval.`,
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to submit question paper.");
@@ -851,6 +1064,55 @@ export function CreateQuestionPaperSection({
         </div>
       ) : (
         <div className="space-y-5">
+          {/* Saved Drafts Strip */}
+          {drafts.length > 0 ? (
+            <Card className="space-y-2.5 border-blue-200/80 bg-blue-50/30">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Save className="h-3.5 w-3.5 text-blue-600" />
+                  <h2 className="text-xs font-bold uppercase tracking-wide text-slate-800">
+                    My Saved Drafts ({drafts.length})
+                  </h2>
+                </div>
+                <span className="text-[11px] text-slate-500">Auto-saved automatically</span>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {drafts.slice(0, 8).map((d) => (
+                  <div
+                    key={d.id}
+                    className={`flex items-center gap-2 rounded-lg border bg-white px-2.5 py-1.5 text-xs ${
+                      activeDraftId === d.id ? "border-blue-600 ring-1 ring-blue-600/20" : "border-slate-200"
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => handleResumeDraft(d)}
+                      className="text-left hover:text-blue-700"
+                    >
+                      <span className="font-semibold text-slate-900">
+                        {d.exam_name || d.paper_type}
+                      </span>
+                      <span className="ml-1 text-slate-500">
+                        • {d.class_label || "Class?"} • {d.subject || "Subject?"}
+                      </span>
+                      <span className="ml-1.5 text-[10px] text-slate-400">
+                        ({(d.updated_at || "").replace("T", " ").slice(0, 16)})
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleDeleteDraft(d.id)}
+                      className="rounded p-0.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                      title="Delete draft"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </Card>
+          ) : null}
+
           {/* Cascading Selectors */}
           <Card className="space-y-3">
             <div className="flex items-center gap-2">
@@ -1067,20 +1329,51 @@ export function CreateQuestionPaperSection({
                   </div>
                 </div>
 
-                <div className="space-y-2">
-                  <p className="text-[11px] text-slate-600">
-                    Outputs the <strong>exact original .docx</strong> with only the editable fields
-                    replaced — logo, cursive header, borders, fonts, spacing &amp; tables stay untouched.
-                  </p>
+                <div className="space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-[11px] text-slate-600">
+                      PDF is rendered from the exact filled <strong>.docx</strong> via LibreOffice
+                      and the temporary <code>.docx</code> is deleted right after conversion.
+                    </p>
+                    <span className="text-[11px] font-medium text-slate-500">
+                      {autoSaveState === "saving"
+                        ? "Saving draft..."
+                        : autoSaveState === "saved"
+                          ? `Draft saved${lastSavedAt ? ` at ${lastSavedAt}` : ""}`
+                          : autoSaveState === "dirty"
+                            ? "Unsaved changes..."
+                            : autoSaveState === "error"
+                              ? "Auto-save failed"
+                              : ""}
+                    </span>
+                  </div>
                   <div className="flex flex-wrap gap-2">
                     <Button
                       type="button"
+                      variant="secondary"
+                      disabled={busyAction !== null}
+                      onClick={() => void handleSaveDraft(false)}
+                    >
+                      <Save className="h-3.5 w-3.5" />
+                      <span>{busyAction === "draft" ? "Saving..." : "Save Draft"}</span>
+                    </Button>
+                    <Button
+                      type="button"
+                      disabled={busyAction !== null}
+                      onClick={() => void handleDownloadPdf()}
+                    >
+                      <FileText className="h-3.5 w-3.5" />
+                      <span>{busyAction === "pdf" ? "Converting PDF..." : "Download Exact PDF"}</span>
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="secondary"
                       disabled={busyAction !== null}
                       onClick={() => void handleDownloadFilled()}
                     >
                       <Download className="h-3.5 w-3.5" />
                       <span>
-                        {busyAction === "download" ? "Generating .docx..." : "Download Exact .docx"}
+                        {busyAction === "download" ? "Generating .docx..." : "Download .docx"}
                       </span>
                     </Button>
                     <Button
@@ -1091,7 +1384,7 @@ export function CreateQuestionPaperSection({
                     >
                       <Send className="h-3.5 w-3.5" />
                       <span>
-                        {busyAction === "submit" ? "Submitting..." : "Submit .docx to Admin"}
+                        {busyAction === "submit" ? "Submitting..." : "Submit to Admin"}
                       </span>
                     </Button>
                   </div>

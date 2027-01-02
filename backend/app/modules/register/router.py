@@ -766,6 +766,29 @@ async def match_qp_template_route(
     )
 
 
+@router.get("/qp-templates/drafts")
+async def list_qp_drafts_route(
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    from app.modules.register.qp_template_service import list_drafts
+
+    return await list_drafts(session, principal)
+
+
+@router.delete("/qp-templates/drafts/{draft_id}")
+async def delete_qp_draft_route(
+    draft_id: str,
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    from app.modules.register.qp_template_service import delete_draft
+
+    result = await delete_draft(session, principal, draft_id)
+    await session.commit()
+    return result
+
+
 @router.post("/qp-templates")
 async def upload_qp_template_route(
     file: UploadFile = File(...),
@@ -862,6 +885,44 @@ async def generate_qp_from_template_route(
     )
 
 
+@router.post("/qp-templates/{template_id}/draft")
+async def save_qp_draft_route(
+    template_id: str,
+    request: Request,
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    from app.modules.register.qp_template_service import save_draft
+
+    body = await request.json()
+    result = await save_draft(session, principal, template_id, body)
+    await session.commit()
+    return result
+
+
+@router.post("/qp-templates/{template_id}/generate-pdf")
+async def generate_qp_pdf_from_template_route(
+    template_id: str,
+    request: Request,
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> Response:
+    from fastapi.responses import Response as FastApiResponse
+
+    from app.modules.register.qp_template_service import generate_filled_pdf
+
+    body = await request.json()
+    values = body.get("values") if isinstance(body, dict) and isinstance(body.get("values"), dict) else {}
+    pdf_bytes, out_name, _ = await generate_filled_pdf(
+        session, principal, template_id, values
+    )
+    return FastApiResponse(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{out_name}"'},
+    )
+
+
 @router.post("/qp-templates/{template_id}/submit")
 async def submit_qp_from_template_route(
     template_id: str,
@@ -869,10 +930,10 @@ async def submit_qp_from_template_route(
     principal: AuthPrincipal = Depends(get_current_principal),
     session: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
-    from app.modules.register.qp_template_service import generate_and_submit_to_admin
+    from app.modules.register.qp_template_service import generate_and_submit_to_admin_v2
 
     body = await request.json()
-    result = await generate_and_submit_to_admin(session, principal, template_id, body)
+    result = await generate_and_submit_to_admin_v2(session, principal, template_id, body)
     await session.commit()
     return result
 
