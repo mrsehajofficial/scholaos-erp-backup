@@ -9,6 +9,7 @@ import { StudentDirectory } from "@/components/academics/student-directory";
 import { SchoolRegistersHub } from "@/components/register/SchoolRegistersHub";
 import { ComplaintRegisterSection } from "@/components/register/ComplaintRegisterSection";
 import { PrintingRegisterSection } from "@/components/register/PrintingRegisterSection";
+import { CreateQuestionPaperSection } from "@/components/register/CreateQuestionPaperSection";
 import { QuestionPaperSection } from "@/components/register/QuestionPaperSection";
 import { AdminApprovalsSection } from "@/components/admin/AdminApprovalsSection";
 import { AdminDashboard } from "@/components/admin/AdminDashboard";
@@ -116,6 +117,8 @@ export function AdminPortal({
       return <PrintingRegisterSection />;
     case "question_papers":
       return <QuestionPaperSection />;
+    case "create_question_paper":
+      return <CreateQuestionPaperSection roleMode="admin" onNavigateTab={onNavigate} />;
     case "ai_assistant":
       return <AIAssistantWorkspace roleExperience="admin" />;
     case "security_forensics":

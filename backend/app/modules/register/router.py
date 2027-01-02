@@ -4,7 +4,8 @@ import uuid
 from datetime import date
 from typing import Any
 
-from fastapi import APIRouter, Depends, File, Query, Request, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, Query, Request, Response, UploadFile, status
+from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
@@ -727,6 +728,151 @@ async def delete_question_paper_route(
     from app.modules.register.question_paper_service import delete_question_paper
 
     result = await delete_question_paper(session, principal, qp_id)
+    await session.commit()
+    return result
+
+
+# ── Create Question Paper: Locked DOCX Template Manager & Builder ─────────────
+
+
+@router.get("/qp-templates")
+async def list_qp_templates_route(
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    from app.modules.register.qp_template_service import list_templates
+
+    return await list_templates(session, principal)
+
+
+@router.get("/qp-templates/match")
+async def match_qp_template_route(
+    paper_type: str = Query(...),
+    level_type: str = Query(...),
+    class_label: str = Query(default=""),
+    subject: str = Query(default=""),
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    from app.modules.register.qp_template_service import match_template
+
+    return await match_template(
+        session,
+        principal,
+        paper_type=paper_type,
+        level_type=level_type,
+        class_label=class_label,
+        subject=subject,
+    )
+
+
+@router.post("/qp-templates")
+async def upload_qp_template_route(
+    file: UploadFile = File(...),
+    name: str = Form(default=""),
+    paper_type: str = Form(...),
+    level_type: str = Form(...),
+    class_label: str = Form(default=""),
+    subject: str = Form(default=""),
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    from app.modules.register.qp_template_service import upload_template
+
+    content = await file.read()
+    result = await upload_template(
+        session,
+        principal,
+        name=name,
+        paper_type=paper_type,
+        level_type=level_type,
+        class_label=class_label,
+        subject=subject,
+        filename=file.filename or "format.docx",
+        content=content,
+    )
+    await session.commit()
+    return result
+
+
+@router.put("/qp-templates/{template_id}")
+async def update_qp_template_route(
+    template_id: str,
+    request: Request,
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    from app.modules.register.qp_template_service import update_template_meta
+
+    body = await request.json()
+    result = await update_template_meta(session, principal, template_id, body)
+    await session.commit()
+    return result
+
+
+@router.get("/qp-templates/{template_id}/file")
+async def download_qp_template_file_route(
+    template_id: str,
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> FileResponse:
+    from app.modules.register.qp_template_service import get_template_file
+
+    path, filename = await get_template_file(session, principal, template_id)
+    return FileResponse(
+        path,
+        filename=filename,
+        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    )
+
+
+@router.delete("/qp-templates/{template_id}")
+async def delete_qp_template_route(
+    template_id: str,
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    from app.modules.register.qp_template_service import delete_template
+
+    result = await delete_template(session, principal, template_id)
+    await session.commit()
+    return result
+
+
+@router.post("/qp-templates/{template_id}/generate")
+async def generate_qp_from_template_route(
+    template_id: str,
+    request: Request,
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> Response:
+    from fastapi.responses import Response as FastApiResponse
+
+    from app.modules.register.qp_template_service import generate_filled_docx
+
+    body = await request.json()
+    values = body.get("values") if isinstance(body, dict) and isinstance(body.get("values"), dict) else {}
+    filled_bytes, out_name, _ = await generate_filled_docx(
+        session, principal, template_id, values
+    )
+    return FastApiResponse(
+        content=filled_bytes,
+        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        headers={"Content-Disposition": f'attachment; filename="{out_name}"'},
+    )
+
+
+@router.post("/qp-templates/{template_id}/submit")
+async def submit_qp_from_template_route(
+    template_id: str,
+    request: Request,
+    principal: AuthPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    from app.modules.register.qp_template_service import generate_and_submit_to_admin
+
+    body = await request.json()
+    result = await generate_and_submit_to_admin(session, principal, template_id, body)
     await session.commit()
     return result
 
